@@ -6658,9 +6658,13 @@ onUnmounted(() => {
       </div>
     </section>
 
-    <!-- 流水线 -->
-    <section v-if="tab === 'pipeline' && state" class="grid-2">
-      <div class="card">
+    <!-- 流水线（2026-11-29 F3）：两栏从"1.25fr 1fr 硬编码"改成 12 栏栅格。
+         为什么改：`.grid-2` 的 1.25:1 是拍脑袋的比例，和页面上其它 52 处
+         grid-template-columns 之间没有任何共同刻度。现在用 span-7 : span-5
+         （7:5 = 1.4，落在统一的 12 栏刻度上；以后要调比例只改 span 数字，
+         不再发明像素值）。外层 span-12 表示它占满页面栅格整行。 -->
+    <section v-if="tab === 'pipeline' && state" class="span-12 grid12" data-f3="pipeline">
+      <div class="card span-7">
         <h3>七阶段流水线</h3>
         <div class="progress"><div class="progress-in" :style="{ width: progressPct + '%' }"></div></div>
         <div v-for="s in stageList" :key="s.stage" class="stage-row">
@@ -6793,7 +6797,7 @@ onUnmounted(() => {
         </div>
       </div>
 
-      <div class="card">
+      <div class="card span-5">
         <h3>生成的文件</h3>
         <div v-for="a in artifacts" :key="a.key || a.path" class="art-row">
           <span class="art-label">{{ a.label }}</span>

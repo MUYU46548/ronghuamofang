@@ -603,6 +603,101 @@ body {
 .backbar { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
 .grid-2 { display: grid; grid-template-columns: 1.25fr 1fr; gap: 16px; }
 @media (max-width: 980px) { .grid-2 { grid-template-columns: 1fr; } }
+
+/* ── 12 栏栅格（F3，2026-11-29）────────────────────────────────────────────
+   为什么需要它（作者 2026-11-29 答问卷 S1=A 要做这块）：
+   此前 `.content` 是 `display:block`，里面每张卡片都是“单栏撑满容器”——
+   不管容器多宽，一屏永远只有一列，卡片宽度由**内容**决定而不是由**栏宽**决定。
+   58 个页面各自写 grid-template-columns（实测 53 处），互相之间没有共同刻度，
+   于是“同一页里两张卡片该占几栏”只能逐页拍脑袋。
+
+   现在给页面级一个统一刻度：12 栏 + 槽宽变量。页面只需写明“这块占几栏”，
+   不再自己发明像素值。
+
+   用法（只在 `.content` 的直接子级生效，不污染组件内部）：
+     <div class="content">
+       <section class="span-12">…整宽…</section>
+       <section class="span-7">…左主栏…</section>
+       <aside  class="span-5">…右侧…</aside>
+     </div>
+
+   为什么 `.content` 自身**不**改成 grid：它有 58 个使用点，其中大量页面是
+   “一列卡片往下排”的语义（审批、设置、诊断）。把容器改成 grid 会让每个
+   子元素都必须显式声明跨栏，漏一个就掉进单栏 1/12 宽度 —— 那是灾难性的回归。
+   所以做成**可选层**：只有给子元素加了 span-* 的页面才进入栅格；没加的照旧
+   走块级流，行为零变化。这条是 F3 能安全落地的前提。
+
+   断点（与文档“1280 / 1600 两档栏宽差不超过一档”对齐）：
+     ≥1200px  12 栏全开
+     980-1200 收成 8 栏（span-7/8/9/10/11/12 统一降到 8，防止窄屏里挤成牙签）
+     <980px   全部 12 栏 —— 平板/窄窗一律单列，不做两列半
+   ─────────────────────────────────────────────────────────────────────── */
+.content { --grid-cols: 12; --grid-gap: 16px; }
+.content > .span-1,  .content > .span-2,  .content > .span-3,
+.content > .span-4,  .content > .span-5,  .content > .span-6,
+.content > .span-7,  .content > .span-8,  .content > .span-9,
+.content > .span-10, .content > .span-11, .content > .span-12 {
+  min-width: 0;   /* 允许在栅格项里收缩，防长串 URL/文件名把栏撑破 */
+}
+.content > [class*="span-"] { grid-column: span var(--span, 12); }
+.content > [class*="span-"] { --span: 12; }
+.content > .span-1 { --span: 1; }  .content > .span-2 { --span: 2; }
+.content > .span-3 { --span: 3; }  .content > .span-4 { --span: 4; }
+.content > .span-5 { --span: 5; }  .content > .span-6 { --span: 6; }
+.content > .span-7 { --span: 7; }  .content > .span-8 { --span: 8; }
+.content > .span-9 { --span: 9; }  .content > .span-10 { --span: 10; }
+.content > .span-11 { --span: 11; } .content > .span-12 { --span: 12; }
+
+/* 只要有一个子元素声明了跨栏，容器才变成栅格（`:has` 不支持时退回块级流） */
+@supports selector(:has(*)) {
+  .content:has(> [class*="span-"]) {
+    display: grid;
+    grid-template-columns: repeat(var(--grid-cols), minmax(0, 1fr));
+    gap: var(--grid-gap);
+    align-items: start;
+  }
+  /* 栅格里 .card 自带的 margin-bottom 会叠在 gap 上，去掉 */
+  .content:has(> [class*="span-"]) > .card { margin-bottom: 0; }
+}
+
+@media (max-width: 1199px) {
+  .content { --grid-cols: 8; }
+  .content > .span-9,  .content > .span-10,
+  .content > .span-11, .content > .span-12 { --span: 8; }
+}
+@media (max-width: 979px) {
+  .content { --grid-cols: 12; }
+  .content > [class*="span-"] { --span: 12; }
+}
+
+/* 12 栏栅格的**内部**用法（F3）：某些区块本身占满一行（span-12），
+   但它内部还想再分栏（例：流水线页 = 七阶段流水线 7 栏 + 右侧成本卡 5 栏）。
+   直接写 grid-template-columns 又会回到"各页自己发明刻度"的老路，
+   所以同样给一套 12 栏刻度，只是不带 .content 前缀、作用域是 .grid12 的直接子级。
+   用法：
+     <section class="span-12 grid12">
+       <div class="card span-7">主栏</div>
+       <div class="card span-5">侧栏</div>
+     </section>
+   与页面级同一断点：<980 全部单列，防窄窗挤成牙签。 */
+.grid12 {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 16px;
+  align-items: start;
+}
+.grid12 > [class*="span-"] { grid-column: span var(--span, 12); min-width: 0; }
+.grid12 > .span-1 { --span: 1; }  .grid12 > .span-2 { --span: 2; }
+.grid12 > .span-3 { --span: 3; }  .grid12 > .span-4 { --span: 4; }
+.grid12 > .span-5 { --span: 5; }  .grid12 > .span-6 { --span: 6; }
+.grid12 > .span-7 { --span: 7; }  .grid12 > .span-8 { --span: 8; }
+.grid12 > .span-9 { --span: 9; }  .grid12 > .span-10 { --span: 10; }
+.grid12 > .span-11 { --span: 11; } .grid12 > .span-12 { --span: 12; }
+.grid12 > .card { margin-bottom: 0; }
+@media (max-width: 979px) {
+  .grid12 > [class*="span-"] { --span: 12; }
+}
+
 .card {
   background: var(--card); border: 1px solid var(--border);
   border-radius: var(--r-lg); box-shadow: var(--shadow);
