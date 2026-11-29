@@ -68,6 +68,7 @@
 <script setup>
 import { onMounted, ref, computed } from "vue";
 
+import { humanError } from "./humanError.js";
 const props = defineProps({ api: { type: Function, required: true } });
 const emit = defineEmits(["say"]);
 
@@ -107,7 +108,7 @@ async function run() {
       if (!r.data.found) err.value = r.data.note || "设定集里没有这两个角色";
     } else {
       res.value = null;
-      err.value = (r.data && (r.data.error || r.data.note)) || ("HTTP " + r.status);
+      err.value = humanError({ status: r.status, data: { error: (r.data && (r.data.error || r.data.note)) || "" } }, "读取互动记录");
     }
   } finally {
     busy.value = false;

@@ -8,6 +8,7 @@
 // 附加（F21）：GET /setting/provenance?name=X · GET /setting/names —— 条目来源链路
 import { ref, onMounted } from "vue";
 
+import { humanError } from "./humanError.js";
 const props = defineProps({ api: { type: Function, required: true } });
 const emit = defineEmits(["say"]);
 
@@ -102,7 +103,7 @@ async function traceIt(name) {
     if (r.status === 200) {
       prov.value = r.data;
     } else {
-      prov.value = { found: false, why: (r.data && r.data.error) || ("HTTP " + r.status) };
+      prov.value = { found: false, why: humanError(r, "读取版本记录") };
     }
   } finally {
     provBusy.value = false;

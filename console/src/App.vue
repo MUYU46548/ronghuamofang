@@ -1,5 +1,6 @@
 <script setup>
 import { ref, computed, watch, onMounted, onUnmounted, nextTick } from "vue";
+import { humanError } from "./humanError.js";
 import { diffParagraphs } from "./diff.js";
 import { copyToClipboard } from "./clipboard.js";
 import { postJSON as guiPostJSON } from "./guiApi";
@@ -405,7 +406,7 @@ async function loadSelftest() {
   try {
     const r = await api("/selftest/preflight");
     if (r.status === 200) selftest.value.pre = r.data;
-    else selftest.value.error = (r.data && r.data.error) || ("HTTP " + r.status);
+    else selftest.value.error = humanError(r, "体检");
   } catch (e) { selftest.value.error = String(e.message || e); }
   selftest.value.loading = false;
 }
@@ -736,7 +737,7 @@ async function loadApprovalGates() {
       gateCfg.value.note = r.data.note || "";
       gateCfg.value.material_autonomy = !!r.data.material_autonomy;
     } else {
-      gateCfg.value.error = (r.data && r.data.error) || ("HTTP " + r.status);
+      gateCfg.value.error = humanError(r, "读取审批门设置");
     }
   } catch (e) { gateCfg.value.error = String(e.message || e); }
   gateCfg.value.loading = false;
@@ -763,7 +764,7 @@ async function saveApprovalGates() {
       if (r.data.note) gateCfg.value.note = r.data.note;
       await refresh();
     } else {
-      gateCfg.value.error = (r.data && r.data.error) || ("HTTP " + r.status);
+      gateCfg.value.error = humanError(r, "读取审批门设置");
     }
   } catch (e) { gateCfg.value.error = String(e.message || e); }
   gateCfg.value.saving = false;
@@ -883,7 +884,7 @@ function toggleConfirmOnExit() {
 async function onDisclaimerAck() {
   const r = await apiOnce("/license/ack", "POST", { agree: true });
   if (r.status !== 200 || !r.data?.ok) {
-    const why = (r.data && r.data.error) || ("HTTP " + r.status);
+    const why = humanError(r, "读取");
     say("确认没有落地：" + why);
     return;
   }
@@ -1402,7 +1403,7 @@ async function submitMultiDraft() {
       watchJob(r.data.job_id, "多方案生成");
       refresh();
     } else {
-      multiDraft.value.error = "提交失败：" + (((r.data && r.data.error) || ("HTTP " + r.status)));
+      multiDraft.value.error = humanError(r, "提交");
     }
   } catch (e) {
     multiDraft.value.error = "提交请求没发出去：" + (e && e.message ? e.message : e);
@@ -1982,7 +1983,7 @@ function openReject(stage) {
 async function submitReject() {
   const r = await api("/reject", "POST", { stage: rejectStage.value, reason: rejectReason.value, dry_run: false });
   rejectOpen.value = false;
-  say(r.status === 200 ? "已打回阶段" + rejectStage.value : "打回失败: " + (r.data.error || ""));
+  say(r.status === 200 ? "已打回阶段" + rejectStage.value : humanError(r, "打回"), r.status === 200 ? "" : "bad");
   refresh();
 }
 
@@ -2046,7 +2047,7 @@ async function submitRefine() {
       watchJob(r.data.job_id, "大纲精修");
     } else {
       // 失败时**不关弹窗**：原因留在原地给人看（toast 会消失，弹窗不会）。
-      say("提交失败: " + (((r.data && r.data.error) || ("HTTP " + r.status))), "bad");
+      say(humanError(r, "提交"), "bad");
     }
     refresh();
   } catch (e) {
@@ -3296,7 +3297,7 @@ async function loadQuickEstimate() {
   quickEstLoading.value = false;
   const bad = rs.find((r) => r.status !== 200);
   if (bad) {
-    quickEstError.value = bad.data?.error || ("HTTP " + bad.status);
+    quickEstError.value = humanError(bad, "估算费用");
     return;
   }
   const at = (r, k) => r.data?.totals?.[k] || 0;
@@ -5238,7 +5239,7 @@ async function loadFactory() {
     const r = await api("/factory/list");
     factory.value = (r.status === 200) ? r.data : null;
     if (r.status !== 200) {
-      factory.value = Object.assign({ _error: r.data?.error || ("HTTP " + r.status) },
+      factory.value = Object.assign({ _error: humanError(r, "读取出厂预设") },
                                     r.data || {});
     }
   } catch (e) {
@@ -5264,7 +5265,7 @@ async function submitFactoryClean() {
       facDlg.value = { open: false, agreed: false, busy: false, warn: "" };
       loadFactory();
     } else {
-      d.warn = r.data?.error || r.data?.message || ("HTTP " + r.status);
+      d.warn = humanError(r, "检查这一项");
     }
   } catch (e) {
     d.warn = String((e && e.message) || e);

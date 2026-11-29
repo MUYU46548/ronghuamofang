@@ -33,6 +33,7 @@
  */
 import { ref, computed, onMounted, onUnmounted, nextTick, watch } from "vue";
 import { charDiff, splitParagraphs } from "./diff.js";
+import { humanError } from "./humanError.js";
 
 const props = defineProps({
   api: { type: Function, required: true },
@@ -464,7 +465,7 @@ async function saveAnnotation() {
     emit("say", "已记下这条批注（不交给模型，稍后可在右侧列表回看）");
     await loadAnnotations();
   } else {
-    emit("say", "记批注失败：" + ((r.data && r.data.error) || ("HTTP " + r.status)));
+    emit("say", humanError(r, "记批注"));
   }
 }
 
@@ -472,7 +473,7 @@ async function resolveAnnotation(a) {
   const r = await props.api("/chapters/annotations", "POST",
                             { n: props.n, action: "resolve", id: a.id });
   if (r.status === 200 && r.data && r.data.ok) await loadAnnotations();
-  else emit("say", "标记失败：" + ((r.data && r.data.error) || ("HTTP " + r.status)));
+  else emit("say", humanError(r, "标记"));
 }
 
 /* 重新打开（2026-11-20）：采用候选后批注会按“你采纳了”自动收口（resolved_by=apply），
@@ -484,7 +485,7 @@ async function reopenAnnotation(a) {
   if (r.status === 200 && r.data && r.data.ok) {
     emit("say", "已重新打开这条批注（回到未收口）");
     await loadAnnotations();
-  } else emit("say", "重新打开失败：" + ((r.data && r.data.error) || ("HTTP " + r.status)));
+  } else emit("say", humanError(r, "重新打开"));
 }
 
 function pickPara(p) {
@@ -563,7 +564,7 @@ async function adoptCand(it) {
     await loadContent();       // 正文按盘上回读
     await loadAnnotations();
   } else {
-    emit("say", "采用失败：" + ((r.data && r.data.error) || ("HTTP " + r.status)));
+    emit("say", humanError(r, "采用"));
   }
 }
 async function rejectCand(it) {
@@ -573,7 +574,7 @@ async function rejectCand(it) {
     emit("say", r.data.message || "已驳回");
     await loadDispatch();
   } else {
-    emit("say", "驳回失败：" + ((r.data && r.data.error) || ("HTTP " + r.status)));
+    emit("say", humanError(r, "驳回"));
   }
 }
 const layerLabel = computed(() => LAYER_LABEL[layer.value] || layer.value);
@@ -640,7 +641,7 @@ async function addSelNote() {
     await loadAnnotations();
     queueOpen.value = true;   // 记完顺手把清单展开，让人看见它确实进去了
   } else {
-    emit("say", "记失败：" + ((r.data && r.data.error) || ("HTTP " + r.status)));
+    emit("say", humanError(r, "记这条批注"));
   }
 }
 const markOpen = ref(-1);
@@ -677,7 +678,7 @@ async function loadJudgeMarks() {
     judgeMarks.value = {};
     judgeMarksInfo.value = {
       loading: false, ready: false,
-      reason: (r.data && r.data.error) || ("HTTP " + r.status), layer: "",
+      reason: humanError(r, ""), layer: "",
     };
   }
 }
@@ -915,7 +916,7 @@ async function toggleParaHistory() {
       histOpen.value = true;
       if (!paraHist.value.length) emit("say", "这一段还没有历史版本 —— 采用过或回退过才会留下");
     } else {
-      emit("say", "读历史失败：" + ((r.data && r.data.error) || ("HTTP " + r.status)));
+      emit("say", humanError(r, "读历史"));
     }
   } catch (e) {
     emit("say", "读历史出错：" + (e && e.message ? e.message : e));
@@ -945,7 +946,7 @@ async function restorePara(h) {
       if (mode.value === "batch") await loadParas();
       emit("saved", props.n);
     } else {
-      emit("say", "回退失败：" + ((r.data && (r.data.message || r.data.error)) || ("HTTP " + r.status)));
+      emit("say", humanError({ status: r.status, data: { error: (r.data && (r.data.message || r.data.error)) || "" } }, "回退"));
     }
   } finally {
     histBusy.value = false;

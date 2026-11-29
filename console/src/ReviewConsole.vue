@@ -1,5 +1,6 @@
 <script setup>
 import { ref, computed, onMounted, onUnmounted } from "vue";
+import { humanError } from "./humanError.js";
 import { loadDraft, saveDraft, clearDraft, hasDraft, draftKey } from "./draftStore.js";
 
 import { API } from "./apiBase.js";
@@ -154,7 +155,7 @@ async function loadThreeState() {
   try {
     const r = await api("/review/three_state");
     if (r.status === 200 && r.data && r.data.ok) ts.value = r.data;
-    else tsErr.value = "读不到对照：" + ((r.data && r.data.error) || ("HTTP " + r.status));
+    else tsErr.value = humanError(r, "读不到对照");
   } catch (e) {
     tsErr.value = "读不到对照（出错）：" + String(e.message || e);
   } finally {
@@ -181,7 +182,7 @@ async function loadUnreadable() {
   try {
     const r = await api("/review/unreadable");
     if (r.status === 200 && r.data && r.data.ok) ur.value = r.data;
-    else urErr.value = "扫不了：" + ((r.data && r.data.error) || ("HTTP " + r.status));
+    else urErr.value = humanError(r, "扫不了");
   } catch (e) {
     urErr.value = "扫不了（出错）：" + String(e.message || e);
   } finally {
@@ -207,7 +208,7 @@ async function loadChapterFunction() {
   try {
     const r = await api("/review/chapter_function");
     if (r.status === 200 && r.data && r.data.ok) cf.value = r.data;
-    else cfErr.value = "核查失败：" + ((r.data && r.data.error) || ("HTTP " + r.status));
+    else cfErr.value = humanError(r, "核查");
   } catch (e) {
     cfErr.value = "核查失败（出错）：" + String(e.message || e);
   } finally {

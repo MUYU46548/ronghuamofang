@@ -22,6 +22,7 @@
  */
 import { ref, computed, onMounted } from "vue";
 
+import { humanError } from "./humanError.js";
 const props = defineProps({ api: { type: Function, required: true } });
 const emit = defineEmits(["say"]);
 function say(m) { emit("say", m); }
@@ -66,7 +67,7 @@ async function open(id) {
   try {
     const r = await props.api("/skills/detail?id=" + encodeURIComponent(id));
     if (r.status === 200 && r.data?.ok) detail.value = r.data;
-    else say("打不开：" + (r.data?.error || ("HTTP " + r.status)));
+    else say("打不开：" + (r.data?.error || ""));
   } catch (e) {
     say("打不开：" + String(e));
   }
@@ -83,7 +84,7 @@ async function act(path, body, okMsg) {
       if (detail.value && body.id === detail.value.id) await open(body.id);
       else if (detail.value && !items.value.some((x) => x.id === detail.value.id)) detail.value = null;
     } else {
-      say("操作失败：" + (r.data?.error || r.data?.message || ("HTTP " + r.status)));
+      say(humanError({ status: r.status, data: { error: r.data?.error || r.data?.message || "" } }, "这次操作"));
     }
   } catch (e) {
     say("操作失败：" + String(e));

@@ -14,6 +14,7 @@
  *   3. 超上限**拒收**并说明，不静默截断（截断会把一条规矩砍成半句）。
  */
 import { ref, computed, onMounted } from "vue";
+import { humanError } from "./humanError.js";
 import UiButton from "./components/ui/UiButton.vue";
 
 const props = defineProps({ api: { type: Function, required: true } });
@@ -60,7 +61,7 @@ async function save() {
       say(r.data.message || "已保存作品写作约束");
       await load();
     } else {
-      say("保存失败：" + (r.data?.error || r.data?.message || ("HTTP " + r.status)));
+      say(humanError({ status: r.status, data: { error: r.data?.error || r.data?.message || "" } }, "保存写作规矩"));
     }
   } catch (e) {
     say("保存失败：" + String(e));

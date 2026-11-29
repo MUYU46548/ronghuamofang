@@ -15,6 +15,7 @@
  */
 import { ref, computed, onMounted, watch, nextTick } from "vue";
 
+import { humanError } from "./humanError.js";
 import { API } from "./apiBase.js";
 const emit = defineEmits(["say"]);
 
@@ -139,7 +140,7 @@ async function loadReference() {
     refDirty.value = false;
     refConsent.value = r.data.consent || { agreed: false, at: null };
   } else {
-    refState.value = { ok: false, error: r.data?.error || ("HTTP " + r.status) };
+    refState.value = { ok: false, error: r.data?.error || "" };
   }
 }
 
@@ -220,7 +221,7 @@ async function analyze(autoFallback = true) {
     }
     if (!r.data.ok) {
       feat.value = null;
-      err.value = r.data.hint || r.data.error || ("HTTP " + r.status);
+      err.value = humanError({ status: r.status, data: { error: r.data.hint || r.data.error || "" } }, "读取文风设置");
       say(err.value);
       return;
     }

@@ -113,6 +113,7 @@
  */
 import { ref, computed, onMounted } from "vue";
 
+import { humanError } from "./humanError.js";
 import UiBadge from "./components/ui/UiBadge.vue";
 import UiButton from "./components/ui/UiButton.vue";
 
@@ -217,7 +218,7 @@ async function review(item, chapters, action, key) {
       say(r.data.message || "已记录");
       await load();
     } else {
-      say("没成功：" + (r.data?.error || ("HTTP " + r.status)));
+      say(humanError(r, "这次操作"));
     }
   } catch (e) {
     say("没成功：" + String(e));

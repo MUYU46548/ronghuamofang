@@ -3,6 +3,7 @@
 // 入口：左上角 LOGO 或应用名点击；命令面板“关于绒花墨坊”。
 import { ref, watch } from "vue";
 
+import { humanError } from "./humanError.js";
 const props = defineProps({
   open: { type: Boolean, default: false },
   api: { type: Function, required: true },   // App.vue 的 api(path, method, body)
@@ -28,7 +29,7 @@ async function load() {
   const r = await props.api("/about");
   loading.value = false;
   if (r.status === 200 && r.data?.ok) info.value = r.data;
-  else err.value = r.data?.error || ("HTTP " + r.status);
+  else err.value = humanError(r, "读取版本信息");
   // Electron 侧信息（可选）：打包版能拿到真实 Electron 版本与用户数据目录
   if (window.mofangAPI?.appAbout) {
     try {

@@ -5,6 +5,7 @@
 // 后端 /project/create 会：快照 → 归档当前项目 → 初始化空工作区 → 写 project.yaml。
 import { ref, computed, watch } from "vue";
 
+import { humanError } from "./humanError.js";
 const props = defineProps({
   open: { type: Boolean, default: false },
   api: { type: Function, required: true },
@@ -36,7 +37,7 @@ async function loadPresets() {
     factoryPresets.value = r.data.presets || [];
     presetNote.value = r.data.note || "";
   } else {
-    presetErr.value = r.data?.error || ("HTTP " + r.status);
+    presetErr.value = humanError(r, "读取出厂预设");
   }
 }
 
@@ -62,7 +63,7 @@ async function applyPicked() {
   if (r.status === 200 && r.data?.ok) {
     presetApplied.value = true;
   } else {
-    presetErr.value = r.data?.error || r.data?.message || ("HTTP " + r.status);
+    presetErr.value = humanError({ status: r.status, data: { error: r.data?.error || r.data?.message || "" } }, "读取出厂预设");
   }
 }
 
@@ -131,7 +132,7 @@ async function submit() {
   if (r.status === 200 && r.data?.ok) {
     emit("created", r.data.message || "项目已创建");
   } else {
-    err.value = r.data?.error || r.data?.message || ("HTTP " + r.status);
+    err.value = humanError({ status: r.status, data: { error: r.data?.error || r.data?.message || "" } }, "新建项目");
     step.value = 2;   // 回退到“当前工作区”这一步，多半是没勾归档/归档失败
   }
 }

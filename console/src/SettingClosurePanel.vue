@@ -142,6 +142,7 @@
  */
 import { ref, computed, onMounted } from "vue";
 
+import { humanError } from "./humanError.js";
 import UiBadge from "./components/ui/UiBadge.vue";
 import UiButton from "./components/ui/UiButton.vue";
 import UiInput from "./components/ui/UiInput.vue";
@@ -240,7 +241,7 @@ async function act(name, action, reason = "") {
       say(d.message || ("已记录：" + name + " → " + action));
       await load();
     } else {
-      say("拍板失败：" + (d.error || ("HTTP " + r.status)));
+      say(humanError({ status: r.status, data: { error: d.error || "" } }, "拍板"));
     }
   } catch (e) {
     say("拍板失败：" + String(e));
