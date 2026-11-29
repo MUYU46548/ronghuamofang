@@ -101,8 +101,37 @@ def load_config_yaml(path, default=None):
     return data
 
 
+def load_config_text(text, default=None, strict=True):
+    """从**一段文本**解析配置 YAML（不读文件）。
+
+    与 `load_config_yaml` 同一份判据，只是入口从路径换成文本 —— 需要它的场景是
+    “手里已经有文本、还要再解析一次”（例如写前算 diff、写后回读校验），
+    那些地方再去 `yaml.safe_load` 就等于把“重复键静默覆盖”这条老坑重新挖开。
+
+    - `strict=True`（默认）：重复键 / 语法错 → 抛 `ConfigError`（带行号）。
+    - `strict=False`：任何异常 → 返回 `default`。**只在“能降级”的地方用**：
+      例如 `_parse_flat` 要在写盘前对**用户可能已经写坏的**文件拍平键名，
+      解析失败就当作“没有键”继续走 —— 它的结果从不被当成“配置是好的”。
+      别拿这个档去读要参与运行的配置。
+    """
+    try:
+        data = yaml.load(text or "", Loader=_UniqueKeyLoader)
+    except ConfigError:
+        if strict:
+            raise
+        return default
+    except yaml.YAMLError as e:
+        if strict:
+            raise ConfigError("解析 YAML 失败：%s　（请检查缩进/冒号；"
+                              "体检：python scripts/nfctl.py check）"
+                              % str(e).replace("\n", " ")[:200]) from e
+        return default
+    return data if data is not None else (default if default is not None else {})
+
+
 def deep_merge(base, override):
     """深度合并两个 dict，override 优先（列表整体替换，不做元素级拼接）。"""
+
     result = dict(base or {})
     for k, v in (override or {}).items():
         if k in result and isinstance(result[k], dict) and isinstance(v, dict):

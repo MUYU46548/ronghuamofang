@@ -70,11 +70,16 @@ CRITICAL_KEYS = {
 
 # ---------------------------------------------------------------- 解析
 def _parse_flat(text: str) -> Dict[str, Any]:
-    """把 YAML 拍平成 {"a.b.c": 值}。只用 yaml，不改文件。"""
-    import yaml
-    try:
-        data = yaml.safe_load(text) or {}
-    except Exception:                                        # noqa: BLE001
+    """把 YAML 拍平成 {"a.b.c": 值}。不改文件。
+
+    2026-11-29：解析走 `config_io.load_config_text(strict=False)` —— 本模块是配置类，
+    裸 `yaml.safe_load` 过不了结构性护栏（tests/unit/test_config_io.py【5】）。
+    这里**必须是宽松档**：它要对“用户可能已经写坏的旧文件”拍平键名，
+    解析失败就当没有键（后续步骤各自报缺），不能因为文件有这个毛病就直接抛。
+    """
+    from utils.config_io import load_config_text
+    data = load_config_text(text, default={}, strict=False) or {}
+    if not isinstance(data, dict):
         return {}
     out: Dict[str, Any] = {}
 
@@ -505,9 +510,16 @@ def apply(workspace: Path, factory: Path, *, dry_run: bool = False) -> Dict[str,
                 "added": [], "upgraded": [], "skipped_user": [], "warnings": warnings}
 
     # 回读：必须仍是合法 YAML，且读出来的键数 >= 出厂键数的一半（防写坏）
+    # 2026-11-29：改用 config_io 的严格读取入口（带重复键检测）—— 本模块是配置类，
+    # 裸 safe_load 过不了结构性护栏（tests/unit/test_config_io.py【5】）。
+    # 语义不变：仍把“解析不了”收敛成 ok=False 的返回值，不往外抛。
     try:
-        import yaml
-        back = yaml.safe_load(ws_path.read_text(encoding="utf-8")) or {}
+        from utils.config_io import load_config_yaml, ConfigError
+        try:
+            back = load_config_yaml(ws_path, default={}) or {}
+        except ConfigError as e:
+            return {"ok": False, "error": "写后回读失败（备份在 %s）：%s" % (backup, e),
+                    "added": [], "upgraded": [], "skipped_user": [], "warnings": warnings}
         if not isinstance(back, dict):
             raise ValueError("顶层不是映射")
         flat_back = _parse_flat(ws_path.read_text(encoding="utf-8"))

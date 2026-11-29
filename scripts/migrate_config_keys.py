@@ -30,8 +30,12 @@ import sys
 from pathlib import Path
 
 _HERE = Path(__file__).resolve().parent
-if str(_HERE) not in sys.path:
-    sys.path.insert(0, str(_HERE))
+# 模块级裸自举（2026-11-29）：原来写的是 `if str(_HERE) not in sys.path: insert(...)`，
+# 语义没问题，但打包态护栏（tests/unit/test_script_path_bootstrap.py）只认
+# **模块级顶层的裸 insert 调用** —— 而它守的正是“自带 python 的 _pth 里没有脚本目录”
+# 这件事（装机版 CLI 全炸的根因）。裸写多塞一次同路径是**无操作**，不改为幂等写法
+# 是为了让静态判据看得见：判据看不见的自举，等于没有护栏。
+sys.path.insert(0, str(_HERE))
 
 
 def _repo_root() -> Path:

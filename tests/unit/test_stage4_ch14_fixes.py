@@ -210,11 +210,21 @@ def case_rolling_skeleton():
         rolling = tmp / "data" / "summaries" / "rolling.md"
         check("即使一章都没写成，rolling.md 也已存在", rolling.exists())
         if rolling.exists():
-            from utils.summary_chain import load_rolling
+            from utils.summary_chain import load_rolling, GLOBAL_PLACEHOLDER
             data = load_rolling(rolling)
-            # write_rolling 对空摘要写占位句“（待首次压缩生成）”，解析应零章节
-            check("骨架可被 load_rolling 解析（零章节）",
-                  data["chapters"] == {} and "待首次压缩" in data["global_summary"], data)
+            # write_rolling 对空摘要写占位句“（待首次压缩生成）”，解析应零章节。
+            # 2026-11-29 修判据：原来断言 “占位句要出现在 data['global_summary'] 里”，
+            # 这与 2026-11-28 的修复**方向相反** —— 那天正是因为“占位文本被当摘要”
+            # 注入提示词（真机 rolling.md 只有 34 字节，每章提示词多一行
+            # “【全书】（待首次压缩生成）”）才改成 load_rolling 把占位读成空串。
+            # 正确的判据分开两件事：
+            #   ① 占位句**在文件里**（人打开就看得懂“还没生成”）；
+            #   ② load_rolling 读到它**返回空串**（不污染提示词）。
+            raw = rolling.read_text(encoding="utf-8")
+            check("骨架文件里有占位句（给人看的）",
+                  GLOBAL_PLACEHOLDER in raw, raw[:120])
+            check("骨架可被 load_rolling 解析（零章节，且占位不冒充摘要）",
+                  data["chapters"] == {} and data["global_summary"] == "", data)
     finally:
         os.chdir(origin)
         shutil.rmtree(tmp, ignore_errors=True)
