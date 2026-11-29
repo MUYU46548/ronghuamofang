@@ -29,7 +29,7 @@ async function load() {
   const r = await props.api("/about");
   loading.value = false;
   if (r.status === 200 && r.data?.ok) info.value = r.data;
-  else err.value = humanError(r, "读取版本信息");
+  else err.value = humanError(r, "");
   // Electron 侧信息（可选）：打包版能拿到真实 Electron 版本与用户数据目录
   if (window.mofangAPI?.appAbout) {
     try {

@@ -2642,6 +2642,78 @@ _MARK_GEOM_JS = r"""
 """
 
 
+_F3_COVERAGE_JS = r"""
+() => {
+  // F3 验收线（2026-11-29）：『不再出现卡片只占一格、右边全空』。
+  // 量的是每一页 .content 里**顶层的可见块**（卡片/分区）铺满容器的程度。
+  //
+  // 为什么这么量：页面级 12 栏栅格要解决的不是“卡片太窄”，是“同一页里各块宽度
+  // 没有共同刻度、右边留一大片空”。所以判据是覆盖率 ——
+  // 最宽那一块应占容器的 90%+（它负责铺满一行），而不是全都只占一半。
+  const content = document.querySelector('.content');
+  if (!content) return { ok: false, why: 'no-content' };
+  const cr = content.getBoundingClientRect();
+  if (cr.width < 100) return { ok: false, why: 'content-too-narrow', w: cr.width };
+  const cs = getComputedStyle(content);
+  const inner = cr.width - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);
+  // 顶层块：直接子元素里可见且有实际宽度的
+  const kids = [...content.children].filter((e) => {
+    const s = getComputedStyle(e);
+    if (s.display === 'none' || s.visibility === 'hidden') return false;
+    if (parseFloat(s.opacity || '1') === 0) return false;
+    return e.getBoundingClientRect().width > 20;
+  });
+  if (!kids.length) return { ok: false, why: 'no-visible-child' };
+  const widths = kids.map((e) => Math.round(e.getBoundingClientRect().width));
+  const widest = Math.max(...widths);
+  return {
+    ok: true,
+    inner: Math.round(inner),
+    widest,
+    cover: inner > 0 ? +(widest / inner).toFixed(3) : 0,
+    blocks: kids.length,
+    widths: widths.slice(0, 8),
+  };
+}
+"""
+
+
+def test_f3_page_coverage(browser):
+    """F3 验收线：每一页都有一块铺满容器（不许“只占一格、右边全空”）。"""
+    print("\n=== F3. 页面级栅格：每页都被撑满（不是只占左边一格）===")
+    ctx, page, errs, bad = new_page(browser, MOCK_API, "f3-cover")
+    try:
+        # 与 App.vue 的 TAB_ORDER 一致（15 个）。用文字点，不用 key，避免键盘映射变动。
+        tabs = ["流水线", "章节", "素材", "设定", "大纲", "分章", "审稿",
+                "改稿审核", "校对", "文风", "收件箱", "成本", "项目", "设置", "导出"]
+        # 两档视口都要看：验收线是“1280 / 1600 两档栏宽差不超过一档”
+        for w in (1280, 1600):
+            page.set_viewport_size({"width": w, "height": 1000})
+            page.wait_for_timeout(300)
+            bad_pages = []
+            for name in tabs:
+                btn = page.locator("nav.tabs button", has_text=name)
+                if not btn.count():
+                    continue
+                try:
+                    btn.first.click()
+                    page.wait_for_timeout(320)
+                except Exception:                                # noqa: BLE001
+                    continue
+                got = page.evaluate(_F3_COVERAGE_JS)
+                if not got.get("ok"):
+                    continue                      # 页面本身没内容（空工作区）不算缺陷
+                if got["cover"] < 0.90:
+                    bad_pages.append("%s 最宽块只占 %d%%（%d/%dpx，%d 块）"
+                                     % (name, round(got["cover"] * 100),
+                                        got["widest"], got["inner"], got["blocks"]))
+            check("%d 宽 · 每一页都有块铺满容器（≥90%%）" % w, not bad_pages,
+                  "；".join(bad_pages[:4]))
+        page.set_viewport_size({"width": 1440, "height": 940})
+    finally:
+        ctx.close()
+
+
 def test_materials_tab(browser):
     """素材页（2026-11-27）：不再用“卡片/碎片”考用户，直接给阶段 1 读入清单。"""
     print("\n=== G. 素材页：说人话 + 阶段 1 读入预览 ===")
@@ -2726,6 +2798,7 @@ def main():
             test_write_log(browser)
             test_multi_candidate_switch(browser)
             test_materials_tab(browser)
+            test_f3_page_coverage(browser)
         finally:
             browser.close()
 
