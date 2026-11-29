@@ -147,55 +147,55 @@ onMounted(load);
       稿子只存在本机，不上传、不进代码仓库；随时可以移除，移除也不删你给的原件。
     </p>
 
-    <div class="disc">
-      <div class="disc-text">{{ disclaimer.text }}</div>
-      <label class="ack">
+    <div class="disc my-2 rounded-md border border-[color:var(--border)] p-2">
+      <div class="disc-text text-[13px] leading-[1.6] text-[color:var(--muted-foreground)]">{{ disclaimer.text }}</div>
+      <label class="ack mt-1.5 flex items-center gap-1.5 text-[13px]">
         <input v-model="accepted" type="checkbox" :disabled="busy" />
         我已阅读并确认（版本 {{ disclaimer.version }}）
       </label>
     </div>
 
-    <div class="form">
+    <div class="form flex flex-col gap-1.5">
       <div class="tabs-sub">
         <button :class="{ on: mode === 'file' }" @click="mode = 'file'">选文件</button>
         <button :class="{ on: mode === 'paste' }" @click="mode = 'paste'">粘贴正文</button>
       </div>
 
-      <div v-if="mode === 'file'" class="row">
-        <input v-model="path" class="grow" placeholder="稿件路径（.md / .txt），或点右侧选文件" />
+      <div v-if="mode === 'file'" class="row flex items-stretch gap-1.5">
+        <input v-model="path" class="grow min-w-0 flex-1 rounded-md border border-[color:var(--border)] bg-[color:var(--field)] px-2.5 py-2 text-[13px] leading-[1.6] text-[color:var(--ink)] focus:border-[color:var(--accent)] focus:outline-none" placeholder="稿件路径（.md / .txt），或点右侧选文件" />
         <button class="mini" :disabled="busy" @click="pickFile">选文件</button>
       </div>
       <textarea
         v-else
         v-model="pasted"
-        class="grow"
+        class="grow min-w-0 flex-1 rounded-md border border-[color:var(--border)] bg-[color:var(--field)] px-2.5 py-2 text-[13px] leading-[1.6] text-[color:var(--ink)] focus:border-[color:var(--accent)] focus:outline-none"
         rows="5"
         placeholder="把对照稿正文粘在这里（至少 300 字）"
       ></textarea>
 
-      <div class="row">
-        <input v-model="name" class="grow" placeholder="给它起个名字（如：圣所改写稿-雨夜段）" />
+      <div class="row flex items-stretch gap-1.5">
+        <input v-model="name" class="grow min-w-0 flex-1 rounded-md border border-[color:var(--border)] bg-[color:var(--field)] px-2.5 py-2 text-[13px] leading-[1.6] text-[color:var(--ink)] focus:border-[color:var(--accent)] focus:outline-none" placeholder="给它起个名字（如：圣所改写稿-雨夜段）" />
         <button class="mini" :disabled="busy || !accepted" @click="doImport">导入</button>
       </div>
     </div>
 
-    <div v-if="err" class="err">{{ err }}</div>
+    <div v-if="err" class="err my-1.5 text-[color:var(--bad)]">{{ err }}</div>
     <div v-if="hint" class="meta">{{ hint }}</div>
 
     <div v-if="entries.length" class="list">
-      <div v-for="e in entries" :key="e.id" class="item">
-        <span class="name">{{ e.name }}</span>
+      <div v-for="e in entries" :key="e.id" class="item flex items-center gap-2 border-t border-[color:var(--border)] px-0 py-1">
+        <span class="name font-semibold">{{ e.name }}</span>
         <span class="meta">{{ e.chars }} 字 · {{ e.imported_at }}</span>
         <span class="spacer"></span>
-        <button class="mini bad-btn" :disabled="busy" @click="removeEntry(e)">移除</button>
+        <button class="mini bad-btn text-[color:var(--bad)]" :disabled="busy" @click="removeEntry(e)">移除</button>
       </div>
     </div>
     <div v-else class="meta">还没有对照稿。</div>
 
-    <details v-if="removed.length" class="removed">
+    <details v-if="removed.length" class="removed mt-2">
       <summary>已移除（{{ removed.length }}）—— 可恢复</summary>
-      <div v-for="e in removed" :key="e.id" class="item">
-        <span class="name">{{ e.name }}</span>
+      <div v-for="e in removed" :key="e.id" class="item flex items-center gap-2 border-t border-[color:var(--border)] px-0 py-1">
+        <span class="name font-semibold">{{ e.name }}</span>
         <span class="meta">{{ e.chars }} 字</span>
         <span class="spacer"></span>
         <button class="mini" :disabled="busy" @click="restoreEntry(e)">恢复</button>
@@ -203,35 +203,4 @@ onMounted(load);
     </details>
   </div>
 </template>
-
-<style scoped>
-.disc { border: 1px solid var(--border); border-radius: 6px; padding: 8px; margin: 8px 0; }
-.disc-text { font-size: 13px; color: var(--muted-foreground); line-height: 1.6; }
-.ack { display: flex; align-items: center; gap: 6px; margin-top: 6px; font-size: 13px; }
-.form { display: flex; flex-direction: column; gap: 6px; }
-/* 输入框外观（2026-11-11，第三次提同一处）：
-   此前 .grow 只管宽度，这两个框是**浏览器默认样式**（白底、系统边框、内边距不对），
-   跟全站输入框（--field 底 + 6px 圆角 + 1px 边框 + 13px 字）放在一起就格格不入。
-   根因是这个组件没引项目里那套控件外观 —— 不是配色问题，是没定义。 */
-.form input:not([type="checkbox"]),
-.form textarea {
-  padding: 8px 10px;
-  font-size: 13px;
-  line-height: 1.6;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--field);
-  color: var(--ink);
-}
-.form input:not([type="checkbox"]):focus,
-.form textarea:focus { outline: none; border-color: var(--accent); }
-/* 一行 = 一个输入框 + 一个按钮：必须**同高**（原 align-items:center + 各自 padding，
-   导致右侧按钮比输入框矮一截，看着像悬浮在半空）。 */
-.row { display: flex; gap: 6px; align-items: stretch; }
-.grow { flex: 1; min-width: 0; }
-.item { display: flex; align-items: center; gap: 8px; padding: 4px 0; border-top: 1px solid var(--border); }
-.name { font-weight: 600; }
-.err { color: var(--bad); margin: 6px 0; }
-.bad-btn { color: var(--bad); }
-.removed { margin-top: 8px; }
-</style>
+

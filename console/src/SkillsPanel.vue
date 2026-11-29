@@ -123,6 +123,21 @@ const state = (it) => {
 
 onMounted(load);
 defineExpose({ load });
+
+/** 技能状态 → 卡片边框色（原来由 .sk-on/.sk-wait/.sk-bad 承担，那两条曾写成 .*** 而完全失效）。 */
+function stateColor(st) {
+  if (st === "on") return "border-[color:var(--ok)]";
+  if (st === "wait") return "border-[color:var(--warn)]";
+  if (st === "bad") return "border-[color:var(--bad)]";
+  return "border-[color:var(--border)]";
+}
+/** badge 文字色（同上，原来由 .sk-on .sk-badge 后代选择器承担）。 */
+function badgeColor(st) {
+  if (st === "on") return "text-[color:var(--ok)] border-[color:var(--ok)]";
+  if (st === "wait") return "text-[color:var(--warn)] border-[color:var(--warn)]";
+  if (st === "bad") return "text-[color:var(--bad)] border-[color:var(--bad)]";
+  return "text-[color:var(--muted)]";
+}
 </script>
 
 <template>
@@ -145,27 +160,27 @@ defineExpose({ load });
     <div v-if="err" class="empty" style="padding:12px 0;">{{ err }}</div>
 
     <!-- 新建 -->
-    <div v-if="showNew" class="sk-new">
-      <div class="sk-row">
+    <div v-if="showNew" class="sk-new mt-2.5 rounded-lg border border-[color:var(--border)] bg-[color:var(--field-dim)] px-3 py-2.5">
+      <div class="sk-row my-2 flex flex-wrap items-center gap-2 text-[13px]">
         <label>id</label>
         <input v-model="draft.id" placeholder="cold-tone（字母数字短横，会当目录名）" />
         <label>显示名</label>
         <input v-model="draft.name" placeholder="冷峻短句" />
       </div>
-      <div class="sk-row">
+      <div class="sk-row my-2 flex flex-wrap items-center gap-2 text-[13px]">
         <label>绑定阶段</label>
-        <label v-for="s in stageList" :key="s" class="sk-chk">
+        <label v-for="s in stageList" :key="s" class="sk-chk inline-flex items-center gap-1 text-[13px] text-[color:var(--muted)]">
           <input type="checkbox" :value="s"
                  :checked="draft.stages.includes(s)"
                  @change="draft.stages = draft.stages.includes(s) ? draft.stages.filter(x => x !== s) : draft.stages.concat([s])" />
           {{ stagesAll[s] }}
         </label>
         <span class="spacer"></span>
-        <span :class="{ 'sk-over': draftOver }">{{ draftChars }} / {{ maxSkill }} 字</span>
+        <span :class="draftOver ? 'text-[color:var(--bad)]' : ''">{{ draftChars }} / {{ maxSkill }} 字</span>
       </div>
       <textarea v-model="draft.text" class="sk-input" spellcheck="false"
                 placeholder="一条一行，写“必须”和“禁止”：&#10;&#10;必须：全篇第三人称限知，只写主视角能看见的&#10;禁止：用“她感到/他知道”解释心理，用动作代替&#10;句长：多数句子不超过 25 字"></textarea>
-      <div class="sk-row">
+      <div class="sk-row my-2 flex flex-wrap items-center gap-2 text-[13px]">
         <span class="meta">新建后是<b>未确认</b>状态：看一遍全文点确认才会注入。</span>
         <span class="spacer"></span>
         <button class="mini" :disabled="busy || draftOver" @click="create">新建</button>
@@ -177,13 +192,14 @@ defineExpose({ load });
       还没有导入任何写法。没有不是问题 —— 不用它也能写，只是这本书的写法得你每次亲口讲。
     </div>
 
-    <div v-for="it in items" :key="it.id" class="sk-item" :class="'sk-' + state(it)">
-      <div class="sk-head">
+    <div v-for="it in items" :key="it.id" class="sk-item mt-2.5 rounded-lg border border-[color:var(--border)] bg-[color:var(--field)] px-3 py-2.5" :class="stateColor(state(it))">
+      <div class="sk-head flex flex-wrap items-center gap-2.5">
         <b>{{ it.name }}</b>
         <span class="meta">{{ it.id }} · {{ it.chars }} 字</span>
-        <span class="sk-badge">{{ { on: "生效中", wait: "未确认", off: "已停用", bad: "装坏了" }[state(it)] }}</span>
+        <span class="sk-badge rounded-full border bg-[color:var(--field-dim)] px-2 py-px text-xs"
+              :class="badgeColor(state(it))">{{ { on: "生效中", wait: "未确认", off: "已停用", bad: "装坏了" }[state(it)] }}</span>
         <span class="spacer"></span>
-        <label class="sk-chk" v-for="s in stageList" :key="s">
+        <label class="sk-chk inline-flex items-center gap-1 text-[13px] text-[color:var(--muted)]" v-for="s in stageList" :key="s">
           <input type="checkbox" :value="s" :checked="(it.stages || []).includes(s)"
                  :disabled="busy" @change="toggleStage(it, s)" />
           {{ stagesAll[s] }}
@@ -207,7 +223,7 @@ defineExpose({ load });
           全文 {{ detail.chars }} 字（确认后才会进任务；之后再改文件需要重新确认）
         </div>
         <pre class="sk-text">{{ detail.text }}</pre>
-        <div class="sk-row">
+        <div class="sk-row my-2 flex flex-wrap items-center gap-2 text-[13px]">
           <span class="spacer"></span>
           <button class="mini" :disabled="busy || state(it) === 'bad'" @click="act('/skills/approve', { id: it.id }, '已确认')">
             我看过了，确认
@@ -218,86 +234,4 @@ defineExpose({ load });
     </div>
   </div>
 </template>
-
-<style scoped>
-.sk-new, .sk-item {
-  margin-top: 10px;
-  padding: 10px 12px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--field-dim);
-}
-.sk-item { background: var(--field); }
-.sk-item.sk-bad { border-color: var(--bad); }
-.sk-item.sk-wait { border-color: var(--warn); }
-.sk-head { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
-.sk-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 8px 0; font-size: 13px; }
-.sk-row label { color: var(--muted); }
-.sk-row input[type="text"], .sk-row input:not([type]) {
-  padding: 5px 8px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--field);
-  color: var(--ink);
-  font-family: inherit;
-  font-size: 13px;
-}
-.sk-chk { display: inline-flex; gap: 4px; align-items: center; color: var(--muted); font-size: 13px; }
-.sk-badge {
-  padding: 1px 8px;
-  border-radius: 999px;
-  font-size: 12px;
-  background: var(--field-dim);
-  color: var(--muted);
-  border: 1px solid var(--border);
-}
-.sk-on .sk-badge { color: var(--ok); border-color: var(--ok); }
-.sk-wait .sk-badge { color: var(--warn); border-color: var(--warn); }
-.sk-bad .sk-badge { color: var(--bad); border-color: var(--bad); }
-.sk-prob {
-  margin: 6px 0 0;
-  padding-left: 18px;
-  color: var(--bad);
-  font-size: 13px;
-  line-height: 1.7;
-}
-.sk-input {
-  width: 100%;
-  min-height: 180px;
-  box-sizing: border-box;
-  padding: 10px 12px;
-  font-size: 13px;
-  line-height: 1.75;
-  font-family: inherit;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--field);
-  color: var(--ink);
-  resize: vertical;
-}
-.sk-input:focus { outline: none; border-color: var(--accent); }
-.sk-over { color: var(--bad); }
-.sk-empty {
-  margin: 8px 0;
-  padding: 10px 12px;
-  border-left: 3px solid var(--warn);
-  border-radius: 8px;
-  background: var(--field-dim);
-  font-size: 13px;
-  line-height: 1.7;
-}
-.sk-detail { margin-top: 8px; border-top: 1px dashed var(--border); padding-top: 8px; }
-.sk-text {
-  max-height: 320px;
-  overflow: auto;
-  margin: 6px 0;
-  padding: 10px 12px;
-  border-radius: 8px;
-  background: var(--field-dim);
-  color: var(--ink);
-  font-size: 13px;
-  line-height: 1.75;
-  white-space: pre-wrap;
-  word-break: break-word;
-}
-</style>
+

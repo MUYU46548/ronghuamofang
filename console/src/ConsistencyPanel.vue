@@ -70,75 +70,31 @@ defineExpose({ load });
       还没有账本 —— 跑过写作（阶段 4）之后每章自动生成。
     </div>
     <template v-else>
-      <div class="cs-summary">
+      <div class="cs-summary my-2.5 mb-2 flex flex-wrap items-baseline gap-4">
         <span class="cs-stat"><b>{{ state.events }}</b> 条事件</span>
         <span class="cs-stat" :class="{ 'bad-val': conflictCount }">
           <b>{{ conflictCount }}</b> 条冲突</span>
         <span class="cs-stat"><b>{{ warningCount }}</b> 条提示</span>
       </div>
 
-      <div v-if="!state.conflicts.length" class="meta cs-ok">未发现矛盾。</div>
+      <div v-if="!state.conflicts.length" class="meta cs-ok text-[color:var(--ok)]">未发现矛盾。</div>
 
       <div v-for="(c, i) in state.conflicts"
            :key="c.code + '-' + (c.chapter || 0) + '-' + (c.who || c.item || '') + '-' + i"
-           class="cs-item" :class="{ warn: c.level === 'warning' }">
-        <div class="cs-head">
-          <span class="cs-tag" :class="c.level === 'conflict' ? 'bad' : 'warn'">
+           class="cs-item my-2 rounded-md border-l-[3px] border-[color:var(--bad)] bg-[color:var(--field-dim)] px-3 py-2" :class="c.level === 'warning' ? 'border-l-[color:var(--warn)]' : ''">
+        <div class="cs-head flex flex-wrap items-baseline gap-2">
+          <span class="cs-tag flex-none rounded border border-[color:var(--border)] bg-[color:var(--field)] px-1.5 py-px text-xs" :class="c.level === 'conflict'
+                    ? 'text-[color:var(--bad)] border-[color:var(--bad)]'
+                    : 'text-[color:var(--warn)] border-[color:var(--warn)]'">
             {{ c.level === "conflict" ? "冲突" : "提示" }}</span>
-          <span class="cs-ch" v-if="c.chapter">第 {{ c.chapter }} 章</span>
-          <span class="cs-detail">{{ c.detail }}</span>
+          <span class="cs-ch flex-none font-semibold" v-if="c.chapter">第 {{ c.chapter }} 章</span>
+          <span class="cs-detail flex-[1_1_240px]">{{ c.detail }}</span>
         </div>
-        <div class="cs-ev" v-if="c.evidence && c.evidence.length">
+        <div class="cs-ev mt-1.5 text-[13px] leading-[1.75] opacity-[0.78]" v-if="c.evidence && c.evidence.length">
           <div v-for="(e, j) in c.evidence" :key="j">· {{ e }}</div>
         </div>
       </div>
     </template>
   </div>
 </template>
-
-<style scoped>
-.cs-summary {
-  display: flex;
-  gap: 16px;
-  align-items: baseline;
-  margin: 10px 0 8px;
-  flex-wrap: wrap;
-}
-.cs-stat b { font-size: 18px; }
-
-.cs-item {
-  border-left: 3px solid var(--bad);
-  padding: 8px 12px;
-  margin: 8px 0;
-  background: var(--field-dim);
-  border-radius: 6px;
-}
-.cs-item.warn { border-left-color: var(--warn); }
-
-.cs-head {
-  display: flex;
-  gap: 8px;
-  align-items: baseline;
-  flex-wrap: wrap;
-}
-.cs-tag {
-  font-size: 12px;
-  padding: 1px 6px;
-  border-radius: 4px;
-  background: var(--field);
-  border: 1px solid var(--border);
-  flex: none;
-}
-.cs-tag.bad { color: var(--bad); border-color: var(--bad); }
-.cs-tag.warn { color: var(--warn); border-color: var(--warn); }
-.cs-ch { font-weight: 600; flex: none; }
-.cs-detail { flex: 1 1 240px; }
-
-.cs-ev {
-  margin-top: 6px;
-  font-size: 13px;
-  line-height: 1.75;
-  opacity: 0.78;
-}
-.cs-ok { color: var(--ok); }
-</style>
+

@@ -207,13 +207,13 @@ def main():
             page.get_by_role("button", name="章节", exact=True).click()
             page.wait_for_timeout(1200)
             # 2026-11-26：章节页默认进“审阅台”（chapterView 默认 desk），本章体检面板
-            # 挂在**列表视图**里。不切回列表，.qm-box 恒为 0 —— 看着像面板没了，
+            # 挂在**列表视图**里。不切回列表，体检面板恒为 0 —— 看着像面板没了，
             # 其实是视图不对（同一原因让 ux 的候选面板也超时）。
             _back = page.locator("button:has-text('回到列表')")
             if _back.count():
                 _back.first.click()
                 page.wait_for_timeout(800)
-            box = page.locator(".qm-box")
+            box = page.locator("[data-metrics='box']")
             check("U1 体检面板在章节页签里", box.count() >= 1, box.count())
             if not box.count():
                 page.screenshot(path=str(OUT / "no_panel.png"), full_page=True)
@@ -221,14 +221,14 @@ def main():
                 return 1
             box.locator("summary").first.click()
             page.wait_for_timeout(300)
-            check("U1 面板能展开", page.locator(".qm-row").count() >= 1)
+            check("U1 面板能展开", page.locator("[data-metrics='row']").count() >= 1)
 
             print("\n【2】填第 3 章，看节级表")
-            no = page.locator(".qm-no").first
+            no = page.locator("[data-metrics='no']").first
             no.fill("3")
             no.dispatch_event("change")
             page.wait_for_timeout(1200)
-            rows = page.locator(".qm-table tbody tr")
+            rows = page.locator("[data-metrics='table'] tbody tr")
             check("U2 节级表有 2 行", rows.count() == 2, rows.count())
             if rows.count() >= 2:
                 cells0 = rows.nth(0).inner_text()
@@ -236,20 +236,20 @@ def main():
                 check("U2 第一节显示名字与字数", "雨夜入门" in cells0, cells0)
                 check("U2 第二节被标太短", "太短" in cells1, cells1)
             check("U2 节级说明在界面上（不是日志）",
-                  "节" in page.locator(".qm-sec").inner_text(),
-                  page.locator(".qm-sec").inner_text()[:120])
+                  "节" in page.locator("[data-metrics='sec']").inner_text(),
+                  page.locator("[data-metrics='sec']").inner_text()[:120])
 
             print("\n【3】四个文风数")
-            cells = page.locator(".qm-cell")
+            cells = page.locator("[data-metrics='cell']")
             check("U3 四张指标卡都在", cells.count() == 4, cells.count())
-            txt = page.locator(".qm-style").inner_text()
+            txt = page.locator("[data-metrics='style']").inner_text()
             check("U3 连排对白在界面上", "连排对白" in txt, txt[:160])
             check("U3 短对白占比在界面上", "≤12 字的对白占比" in txt, txt[:160])
             check("U3 段末短句在界面上", "段末短句占比" in txt, txt[:160])
             check("U3 说问密度在界面上", "每万字" in txt, txt[:160])
 
             print("\n【4】这一轮达标判定")
-            rt = page.locator(".qm-round").inner_text()
+            rt = page.locator("[data-metrics='round']").inner_text()
             check("U4 显示当前轮次名", "骨架" in rt, rt[:160])
             check("U4 判还差（chapter_min 3000 没到）", "还差" in rt, rt[:200])
             check("U4 逐条判据与实测都在", "本章汉字" in rt, rt[:240])
@@ -257,7 +257,7 @@ def main():
             print("\n【5】命中项 → 批注")
             page.get_by_role("button", name="把命中项变成批注").click()
             page.wait_for_timeout(1500)
-            m = page.locator(".qm-msg").inner_text() if page.locator(".qm-msg").count() else ""
+            m = page.locator("[data-metrics='msg']").inner_text() if page.locator("[data-metrics='msg']").count() else ""
             check("U5 有回执文案", "批注" in m, (m, annotate_log))
             ann = root / "data" / "state" / "annotations" / "ch03.json"
             check("U5 批注真的落盘", ann.exists(), ann)

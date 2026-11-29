@@ -22,7 +22,7 @@
   fail-closed 守卫。
 -->
 <template>
-  <div class="dq-wrap">
+  <div class="dq-wrap flex flex-col gap-3" data-panel="discuss-queue">
     <div class="card dq-toolbar">
       <div class="card-head" style="margin-bottom: 0;">
         <h3>
@@ -33,7 +33,7 @@
         <button class="mini" :disabled="loading" @click="load()">
           {{ loading ? "刷新中…" : "刷新" }}
         </button>
-        <label class="dq-filter">
+        <label class="dq-filter ml-auto flex items-center gap-1 text-[13px] opacity-80">
           <input type="checkbox" v-model="showAll" @change="load()" />
           显示全部
         </label>
@@ -42,7 +42,7 @@
         agent 与你讨论后把结论落成提案，<strong>批准才会写回章大纲</strong>（追加
         【优化点】，写前自动备份章文件）。驳回只作废提案，不碰大纲。
       </div>
-      <div class="dq-stats">
+      <div class="dq-stats mt-2 flex gap-2">
         <span class="pill st-gate">待审 {{ stats.pending || 0 }}</span>
         <span class="pill st-done">已通过 {{ stats.approved || 0 }}</span>
         <span class="pill st-failed">已驳回 {{ stats.rejected || 0 }}</span>
@@ -55,21 +55,21 @@
         <template v-if="showAll">还没有讨论提案</template>
         <template v-else>没有待审提案 ✅<br /><span class="meta">agent 提交讨论结论后会出现在这里</span></template>
       </div>
-      <div v-else class="dq-list">
-        <div v-for="it in items" :key="it.path" class="dq-item" :class="'dq-' + it.status">
-          <div class="dq-item-main">
+      <div v-else class="dq-list flex flex-col gap-2">
+        <div v-for="it in items" :key="it.path" class="dq-item flex items-start gap-3 rounded-lg border border-[color:var(--border)] bg-[color:var(--card)] px-3 py-2.5" :class="it.status === 'approved' ? 'opacity-[0.65]' : (it.status === 'rejected' ? 'opacity-[0.55]' : '')">
+          <div class="dq-item-main min-w-0 flex-1">
             <div class="dq-item-title row-wrap">
               <span class="pill" :class="statusClass(it.status)">{{ statusLabel(it.status) }}</span>
-              <code class="dq-path">{{ shortPath(it.path) }}</code>
+              <code class="dq-path break-all text-[13px]">{{ shortPath(it.path) }}</code>
             </div>
-            <div class="meta dq-item-meta">
+            <div class="meta dq-item-meta mt-1 flex flex-wrap gap-3 text-[13px]">
               <span>更新 {{ it.updated_at || it.created_at || "—" }}</span>
               <span v-if="it.reviewed_at">审于 {{ it.reviewed_at }}</span>
             </div>
-            <div v-if="it.note" class="dq-note">备注：{{ it.note }}</div>
+            <div v-if="it.note" class="dq-note mt-1.5 text-[13px] text-[color:var(--warn)]">备注：{{ it.note }}</div>
           </div>
 
-          <div class="dq-item-actions">
+          <div class="dq-item-actions flex shrink-0 flex-wrap gap-1.5">
             <button class="mini" :disabled="busyPath === it.path" @click="view(it)">读提案</button>
             <button v-if="it.status !== 'approved'" class="mini primary"
                     :disabled="busyPath === it.path" @click="askApprove(it)">批准并写回</button>
@@ -89,7 +89,7 @@
           写前会自动备份该章大纲文件。
           不改章正文，只加批注层。
         </div>
-        <pre class="dq-preview-sm">{{ approveContent }}</pre>
+        <pre class="dq-preview-sm max-h-[24vh] overflow-y-auto whitespace-pre-wrap break-words rounded-md border border-[color:var(--border)] px-3 py-2.5 text-[13px] leading-[1.6]">{{ approveContent }}</pre>
         <div class="dialog-actions">
           <button class="mini" @click="approveOpen = false">再看看</button>
           <button class="mini primary" :disabled="busyPath === (approveTarget && approveTarget.path)"
@@ -124,7 +124,7 @@
           这是 agent 提交的<strong>待审提案</strong>。批准会把其中的优化点写回章大纲，
           驳回只作废本提案。
         </div>
-        <pre class="dq-preview">{{ viewContent }}</pre>
+        <pre class="dq-preview max-h-[52vh] overflow-y-auto whitespace-pre-wrap break-words rounded-md border border-[color:var(--border)] px-3 py-2.5 text-[13px] leading-[1.6]">{{ viewContent }}</pre>
         <div class="dialog-actions">
           <button class="mini" @click="viewOpen = false">关闭</button>
           <button v-if="viewStatus !== 'approved'" class="mini primary"
@@ -284,33 +284,4 @@ async function doReject() {
 onMounted(() => load(true));
 defineExpose({ load });
 </script>
-
-<style scoped>
-.dq-wrap { display: flex; flex-direction: column; gap: 12px; }
-.dq-filter { margin-left: auto; font-size: 13px; opacity: .8; display: flex; align-items: center; gap: 4px; }
-.dq-stats { display: flex; gap: 8px; margin-top: 8px; }
-.dq-list { display: flex; flex-direction: column; gap: 8px; }
-.dq-item {
-  display: flex; align-items: flex-start; gap: 12px;
-  padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px;
-  background: var(--card);
-}
-.dq-item.dq-approved { opacity: .65; }
-.dq-item.dq-rejected { opacity: .55; }
-.dq-item-main { flex: 1; min-width: 0; }
-.dq-path { font-size: 13px; word-break: break-all; }
-.dq-item-meta { display: flex; gap: 12px; margin-top: 4px; flex-wrap: wrap; font-size: 13px; }
-.dq-note { margin-top: 6px; font-size: 13px; color: var(--warn); }
-.dq-item-actions { display: flex; gap: 6px; flex-shrink: 0; flex-wrap: wrap; }
-.dq-preview, .dq-preview-sm {
-  white-space: pre-wrap; word-break: break-word;
-  font-size: 13px; line-height: 1.6;
-  max-height: 52vh; overflow-y: auto;
-  padding: 12px; border: 1px solid var(--border); border-radius: 6px;
-  background: var(--bg, transparent);
-}
-.dq-preview-sm { max-height: 24vh; font-size: 13px; }
-@media (max-width: 720px) {
-  .dq-item { flex-direction: column; }
-}
-</style>
+

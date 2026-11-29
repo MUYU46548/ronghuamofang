@@ -1,45 +1,45 @@
 <template>
-  <div class="pboard">
-    <div class="pboard-head row-wrap">
+  <div class="pboard my-2.5 rounded-[10px] border border-[color:var(--border)] px-3 py-2.5 [background-image:radial-gradient(var(--border)_1px,transparent_1px)] [background-size:24px_24px]">
+    <div class="pboard-head row-wrap cursor-pointer flex items-center gap-2">
       <strong>情节画布</strong>
       <span class="pill">{{ cards.length }} 张卡片 · {{ seqLinks }} 条连线</span>
       <button class="mini" @click="collapseAll = !collapseAll">
         {{ collapseAll ? "全部展开" : "按卷收起" }}
       </button>
       <button class="mini" @click="load" title="重新读大纲">刷新</button>
-      <span class="pboard-hint" v-if="note">{{ note }}</span>
+      <span class="pboard-hint text-[13px] text-[color:var(--muted)]" v-if="note">{{ note }}</span>
     </div>
 
-    <div class="pboard-vols">
-      <section v-for="v in volumes" :key="v.vol" class="pboard-vol">
+    <div class="pboard-vols mt-2.5 flex flex-col gap-4">
+      <section v-for="v in volumes" :key="v.vol" class="pboard-vol rounded-xl border border-[color:var(--viz-volume-edge)] bg-[color-mix(in_srgb,var(--viz-volume-edge)_8%,transparent)] px-3 py-2.5">
         <header @click="toggle(v.vol)">
-          <span class="pboard-vt">第 {{ v.vol }} 卷</span>
+          <span class="pboard-vt text-[13px] font-semibold">第 {{ v.vol }} 卷</span>
           <span class="pill">{{ v.cards.length }} 章</span>
-          <span class="pboard-caret">{{ collapsed.has(v.vol) ? "▸" : "▾" }}</span>
+          <span class="pboard-caret ml-auto text-[color:var(--muted)]">{{ collapsed.has(v.vol) ? "▸" : "▾" }}</span>
         </header>
-        <div v-if="!collapsed.has(v.vol)" class="pboard-row">
+        <div v-if="!collapsed.has(v.vol)" class="pboard-row mt-2.5 flex flex-wrap items-stretch gap-2">
           <template v-for="(c, i) in v.cards" :key="c.n">
-            <div class="pcard" :class="{ sel: picked === c.n, written: c.written }"
+            <div class="pcard flex w-[220px] min-h-[116px] cursor-pointer flex-col gap-1 rounded-lg border border-[color:var(--border)] bg-[color:var(--card)] p-3 shadow-[0_1px_2px_rgba(0,0,0,.05)] transition-[border-color] duration-150 hover:border-[color:var(--accent)]" :class="picked === c.n ? 'border-[color:var(--accent)] shadow-[0_0_0_2px_color-mix(in_srgb,var(--accent)_30%,transparent)]' : ''"
                  @click="pick(c)">
-              <div class="pcard-kind">第 {{ c.n }} 章</div>
-              <div class="pcard-title">{{ c.title || "（未命名）" }}</div>
-              <div class="pcard-sum">{{ c.summary || "—" }}</div>
-              <div class="pcard-foot">
-                <span class="pcard-dot" :class="c.written ? 'ok' : (c.discussing ? 'talk' : '')"></span>
+              <div class="pcard-kind text-xs text-[color:var(--muted)]">第 {{ c.n }} 章</div>
+              <div class="pcard-title text-[14px] font-semibold leading-[1.35]">{{ c.title || "（未命名）" }}</div>
+              <div class="pcard-sum line-clamp-3 flex-1 overflow-hidden text-[13px] leading-[1.5] text-[color:var(--muted)]">{{ c.summary || "—" }}</div>
+              <div class="pcard-foot flex items-center gap-1.5 text-xs text-[color:var(--muted)]">
+                <span class="pcard-dot h-1.5 w-1.5 rounded-full" :class="c.written ? 'bg-[color:var(--viz-dot-ok)]' : (c.discussing ? 'bg-[color:var(--viz-gold)]' : 'bg-[color:var(--border)]')"></span>
                 <span class="pcard-st">{{ c.written ? "已写正文" : (c.discussing ? "讨论中" : "未写") }}</span>
                 <span class="pcard-meta" v-if="c.roles">· {{ c.roles }} 角色</span>
               </div>
             </div>
-            <div v-if="i < v.cards.length - 1" class="parrow">→</div>
+            <div v-if="i < v.cards.length - 1" class="parrow self-center text-[color:var(--muted)]">→</div>
           </template>
         </div>
       </section>
       <p v-if="!cards.length" class="muted">{{ empty || "还没有章大纲（data/outline/chapters/）。先跑阶段 3。" }}</p>
     </div>
 
-    <div v-if="stickies.length" class="pboard-stickies">
+    <div v-if="stickies.length" class="pboard-stickies mt-3 flex flex-wrap items-center gap-2">
       <span class="muted">讨论中：</span>
-      <button v-for="s in stickies" :key="s.chapter + s.topic" class="sticky"
+      <button v-for="s in stickies" :key="s.chapter + s.topic" class="sticky flex max-w-[240px] cursor-pointer flex-col gap-0.5 rounded-lg border border-[color:var(--viz-note-edge)] bg-[color:var(--viz-note-bg)] px-2.5 py-2 text-left text-[13px]"
               @click="openTalk(s.chapter)" :title="s.topic">
         <b>第 {{ s.chapter }} 章</b>
         <span>{{ s.topic.replace(/^审稿-/, "审稿 · ") }}</span>
@@ -47,7 +47,7 @@
       </button>
     </div>
 
-    <div v-if="picked" class="pboard-talk">
+    <div v-if="picked" class="pboard-talk mt-3">
       <DiscussThreadPanel :api="api" :chapters="[]" :default-chapter="picked" />
     </div>
   </div>
@@ -127,38 +127,4 @@ function openTalk(n) {
 
 onMounted(load);
 </script>
-
-<style scoped>
-.pboard { border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; margin: 10px 0;
-          background-image: radial-gradient(var(--border) 1px, transparent 1px);
-          background-size: 24px 24px; }
-.pboard-hint { color: var(--muted); font-size: 13px; }
-.pboard-vols { display: flex; flex-direction: column; gap: 16px; margin-top: 10px; }
-.pboard-vol { border: 1px solid var(--viz-volume-edge);
-  background: color-mix(in srgb, var(--viz-volume-edge) 8%, transparent);
-              border-radius: 12px; padding: 10px 12px; }
-.pboard-vol > header { display: flex; gap: 8px; align-items: center; cursor: pointer; }
-.pboard-vt { font-weight: 600; font-size: 13px; }
-.pboard-caret { margin-left: auto; color: var(--muted); }
-.pboard-row { display: flex; align-items: stretch; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
-.pcard { width: 220px; min-height: 116px; background: var(--card); border: 1px solid var(--border);
-         border-radius: 8px; padding: 12px; display: flex; flex-direction: column; gap: 4px;
-         cursor: pointer; box-shadow: 0 1px 2px rgba(0,0,0,.05); transition: border-color .15s; }
-.pcard:hover { border-color: var(--accent); }
-.pcard.sel { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 30%, transparent); }
-.pcard-kind { font-size: 12px; color: var(--muted); }
-.pcard-title { font-size: 14px; font-weight: 600; line-height: 1.35; }
-.pcard-sum { font-size: 13px; color: var(--muted); line-height: 1.5; flex: 1;
-             display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-.pcard-foot { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
-.pcard-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--border); }
-.pcard-dot.ok { background: var(--viz-dot-ok); }
-.pcard-dot.talk { background: var(--viz-gold); }
-.parrow { align-self: center; color: var(--muted); }
-.pboard-stickies { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 12px; }
-.sticky { background: var(--viz-note-bg); border: 1px solid var(--viz-note-edge); border-radius: 8px; padding: 8px 10px;
-          text-align: left; cursor: pointer; display: flex; flex-direction: column; gap: 2px;
-          font-size: 13px; max-width: 240px; }
-.pboard-talk { margin-top: 12px; }
-.muted { color: var(--muted); font-size: 13px; }
-</style>
+

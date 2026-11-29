@@ -102,7 +102,7 @@ onMounted(loadStats);
 </script>
 
 <template>
-  <section class="card pool-card">
+  <section class="card pool-card mb-3.5">
     <div class="card-head">
       <h3>旧段落池<span class="meta">（归档书里的合格段落，查了才用）</span></h3>
       <span class="meta" v-if="st && st.exists">
@@ -115,38 +115,38 @@ onMounted(loadStats);
       </button>
     </div>
 
-    <div class="meta pool-note">
+    <div class="meta pool-note my-1.5 mb-2.5 leading-[1.7]">
       从归档书（`data/books/`）里筛出 30 字以上的段落，按出现的人物、地名打标签。
       <b>它不会自动进你的写作上下文</b>——你搜到、复制走，用不用自己定。
     </div>
 
-    <div v-if="st && !st.exists" class="pool-empty">
+    <div v-if="st && !st.exists" class="pool-empty my-2 border-l-[3px] border-[color:var(--warn)] bg-[color:var(--field-dim)] px-3 py-2.5 rounded-lg leading-[1.7]">
       还没有索引。点“重建索引”扫一遍归档书（不调模型、不花钱）。
     </div>
 
     <div class="pool-form row-wrap">
-      <input v-model="q" class="pool-input" placeholder="关键词，例：雨 / 盐砖 / 闭嘴"
+      <input v-model="q" class="pool-input flex-1 min-w-[220px] rounded-lg border border-[color:var(--border)] bg-[color:var(--field-dim)] px-2.5 py-[7px] text-[color:var(--ink)]" placeholder="关键词，例：雨 / 盐砖 / 闭嘴"
              @keyup.enter="search" />
-      <select v-model="person" class="pool-select">
+      <select v-model="person" class="pool-select max-w-[200px] rounded-lg border border-[color:var(--border)] bg-[color:var(--field-dim)] px-2 py-[7px] text-[color:var(--ink)]">
         <option value="">人物（不限）</option>
         <option v-for="p in facets.people" :key="'p' + p[0]" :value="p[0]">{{ p[0] }}（{{ p[1] }}）</option>
       </select>
-      <select v-model="place" class="pool-select">
+      <select v-model="place" class="pool-select max-w-[200px] rounded-lg border border-[color:var(--border)] bg-[color:var(--field-dim)] px-2 py-[7px] text-[color:var(--ink)]">
         <option value="">地名（不限）</option>
         <option v-for="p in facets.places" :key="'l' + p[0]" :value="p[0]">{{ p[0] }}（{{ p[1] }}）</option>
       </select>
       <button class="mini primary" :disabled="busy" @click="search">{{ busy ? "搜索中…" : "搜索" }}</button>
     </div>
 
-    <div v-if="err" class="meta pool-err">{{ err }}</div>
+    <div v-if="err" class="meta pool-err mt-2 text-[color:var(--bad)]">{{ err }}</div>
 
-    <div v-if="res" class="pool-result">
+    <div v-if="res" class="pool-result mt-3">
       <div class="meta" v-if="res.total">
         命中 {{ res.total }} 段（显示前 {{ res.items.length }} 段）
       </div>
       <div class="meta" v-else>{{ res.hint || "没有符合条件的段落。" }}</div>
-      <div v-for="it in res.items" :key="it.id" class="pool-item">
-        <div class="pool-item-head">
+      <div v-for="it in res.items" :key="it.id" class="pool-item border-t border-[color:var(--border)] py-2">
+        <div class="pool-item-head flex flex-wrap items-baseline gap-2">
           <b>{{ bookLabel(it) }}</b>
           <span class="meta">{{ it.chars }} 字 · {{ it.layer }}</span>
           <span v-if="it.tags && it.tags.people && it.tags.people.length" class="pill">
@@ -158,34 +158,9 @@ onMounted(loadStats);
           <span class="spacer"></span>
           <button class="mini" @click="copy(it)">{{ copied === it.id ? "已复制" : "复制这段" }}</button>
         </div>
-        <div class="pool-text">{{ it.text }}</div>
+        <div class="pool-text mt-1 max-h-[200px] overflow-auto whitespace-pre-wrap break-words text-[13px] leading-[1.75]">{{ it.text }}</div>
       </div>
     </div>
   </section>
 </template>
-
-<style scoped>
-.pool-card { margin-bottom: 14px; }
-.pool-note { line-height: 1.7; margin: 6px 0 10px; }
-.pool-empty {
-  margin: 8px 0; padding: 10px 12px; border-radius: 8px; line-height: 1.7;
-  border-left: 3px solid var(--warn); background: var(--field-dim);
-}
-.pool-input {
-  flex: 1; min-width: 220px; padding: 7px 10px; border-radius: 8px;
-  border: 1px solid var(--border); background: var(--field-dim); color: var(--ink);
-}
-.pool-select {
-  padding: 7px 8px; border-radius: 8px; border: 1px solid var(--border);
-  background: var(--field-dim); color: var(--ink); max-width: 200px;
-}
-.pool-err { color: var(--bad); margin-top: 8px; }
-.pool-result { margin-top: 12px; }
-.pool-item { border-top: 1px solid var(--border); padding: 8px 0; }
-.pool-item-head { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
-.pool-item-head .spacer { flex: 1; }
-.pool-text {
-  margin-top: 4px; font-size: 13px; line-height: 1.75; white-space: pre-wrap;
-  word-break: break-word; max-height: 200px; overflow: auto;
-}
-</style>
+

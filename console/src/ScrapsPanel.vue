@@ -225,29 +225,29 @@ onMounted(() => { loadLS(); load(); });
         <div v-for="(w, i) in list.warnings" :key="i">· {{ w }}</div>
       </div>
 
-      <div class="scraps-grid">
+      <div class="scraps-grid grid items-start gap-4 [grid-template-columns:1fr_1fr]" data-panel="scraps">
         <!-- 左：簇分组 -->
-        <div class="scraps-pane">
+        <div class="scraps-pane min-w-0">
           <div v-if="!clusters.length" class="empty">暂无碎片</div>
-          <div v-for="c in clusters" :key="c.name" class="cluster">
-            <div class="cluster-head" @click="toggleCluster(c.name)">
-              <span class="caret">{{ openClusters.has(c.name) ? "▾" : "▸" }}</span>
+          <div v-for="c in clusters" :key="c.name" class="cluster mb-2 overflow-hidden rounded-[10px] border border-[color:var(--border)]">
+            <div class="cluster-head flex cursor-pointer items-center gap-2 bg-[color:var(--bg)] px-2.5 py-2" @click="toggleCluster(c.name)">
+              <span class="caret w-3 text-[color:var(--muted)]">{{ openClusters.has(c.name) ? "▾" : "▸" }}</span>
               <strong>{{ c.name }}</strong>
-              <span class="tag">{{ c.kind === "merged" ? "合并簇" : "独立" }}</span>
+              <span class="tag rounded-lg bg-[color:var(--accent-soft)] px-1.5 py-px text-xs text-[color:var(--ink)]">{{ c.kind === "merged" ? "合并簇" : "独立" }}</span>
               <span class="meta">{{ c.count }} 个<span v-if="c.ts_range"> · {{ c.ts_range[0] }} 起</span></span>
             </div>
-            <div v-if="openClusters.has(c.name)" class="cluster-body">
+            <div v-if="openClusters.has(c.name)" class="cluster-body px-2.5 pb-2.5 pt-2">
               <div v-if="c.keywords?.length" class="meta">特征词：{{ c.keywords.join("、") }}</div>
-              <div v-if="c.evidence?.length" class="meta evidence">
+              <div v-if="c.evidence?.length" class="meta evidence text-[color:var(--muted)]">
                 <div v-for="(e, i) in c.evidence" :key="i">合并依据：{{ e }}</div>
               </div>
-              <div v-for="s in c.scraps" :key="s.name" class="scrap-row"
-                   :class="{ active: current?.name === s.name }"
+              <div v-for="s in c.scraps" :key="s.name" class="scrap-row cursor-pointer rounded-lg border border-transparent px-2 py-1.5 hover:bg-[color:var(--bg)]"
+                   :class="current?.name === s.name ? 'border-[color:var(--accent)] bg-[color:var(--bg)]' : ''"
                    @click="openScrap(s.name)">
                 <div class="scrap-main row-tight">
                   <span>{{ s.name }}</span>
-                  <span v-if="s.negated?.length" class="tag" title="这些词在文中是被排除的（如“和X无关”）">排除 {{ s.negated.length }}</span>
-                  <span v-if="s.lookahead?.length" class="tag warn">前瞻 {{ s.lookahead.length }}</span>
+                  <span v-if="s.negated?.length" class="tag rounded-lg bg-[color:var(--accent-soft)] px-1.5 py-px text-xs text-[color:var(--ink)]" title="这些词在文中是被排除的（如“和X无关”）">排除 {{ s.negated.length }}</span>
+                  <span v-if="s.lookahead?.length" class="tag warn bg-[color:var(--warn)] text-white">前瞻 {{ s.lookahead.length }}</span>
                 </div>
                 <div class="meta">{{ tsLabel(s) }} · {{ s.chars }} 字
                   <span v-if="checked[s.name]" style="color: var(--ok);">
@@ -260,7 +260,7 @@ onMounted(() => { loadLS(); load(); });
         </div>
 
         <!-- 右：原文勾选 + 组卡 -->
-        <div class="scraps-pane">
+        <div class="scraps-pane min-w-0">
           <div v-if="!current" class="empty">← 点左侧碎片，勾选其中的信息点</div>
           <template v-else>
             <div class="card-head" style="margin-bottom: 8px;">
@@ -269,13 +269,13 @@ onMounted(() => { loadLS(); load(); });
               <button class="mini" @click="openScrap(current.name)">重新载入</button>
               <button class="mini danger" @click="del(current.name)">删除碎片</button>
             </div>
-            <div class="lines">
-              <div v-for="ln in current.lines" :key="ln.no" class="line"
-                   :class="{ on: checked[current.name]?.[ln.no] }"
+            <div class="lines max-h-[320px] overflow-auto rounded-[10px] border border-[color:var(--border)] p-1.5">
+              <div v-for="ln in current.lines" :key="ln.no" class="line flex cursor-pointer gap-2 rounded-md px-1.5 py-1 hover:bg-[color:var(--bg)]"
+                   :class="checked[current.name]?.[ln.no] ? 'bg-[color:var(--bg)]' : ''"
                    @click="toggleLine(current.name, ln.no)">
-                <span class="box">{{ checked[current.name]?.[ln.no] ? "✓" : "" }}</span>
-                <span class="line-no">{{ ln.no }}</span>
-                <span class="line-text">{{ ln.text }}</span>
+                <span class="box mt-0.5 h-[15px] w-[15px] flex-none rounded border border-[color:var(--accent)] text-center text-xs leading-[14px] text-[color:var(--accent)]">{{ checked[current.name]?.[ln.no] ? "✓" : "" }}</span>
+                <span class="line-no w-5 flex-none text-right text-xs text-[color:var(--muted)]">{{ ln.no }}</span>
+                <span class="line-text break-all">{{ ln.text }}</span>
               </div>
             </div>
 
@@ -316,28 +316,4 @@ onMounted(() => { loadLS(); load(); });
     <div v-if="toast" class="toast">{{ toast }}</div>
   </div>
 </template>
-
-<style scoped>
-.scraps-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
-.scraps-pane { min-width: 0; }
-.cluster { border: 1px solid var(--border); border-radius: 10px; margin-bottom: 8px; overflow: hidden; }
-.cluster-head { display: flex; align-items: center; gap: 8px; padding: 8px 10px; cursor: pointer; background: var(--bg); }
-.caret { color: var(--muted); width: 12px; }
-.cluster-body { padding: 8px 10px 10px; }
-.evidence { color: var(--muted); }
-.tag { background: var(--accent-soft); color: var(--ink); border-radius: 8px; font-size: 12px; padding: 1px 6px; }
-.tag.warn { background: var(--warn); color: #fff; }
-.scrap-row { padding: 6px 8px; border-radius: 8px; cursor: pointer; border: 1px solid transparent; }
-.scrap-row:hover { background: var(--bg); }
-.scrap-row.active { border-color: var(--accent); background: var(--bg); }
-.lines { max-height: 320px; overflow: auto; border: 1px solid var(--border); border-radius: 10px; padding: 6px; }
-.line { display: flex; gap: 8px; padding: 4px 6px; border-radius: 6px; cursor: pointer; }
-.line:hover { background: var(--bg); }
-.line.on { background: var(--bg); }
-.box { width: 15px; height: 15px; flex: none; margin-top: 2px; border: 1px solid var(--accent); border-radius: 4px;
-        font-size: 12px; line-height: 14px; text-align: center; color: var(--accent); }
-.line-no { color: var(--muted); font-size: 12px; flex: none; width: 20px; text-align: right; }
-.line-text { word-break: break-all; }
-.form-row .text-input { flex: 1; }
-code { background: var(--bg); padding: 1px 4px; border-radius: 4px; font-size: 13px; }
-</style>
+

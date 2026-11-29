@@ -2,8 +2,8 @@
   <!-- 不受控的 details：绑 `:open` 会在每次数据刷新时把面板按回关闭状态
        （Vue 重渲染把 open 属性写回 ref 的值），作者正在看的表会突然合上 ——
        2026-11-16 真机验收踩到，别再加回来。 -->
-  <details class="qm-box">
-    <summary>
+  <details data-metrics="box" class="my-2.5 rounded-lg border border-[color:var(--border)] px-2.5 py-2">
+    <summary class="cursor-pointer font-semibold">
       这一章的体检（节 / 文风 / 这一轮）
       <span class="muted" v-if="loaded">
         · 第 {{ n }} 章 {{ chapterHanzi }} 汉字
@@ -11,12 +11,12 @@
       </span>
     </summary>
 
-    <div class="qm-row">
+    <div data-metrics="row" class="my-2 flex flex-wrap items-center gap-2.5">
       <label>第
-        <input v-model.number="n" type="number" min="1" class="qm-no" @change="reload" />
+        <input v-model.number="n" type="number" min="1" data-metrics="no" class="w-16 rounded-[var(--r-sm)] border border-[color:var(--border)] bg-[color:var(--field)] px-1.5 py-0.5 text-[color:var(--ink)]" @change="reload" />
         章</label>
       <label class="muted">这一轮
-        <select v-model="roundPick" @change="switchRound" class="qm-sel">
+        <select v-model="roundPick" @change="switchRound" data-metrics="sel" class="rounded-[var(--r-sm)] border border-[color:var(--border)] bg-[color:var(--field)] px-1.5 py-0.5 text-[color:var(--ink)]">
           <option v-for="r in rounds" :key="r.name" :value="r.name">{{ r.name }}（{{ r.goal }}）</option>
         </select>
       </label>
@@ -26,31 +26,31 @@
               title="把结构问题变成段落批注：批注带段号与原句，改哪一段由你点">
         把命中项变成批注
       </button>
-      <span class="qm-msg muted" v-if="msg">{{ msg }}</span>
+      <span data-metrics="msg" class="muted" v-if="msg">{{ msg }}</span>
     </div>
 
     <div v-if="!loaded && !busy" class="muted">还没有这一章的体检数据（先有正文）。</div>
 
     <template v-if="loaded">
       <!-- 节级：一章写几节、每节多少字、哪一节空了 -->
-      <div class="qm-sec">
-        <div class="qm-head">
+      <div data-metrics="sec">
+        <div class="my-2 mb-1 flex flex-wrap items-baseline gap-2">
           <b>节</b>
           <span class="muted" v-if="sec.declared">{{ sec.why }}</span>
           <span class="muted" v-else>这一章的大纲没有分节 —— 按整章算（不是问题）</span>
         </div>
-        <table v-if="sec.declared" class="qm-table">
-          <thead><tr><th>节</th><th>名字</th><th>汉字</th><th>目标</th><th>做到</th><th>状态</th></tr></thead>
+        <table v-if="sec.declared" data-metrics="table" class="w-full border-collapse text-[13px]">
+          <thead><tr><th class="border-b border-[color:var(--border)] px-1.5 py-[3px] text-left">节</th><th class="border-b border-[color:var(--border)] px-1.5 py-[3px] text-left">名字</th><th class="border-b border-[color:var(--border)] px-1.5 py-[3px] text-left">汉字</th><th class="border-b border-[color:var(--border)] px-1.5 py-[3px] text-left">目标</th><th class="border-b border-[color:var(--border)] px-1.5 py-[3px] text-left">做到</th><th class="border-b border-[color:var(--border)] px-1.5 py-[3px] text-left">状态</th></tr></thead>
           <tbody>
             <tr v-for="s in sec.sections" :key="s.n">
-              <td>{{ s.n }}</td>
-              <td>{{ s.name || "—" }}</td>
-              <td>{{ s.hanzi }}</td>
-              <td>{{ s.target || "—" }}</td>
-              <td>{{ s.ratio ? Math.round(s.ratio * 100) + "%" : "—" }}</td>
-              <td>
-                <span v-if="s.ok" class="qm-ok">够了</span>
-                <span v-else-if="!s.undeclared" class="qm-bad">太短</span>
+              <td class="border-b border-[color:var(--border)] px-1.5 py-[3px] text-left">{{ s.n }}</td>
+              <td class="border-b border-[color:var(--border)] px-1.5 py-[3px] text-left">{{ s.name || "—" }}</td>
+              <td class="border-b border-[color:var(--border)] px-1.5 py-[3px] text-left">{{ s.hanzi }}</td>
+              <td class="border-b border-[color:var(--border)] px-1.5 py-[3px] text-left">{{ s.target || "—" }}</td>
+              <td class="border-b border-[color:var(--border)] px-1.5 py-[3px] text-left">{{ s.ratio ? Math.round(s.ratio * 100) + "%" : "—" }}</td>
+              <td class="border-b border-[color:var(--border)] px-1.5 py-[3px] text-left">
+                <span v-if="s.ok" class="text-[color:var(--ok)]">够了</span>
+                <span v-else-if="!s.undeclared" class="text-[color:var(--bad)]">太短</span>
                 <span v-else class="muted">多写的</span>
               </td>
             </tr>
@@ -59,30 +59,31 @@
       </div>
 
       <!-- 四个分布型指标 -->
-      <div class="qm-style">
-        <div class="qm-head">
+      <div data-metrics="style">
+        <div class="my-2 mb-1 flex flex-wrap items-baseline gap-2">
           <b>文风</b>
           <span class="muted">只看数字，不改稿：改成什么样由你定</span>
         </div>
-        <div class="qm-grid">
-          <div v-for="m in metricRows" :key="m.key" class="qm-cell" :class="{ bad: m.bad }">
-            <span class="qm-val">{{ m.value }}</span>
-            <span class="qm-lbl">{{ m.label }}</span>
+        <div data-metrics="grid" class="grid gap-2 [grid-template-columns:repeat(auto-fit,minmax(170px,1fr))]">
+          <div v-for="m in metricRows" :key="m.key" data-metrics="cell" class="flex flex-col gap-0.5 rounded-md border px-2 py-1.5"
+               :class="m.bad ? 'border-[color:var(--bad)]' : 'border-[color:var(--border)]'">
+            <span class="text-lg font-semibold">{{ m.value }}</span>
+            <span class="text-[13px]">{{ m.label }}</span>
             <span class="muted">{{ m.hint }}</span>
           </div>
         </div>
       </div>
 
       <!-- 这一轮达标没有 -->
-      <div class="qm-round">
-        <div class="qm-head">
+      <div data-metrics="round">
+        <div class="my-2 mb-1 flex flex-wrap items-baseline gap-2">
           <b>这一轮“{{ rnd.round || "—" }}”</b>
-          <span :class="rnd.ok ? 'qm-ok' : 'qm-bad'">{{ rnd.ok ? "达标" : "还差" }}</span>
+          <span :class="rnd.ok ? 'text-[color:var(--ok)]' : 'text-[color:var(--bad)]'">{{ rnd.ok ? "达标" : "还差" }}</span>
           <span class="muted" v-if="rnd.goal">目标：{{ rnd.goal }}</span>
         </div>
-        <ul class="qm-checks">
+        <ul class="my-1 list-disc pl-[18px] text-[13px]">
           <li v-for="c in rnd.checks || []" :key="c.key">
-            <span :class="c.ok ? 'qm-ok' : 'qm-bad'">{{ c.ok ? "✓" : "✗" }}</span>
+            <span :class="c.ok ? 'text-[color:var(--ok)]' : 'text-[color:var(--bad)]'">{{ c.ok ? "✓" : "✗" }}</span>
             {{ checkLabel(c.key) }}：{{ c.actual }}（要 {{ c.expr }}）
           </li>
         </ul>
@@ -222,24 +223,4 @@ async function annotate() {
 watch(() => props.chapter, (v) => { if (v) { n.value = v; if (loaded.value) reload(); } });
 loadRounds();
 </script>
-
-<style scoped>
-.qm-box { margin: 10px 0; border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; }
-.qm-box > summary { cursor: pointer; font-weight: 600; }
-.qm-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 8px 0; }
-.qm-no { width: 64px; padding: 2px 6px; }
-.qm-sel { padding: 2px 6px; }
-.qm-head { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; margin: 8px 0 4px; }
-.qm-table { border-collapse: collapse; font-size: 13px; width: 100%; }
-.qm-table th, .qm-table td { border-bottom: 1px solid var(--border); padding: 3px 6px; text-align: left; }
-.qm-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px; }
-.qm-cell { border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; display: flex;
-           flex-direction: column; gap: 2px; }
-.qm-cell.bad { border-color: var(--bad); }
-.qm-val { font-size: 18px; font-weight: 600; }
-.qm-lbl { font-size: 13px; }
-.qm-checks { margin: 4px 0; padding-left: 18px; font-size: 13px; }
-.qm-ok { color: var(--ok); }
-.qm-bad { color: var(--bad); }
-.muted { color: var(--muted); font-size: 13px; }
-</style>
+

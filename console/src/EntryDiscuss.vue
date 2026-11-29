@@ -1,6 +1,6 @@
 <template>
   <div v-if="open" class="drawer-mask" @click.self="close">
-    <div class="drawer ed">
+    <div class="drawer ed w-[min(760px,94vw)] h-[min(82vh,820px)] flex flex-col">
       <div class="drawer-head">
         <b>{{ kindLabel }} · {{ name }}</b>
         <span class="pill" :class="thread && thread.status === 'decided' ? 'st-done' : 'st-gate'">
@@ -11,33 +11,33 @@
         <button class="mini" @click="close">关闭</button>
       </div>
 
-      <div class="ed-body">
-        <div class="meta ed-note">
+      <div class="ed-body flex flex-col gap-2.5 overflow-auto px-3.5 pb-3.5 pt-2.5">
+        <div class="meta ed-note border-l-2 border-[color:var(--border)] bg-[rgba(155,143,196,0.08)] leading-[1.7] px-2.5 py-2">
           讨论的结论<b>不会自动进章节写作提示词</b>：它是“这条设定要不要改”的商量过程。
           定稿后你可以在这里直接<b>写回设定集</b>（改条目状态为已采用 / 已否决）。
         </div>
 
         <!-- 未开题 -->
-        <div v-if="!thread" class="ed-open">
+        <div v-if="!thread" class="ed-open flex gap-2">
           <input v-model="topic" class="text-input" placeholder="这条要解决什么（例：他的年龄要不要改大两岁）" />
           <button class="mini primary" :disabled="busy || !topic.trim()" @click="openThread">开题</button>
         </div>
 
         <!-- 已有讨论 -->
         <template v-else>
-          <div class="ed-topic"><b>{{ thread.topic }}</b>
+          <div class="ed-topic text-[14px]"><b>{{ thread.topic }}</b>
             <span class="meta">· {{ (thread.rounds || []).length }} 轮</span>
           </div>
-          <div class="ed-rounds">
-            <div v-for="(r, i) in thread.rounds || []" :key="i" class="ed-round" :class="'r-' + r.role">
+          <div class="ed-rounds flex flex-col gap-2">
+            <div v-for="(r, i) in thread.rounds || []" :key="i" class="ed-round rounded-lg border border-[color:var(--border)] px-2.5 py-2 text-[13px] leading-[1.7]" :class="r.role === 'author' ? 'bg-[rgba(155,143,196,0.10)]' : ''">
               <span class="pill">{{ r.role === "author" ? "作者" : "AI" }}</span>
-              <span class="ed-text">{{ r.text }}</span>
+              <span class="ed-text my-1 block whitespace-pre-wrap">{{ r.text }}</span>
               <span class="meta">{{ (r.ts || "").replace("T", " ") }}</span>
             </div>
             <div v-if="!(thread.rounds || []).length" class="meta">还没有发言。</div>
           </div>
 
-          <textarea v-model="sayText" rows="3" class="ed-say"
+          <textarea v-model="sayText" rows="3" class="ed-say w-full rounded-md border border-[color:var(--border)] bg-[color:var(--field)] px-2.5 py-2 text-[13px] leading-[1.7] text-[color:var(--ink)]"
                     placeholder="这一轮说什么（AI 的建议 / 作者的取舍）"></textarea>
           <div class="ed-actions row-wrap">
             <button class="mini" :disabled="busy || !sayText.trim()" @click="say('ai')">以 AI 身份说</button>
@@ -45,33 +45,33 @@
             <span class="meta note-full">轮次只追加，不改写历史。</span>
           </div>
 
-          <details class="ed-decide" :open="thread.status === 'decided'">
-            <summary>定稿（作者拍板）</summary>
+          <details class="ed-decide rounded-lg border border-[color:var(--border)] px-2.5 py-2" :open="thread.status === 'decided'">
+            <summary class="cursor-pointer font-semibold">定稿（作者拍板）</summary>
             <p class="meta">至少写一条；一条都没有不算结论。</p>
             <textarea v-model="dec.must" rows="2" placeholder="必须成立（每行一条）"></textarea>
             <textarea v-model="dec.must_not" rows="2" placeholder="必须不成立 / 禁止（每行一条）"></textarea>
             <textarea v-model="dec.summary" rows="2" placeholder="一句话结论"></textarea>
             <button class="mini primary" :disabled="busy" @click="decide">定稿</button>
-            <div v-if="thread.decision && thread.decision.summary" class="ed-decision">
+            <div v-if="thread.decision && thread.decision.summary" class="ed-decision mt-1.5 text-[13px] text-[color:var(--ok)]">
               已定稿：{{ thread.decision.summary }}
             </div>
           </details>
 
           <!-- 写回设定集：复用 /setting/status（adopt / reject），素材没有状态字段 -->
           <div v-if="isSetting" class="ed-writeback row-wrap">
-            <div class="ed-title">写回设定集</div>
+            <div class="ed-title font-semibold">写回设定集</div>
             <div class="meta">把这条的状态改成已采用 / 已否决（与“设定 → 素材裁决”同一套规则）。</div>
             <input v-model="reason" class="text-input" placeholder="理由（否决必填）" />
             <button class="mini primary" :disabled="busy" @click="writeback('adopt')">标为已采用</button>
             <button class="mini danger" :disabled="busy || !reason.trim()" @click="writeback('reject')">标为已否决</button>
           </div>
-          <div v-else class="meta ed-note">
+          <div v-else class="meta ed-note border-l-2 border-[color:var(--border)] bg-[rgba(155,143,196,0.08)] leading-[1.7] px-2.5 py-2">
             素材文件没有“状态”字段：讨论结论单独存着，
             改内容请直接编辑素材（改完触发重归并才会进设定集）。
           </div>
         </template>
 
-        <div v-if="msg" class="ed-msg">{{ msg }}</div>
+        <div v-if="msg" class="ed-msg text-[13px] text-[color:var(--bad)]">{{ msg }}</div>
       </div>
     </div>
   </div>
@@ -190,24 +190,4 @@ async function writeback(action) {
 
 defineExpose({ show });
 </script>
-
-<style scoped>
-.ed { width: min(760px, 94vw); height: min(82vh, 820px); display: flex; flex-direction: column; }
-.ed-body { padding: 10px 14px 14px; overflow: auto; display: flex; flex-direction: column; gap: 10px; }
-.ed-note { line-height: 1.7; padding: 8px 10px; border-left: 2px solid var(--border);
-  background: rgba(155, 143, 196, 0.08); }
-.ed-open { display: flex; gap: 8px; }
-.ed-topic { font-size: 14px; }
-.ed-rounds { display: flex; flex-direction: column; gap: 8px; }
-.ed-round { padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; font-size: 13px; line-height: 1.7; }
-.ed-round.r-author { background: rgba(155, 143, 196, 0.10); }
-.ed-text { display: block; margin: 4px 0; white-space: pre-wrap; }
-.ed-say, .ed-decide textarea { width: 100%; padding: 8px 10px; font-size: 13px; line-height: 1.7;
-  border: 1px solid var(--border); border-radius: 6px; background: var(--field); color: var(--ink); }
-.ed-decide { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; }
-.ed-decide summary { cursor: pointer; font-weight: 600; }
-.ed-decision { margin-top: 6px; font-size: 13px; color: var(--ok); }
-.ed-title { font-weight: 600; }
-.ed-writeback input { flex: 1; min-width: 160px; }
-.ed-msg { font-size: 13px; color: var(--bad); }
-</style>
+

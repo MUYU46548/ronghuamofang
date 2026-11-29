@@ -232,61 +232,61 @@ onMounted(() => { if (props.open) loadExisting(); });
 </script>
 
 <template>
-  <div v-if="open" class="bs-wrap">
-    <div class="bs-head">
+  <div v-if="open" class="bs-wrap my-2.5 mb-3.5 rounded-lg border border-[color:var(--border)] bg-[color:var(--bg)] px-3.5 py-3">
+    <div class="bs-head mb-1 flex items-center justify-between gap-2.5">
       <h3>选写作方向 · 第 {{ chapter }} 章</h3>
       <button class="mini" @click="emit('close')">收起</button>
     </div>
-    <div class="bs-hint">
+    <div class="bs-hint mb-3 text-[13px] leading-[1.6] text-[color:var(--muted)]">
       同一章出几个<strong>方向明显不同</strong>的开头，先比“同一件事，三种写法”再动笔。
       <strong>不直接写稿</strong>：提交后进“改稿审核”页待审，你批准才成为这章的写作参照。
     </div>
 
-    <div class="bs-controls">
+    <div class="bs-controls mb-2.5 flex flex-wrap items-center gap-2">
       <label>方向维度</label>
-      <select v-model="kind" class="bs-select">
+      <select v-model="kind" class="bs-select rounded-md border border-[color:var(--border)] bg-[color:var(--bg)] px-2.5 py-1.5 text-[13px]">
         <option v-for="k in KINDS" :key="k.key" :value="k.key">{{ k.label }}</option>
       </select>
-      <span class="bs-kind-hint">{{ KIND_HINT[kind] }}</span>
+      <span class="bs-kind-hint text-[13px] text-[color:var(--muted)]">{{ KIND_HINT[kind] }}</span>
     </div>
 
-    <div class="bs-note">
+    <div class="bs-note mb-2.5">
       <label>你的意见（可选）</label>
-      <textarea v-model="note" rows="2"
+      <textarea class="w-full resize-y rounded-md border border-[color:var(--border)] bg-[color:var(--bg)] px-2.5 py-2 font-[inherit] text-[13px] leading-[1.6]" v-model="note" rows="2"
                 placeholder="例如：这章气氛要压下来，别写得太热闹（留空 = 按大纲最自然的三种可能分叉）"></textarea>
     </div>
 
-    <div class="bs-actions">
+    <div class="bs-actions mb-3 flex items-center gap-2.5">
       <button class="mini primary" :disabled="generating || !chapter" @click="generate">
         {{ generating ? "生成中…（约 30-90 秒）" : "生成方向样例" }}
       </button>
-      <span v-if="meta" class="bs-meta">
+      <span v-if="meta" class="bs-meta text-[13px] text-[color:var(--muted)]">
         {{ meta.model }} · 约 {{ (meta.cost_yuan || 0).toFixed(2) }} 元
       </span>
     </div>
 
     <!-- 并排对比：三张卡片横向排，差别一眼可见 -->
-    <div v-if="samples.length" class="bs-cands">
-      <div class="bs-label">
+    <div v-if="samples.length" class="bs-cands mt-3 border-t border-[color:var(--border)] pt-3">
+      <div class="bs-label mb-1.5 text-[13px] text-[color:var(--muted)]">
         方向 {{ samples.length }} 个（并排对比，点卡片选定）
-        <span v-if="samples.length > 1" class="bs-legend">
+        <span v-if="samples.length > 1" class="bs-legend text-[color:var(--muted)]">
           · 高亮 = 这条独有的说法；三条差得太远时不全亮，改看卡片底部的数字
         </span>
       </div>
-      <div class="bs-card-row">
+      <div class="bs-card-row mb-3 flex gap-2.5 overflow-x-auto pb-1">
         <div v-for="(s, i) in samples" :key="i"
-             class="bs-card" :class="{ on: chosenIdx === i }" @click="pick(i)">
-          <div class="bs-card-head">
-            <span class="bs-card-no">{{ s.label || "方向 " + (i + 1) }}</span>
-            <span v-if="s.why" class="bs-card-why">{{ s.why }}</span>
+             class="bs-card min-w-[240px] flex-[1_1_0] cursor-pointer rounded-lg border border-[color:var(--border)] px-3 py-2.5 transition-[border-color,background-color] duration-150 hover:border-[color:var(--accent)]" :class="chosenIdx === i ? 'border-[color:var(--accent)] bg-[color:var(--accent-soft)]' : ''" @click="pick(i)">
+          <div class="bs-card-head mb-2 flex flex-col gap-0.5">
+            <span class="bs-card-no text-[13px] font-semibold text-[color:var(--accent)]">{{ s.label || "方向 " + (i + 1) }}</span>
+            <span v-if="s.why" class="bs-card-why text-[13px] text-[color:var(--muted)]">{{ s.why }}</span>
           </div>
-          <div class="bs-card-text">
+          <div class="bs-card-text max-h-[260px] overflow-y-auto whitespace-pre-wrap pr-1 text-[13px] leading-[1.7]">
             <template v-for="(seg, k) in segments[i]" :key="k">
-              <mark v-if="seg.hi" class="bs-hi">{{ seg.t }}</mark>
+              <mark v-if="seg.hi" class="bs-hi rounded-sm bg-[color:var(--accent-soft)] px-px text-inherit">{{ seg.t }}</mark>
               <template v-else>{{ seg.t }}</template>
             </template>
           </div>
-          <div class="bs-card-stats">
+          <div class="bs-card-stats mt-2 flex flex-wrap items-baseline border-t border-dashed border-[color:var(--border)] pt-2 text-xs tabular-nums text-[color:var(--muted)]">
             <span><b>{{ compare[i].chars }}</b> 字</span>
             <span>均句长 <b>{{ compare[i].avg }}</b> 字</span>
             <span>对话 <b>{{ compare[i].talk }}</b> 句</span>
@@ -295,13 +295,13 @@ onMounted(() => { if (props.open) loadExisting(); });
         </div>
       </div>
 
-      <div class="bs-edit">
-        <div class="bs-label">选中的样例（可就地改，提交的是这里的文本）</div>
-        <textarea v-model="editedText" rows="5"
+      <div class="bs-edit mb-3">
+        <div class="bs-label mb-1.5 text-[13px] text-[color:var(--muted)]">选中的样例（可就地改，提交的是这里的文本）</div>
+        <textarea class="w-full resize-y rounded-md border border-[color:var(--border)] bg-[color:var(--bg)] px-2.5 py-2 font-[inherit] text-[13px] leading-[1.6]" v-model="editedText" rows="5"
                   placeholder="点上面某张卡片，或直接在这里写"></textarea>
       </div>
 
-      <div class="bs-actions">
+      <div class="bs-actions mb-3 flex items-center gap-2.5">
         <button class="mini primary" :disabled="submitting || !editedText.trim()" @click="submit">
           {{ submitting ? "提交中…" : "提交为写作参照（进待审队列）" }}
         </button>
@@ -312,76 +312,18 @@ onMounted(() => { if (props.open) loadExisting(); });
     </div>
 
     <!-- 已选定的方向（读回） -->
-    <div v-if="existing.length" class="bs-existing">
-      <div class="bs-label">这一章已选定的方向（写作时会作为参照注入）</div>
-      <div v-for="(e, i) in existing" :key="i" class="bs-ex-item">
-        <div class="bs-ex-head">
-          <span class="bs-ex-title">{{ e.title }}</span>
-          <span v-if="e.kind" class="bs-ex-kind">{{ e.kind }}</span>
+    <div v-if="existing.length" class="bs-existing mt-3 border-t border-[color:var(--border)] pt-3">
+      <div class="bs-label mb-1.5 text-[13px] text-[color:var(--muted)]">这一章已选定的方向（写作时会作为参照注入）</div>
+      <div v-for="(e, i) in existing" :key="i" class="bs-ex-item mb-2 rounded-md border border-[color:var(--border)] px-2.5 py-2">
+        <div class="bs-ex-head mb-1 flex items-baseline gap-2">
+          <span class="bs-ex-title text-[13px] font-semibold">{{ e.title }}</span>
+          <span v-if="e.kind" class="bs-ex-kind text-xs text-[color:var(--muted)]">{{ e.kind }}</span>
         </div>
-        <div class="bs-ex-body">{{ e.body }}</div>
+        <div class="bs-ex-body max-h-[120px] overflow-y-auto whitespace-pre-wrap text-[13px] leading-[1.6] text-[color:var(--muted)]">{{ e.body }}</div>
       </div>
     </div>
 
-    <div v-if="toast" class="bs-toast">{{ toast }}</div>
+    <div v-if="toast" class="bs-toast mt-3 rounded-lg border border-[color:var(--accent)] bg-[color:var(--accent-soft)] px-3.5 py-2.5 text-[13px]">{{ toast }}</div>
   </div>
 </template>
-
-<style scoped>
-.bs-wrap { margin: 10px 0 14px; padding: 12px 14px; border: 1px solid var(--border);
-           border-radius: 8px; background: var(--bg); }
-.bs-head { display: flex; align-items: center; justify-content: space-between;
-           gap: 10px; margin-bottom: 4px; }
-.bs-head h3 { margin: 0; font-size: 15px; }
-.bs-hint { font-size: 13px; color: var(--muted); line-height: 1.6; margin-bottom: 12px; }
-.bs-controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
-               margin-bottom: 10px; }
-.bs-controls label { font-size: 13px; color: var(--muted); }
-.bs-select { padding: 6px 10px; border: 1px solid var(--border); border-radius: 6px;
-             font-size: 13px; background: var(--bg); }
-.bs-kind-hint { font-size: 13px; color: var(--muted); }
-.bs-note { margin-bottom: 10px; }
-.bs-note label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 4px; }
-.bs-note textarea, .bs-edit textarea {
-  width: 100%; padding: 8px 10px; border: 1px solid var(--border); border-radius: 6px;
-  font-size: 13px; font-family: inherit; background: var(--bg); resize: vertical;
-  line-height: 1.6;
-}
-.bs-actions { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
-.bs-meta { font-size: 13px; color: var(--muted); }
-.bs-label { font-size: 13px; color: var(--muted); margin-bottom: 6px; }
-.bs-legend { color: var(--muted); }
-.bs-hi { background: var(--accent-soft); color: inherit; border-radius: 2px; padding: 0 1px; }
-.bs-card-stats { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0;
-                 margin-top: 8px; padding-top: 8px;
-                 border-top: 1px dashed var(--border); font-size: 12px;
-                 color: var(--muted); font-variant-numeric: tabular-nums; }
-.bs-card-stats span + span::before { content: "·"; margin: 0 6px; color: var(--muted); }
-.bs-card-stats b { color: var(--ink); font-weight: 600; }
-.bs-cands { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
-/* 三列并排 —— 横向滚动兜底，窄窗口不会挤成一条 */
-.bs-card-row { display: flex; gap: 10px; margin-bottom: 12px; overflow-x: auto;
-               padding-bottom: 4px; }
-.bs-card { flex: 1 1 0; min-width: 240px; padding: 10px 12px;
-           border: 1px solid var(--border); border-radius: 8px; cursor: pointer;
-           transition: border-color .15s, background .15s; }
-.bs-card:hover { border-color: var(--accent); }
-.bs-card.on { border-color: var(--accent); background: var(--accent-soft); }
-.bs-card-head { display: flex; flex-direction: column; gap: 2px; margin-bottom: 8px; }
-.bs-card-no { font-size: 13px; font-weight: 600; color: var(--accent); }
-.bs-card-why { font-size: 13px; color: var(--muted); }
-.bs-card-text { font-size: 13px; line-height: 1.7; white-space: pre-wrap;
-                max-height: 260px; overflow-y: auto; padding-right: 4px; }
-.bs-edit { margin-bottom: 12px; }
-.bs-existing { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
-.bs-ex-item { padding: 8px 10px; border: 1px solid var(--border); border-radius: 6px;
-              margin-bottom: 8px; }
-.bs-ex-head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 4px; }
-.bs-ex-title { font-size: 13px; font-weight: 600; }
-.bs-ex-kind { font-size: 12px; color: var(--muted); }
-.bs-ex-body { font-size: 13px; line-height: 1.6; white-space: pre-wrap; color: var(--muted);
-              max-height: 120px; overflow-y: auto; }
-/* toast 放常规流末尾，不用 sticky —— sticky 在面板高于视口时会浮在卡片上方 */
-.bs-toast { margin-top: 12px; padding: 10px 14px; background: var(--accent-soft);
-            border: 1px solid var(--accent); border-radius: 8px; font-size: 13px; }
-</style>
+
