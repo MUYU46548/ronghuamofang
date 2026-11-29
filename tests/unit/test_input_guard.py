@@ -159,8 +159,33 @@ def main():
           'out["input_warn"] = guard' in dsh)
     check("G9c 不预警时不挂键（正常调用不该多字段）",
           "if guard and guard.get(\"warn\"):" in dsh)
-    n_pass = dsh.count("guard=_guard)")
-    check("G9d 所有收尾分支都把 guard 传下去了（>= 6 处）", n_pass >= 6, n_pass)
+    # 结构性判据（不数字面量）：两个入口里的 `_finish(...)` 调用**都必须**带 guard，
+    # 否则某条收尾分支（超时 / 找不到 dsh / 正常结束）会把预警静默丢掉。
+    # 之前这里是 `dsh.count("guard=_guard)") >= 6`，重排一下代码就会假绿/假红。
+    import ast as _ast
+    _tree = _ast.parse(dsh)
+    _finish_calls = 0
+    _finish_with_guard = 0
+    for node in _ast.walk(_tree):
+        if not isinstance(node, _ast.Call):
+            continue
+        fn = node.func
+        if isinstance(fn, _ast.Attribute) and fn.attr == "_finish":
+            _finish_calls += 1
+            if any(kw.arg == "guard" for kw in node.keywords):
+                _finish_with_guard += 1
+    check("G9d 每一处 _finish 调用都带 guard（一条分支漏了就丢预警）",
+          _finish_calls > 0 and _finish_calls == _finish_with_guard,
+          "调用 %d 处 / 带 guard %d 处" % (_finish_calls, _finish_with_guard))
+    # 反向：`_finish` 自己的签名里得有 guard，否则上面那些调用是 TypeErrror
+    _finish_def = None
+    for node in _ast.walk(_tree):
+        if isinstance(node, _ast.FunctionDef) and node.name == "_finish":
+            _finish_def = node
+            break
+    _has_guard_kw = bool(_finish_def) and any(
+        a.arg == "guard" for a in (_finish_def.args.args + _finish_def.args.kwonlyargs))
+    check("G9e _finish 的签名里真有 guard 形参", _has_guard_kw)
 
     print("\n=== G11 预警要落到调用方能看见的地方（否则等于没有）===")
     # 光挂进结果 dict 还不够：`stage4` 此前**没有任何一处**读 `input_warn`，
