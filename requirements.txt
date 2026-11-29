@@ -7,7 +7,19 @@ python-docx==1.2.0      # Word 成品生成（stage7 + 语音设定导出）
 lxml==6.1.2             # python-docx 的底层 XML 依赖（缺失则 docx 无法 import）
 typing_extensions==4.16.0   # python-docx 1.2.0 要求的运行期依赖
 PyYAML==6.0.2           # 全局配置解析（config/*.yaml），orchestrator 与各 stage 均依赖
-# 参考作品 .pdf 拆解（2026-11-04）：作者的稿子大多是 pdf。**可选依赖** ——
-# 缺它时 .pdf 会明确报“装 pymupdf 或另存为 .docx”，不会静默当成空文件。
-# ⚠️ 打包时 resources/runtime 也必须带它，否则安装版的 pdf 拆解照样不可用。
-pymupdf==2.1
+
+# 参考作品 .pdf 拆解（作者 2026-11-29 答问卷 S2 定：换掉 AGPL 的 PyMuPDF）
+#
+# **pdfminer.six 是 MIT**，纯 Python、无二进制 —— 可以安全地打进安装包分发给别人。
+# 实测（两本真实书稿，用作者的 PDF）：与 PyMuPDF 抽出的汉字数完全一致
+#   光尘.pdf        29661 / 29661 汉字，汉字序列相似度 0.9995（差异只是章标题排序）
+#   幻境设定集上册     166 /   166 汉字
+# 我们只需要"抽正文"这一个能力，pdfminer.six 正好覆盖。
+pdfminer.six==20260107   # .pdf 正文抽取（MIT，可随安装包分发）
+#
+# ⚠️ 不要把它加回打包依赖：PyMuPDF 是 **AGPL-3.0**（或买 Artifex 商业许可）。
+# AGPL 的硬条款是"分发即传染"——只要把安装包交给第二个人，整个程序就必须按
+# AGPL 开源。`style_profile.py` 仍留一条 PyMuPDF 回落分支，只为兼容**装过它
+# 的老机器**；新环境一律走 pdfminer.six，打包也不再带 PyMuPDF。
+# 想临时恢复（只在自己机器上用、不分发）：
+#   .venv/Scripts/python.exe -m pip install pymupdf==2.1

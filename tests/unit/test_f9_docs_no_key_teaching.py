@@ -34,6 +34,7 @@
 用法：python tests/unit/test_f9_docs_no_key_teaching.py
 """
 import io
+import re
 import sys
 from pathlib import Path
 
@@ -99,8 +100,21 @@ def main():
     check("D6c 按钮不再叫“设置与密钥”", "设置与密钥" not in about)
 
     print("\n=== D7 THIRD-PARTY：与实际依赖一致 ===")
-    check("D7a 列出 PyMuPDF", "PyMuPDF" in third)
-    check("D7b 标注 AGPL-3.0 与“可选依赖”", "AGPL-3.0" in third and "可选" in third)
+    # 2026-11-29（问卷 S2）：PyMuPDF（AGPL-3.0）已换成 pdfminer.six（MIT）。
+    # 原判据 D7a/D7b 要求"列出 PyMuPDF + 标 AGPL 与可选依赖" —— 那条**当时是对的**
+    # （它治的是"声明与实际依赖不符"），但换库之后它就反过来了：
+    # 再要求文档里出现 PyMuPDF，等于把已经删掉的 AGPL 依赖钉回来。
+    # 现在判据改成"声明与实际依赖一致"这个**本意**：
+    #   ① 实际在用的 PDF 库必须被列出，且标 MIT（可随包分发）
+    #   ② AGPL 的 PyMuPDF 不许再作为依赖出现（只在"为什么换掉它"的说明里出现）
+    check("D7a 列出 pdfminer.six（实际在用的 PDF 库）", "pdfminer.six" in third)
+    check("D7b 标出它是 MIT（可随安装包分发）",
+          re.search(r"pdfminer\.six \|[^|]*\| \*\*MIT\*\*", third) is not None)
+    check("D7b2 THIRD-PARTY 不再把 PyMuPDF 列为依赖",
+          "PyMuPDF (pymupdf)" not in third,
+          [ln for ln in third.splitlines() if "PyMuPDF (pymupdf)" in ln][:1])
+    check("D7b3 但说清了它为什么被换掉（AGPL 分发风险）",
+          "AGPL" in third and "分发" in third)
     check("D7c 列出 clsx / tailwind-merge", "clsx" in third and "tailwind-merge" in third)
     check("D7d 不再说“所有 LLM 调用都通过用户自己配置的”",
           "所有 LLM 调用都通过用户自己配置的" not in third)

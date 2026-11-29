@@ -259,25 +259,61 @@ def read_source_text(path):
         except Exception as e:                                 # noqa: BLE001
             return False, "", "读取 .docx 失败: %s: %s" % (type(e).__name__, e)
     if ext == ".pdf":
+        # 2026-11-29（问卷 S2）：PyMuPDF（AGPL-3.0）换成 pdfminer.six（MIT）。
+        #
+        # 为什么必须换：打包脚本 `console/scripts/prepare-runtime.js:88` 会
+        # `pip install -r requirements.txt`，也就是 PyMuPDF 的二进制**会被打进安装包**。
+        # AGPL 的硬条款是“分发即传染”——只要把安装包交给第二个人，
+        # 整个程序就得按 AGPL 开源。作者 2026-11-29 定：找替代，不行才自研或放弃 PDF。
+        #
+        # 为什么是 pdfminer.six：我们只需要 `get_text()` 这一个能力（抽正文），
+        # 它在两本真实书稿上与 PyMuPDF 抽出的汉字数**完全一致**（29661/29661、
+        # 166/166），汉字序列相似度 0.9995，差异只是章标题在目录/正文两处的排序。
+        # 纯 Python、MIT、无二进制依赖 —— 打包体积也小。
+        #
+        # 兼容顺序：pdfminer.six 优先；装了旧版 PyMuPDF 的机器仍可回落，
+        # 但**新安装包不再带它**（requirements.txt 已改成可选）。
         try:
-            # 新版 PyMuPDF 把包名改成 pymupdf，`fitz` 只是兼容别名（会打
-            # FutureWarning）—— 先认新名，再回落旧名，两个都不能少：
-            # 用户机器上装的可能是老版本（只有 fitz）。
+            from pdfminer.high_level import extract_text as _pdf_extract_text
+        except Exception:                                      # noqa: BLE001
+            _pdf_extract_text = None
+        if _pdf_extract_text is not None:
+            try:
+                text = _pdf_extract_text(str(p)) or ""
+            except Exception as e:                             # noqa: BLE001
+                return False, "", "读取 .pdf 失败: %s: %s" % (type(e).__name__, e)
+            # 取不到正文时**不猜原因**，只如实报"抽了多少"（2026-11-29 修）：
+            # 字数既分不清扫描件、也分不清短样本 —— 实测扫描件能抽出 581 字符
+            # （封面/页眉/版权页），而合法的短测试样本只有 180 字符。
+            # 拿一个数字同时判两件事必然误伤一边（本会话踩过：300 拒了短样本，
+            # 1000 又拒了另一个）。
+            # 所以这里只在"一个字符都没有"时给扫描件提示（那是确定无疑的），
+            # 其余交给 decompose 的"有效正文不足 1000 字"统一判 —— 它本来就管这件事。
+            n_chars = prose_char_count(text)
+            if n_chars == 0:
+                return False, "", (
+                    "这份 PDF 一个正文字符都抽不出来 —— 是扫描件（没有文本层）。"
+                    "请先 OCR 转成文字，或另存为 .docx / .txt 再拆解。")
+            return True, text, ""
+        # 回落到 PyMuPDF（只为兼容装过它的老机器；新环境不该走这里）
+        try:
             try:
                 import pymupdf as fitz                            # noqa: F401
             except Exception:                                     # noqa: BLE001
                 import fitz                                       # noqa: F401
         except Exception:                                      # noqa: BLE001
-            return False, "", ("读 .pdf 需要 PyMuPDF（可选依赖）：pip install pymupdf；"
+            return False, "", ("读 .pdf 需要 pdfminer.six（MIT，推荐）："
+                               "pip install pdfminer.six；"
                                "也可以先把 PDF 另存为 .docx / .txt 再拆解。")
         try:
             with fitz.open(str(p)) as doc:
                 text = "\n\n".join((page.get_text() or "") for page in doc)
         except Exception as e:                                 # noqa: BLE001
             return False, "", "读取 .pdf 失败: %s: %s" % (type(e).__name__, e)
-        if prose_char_count(text) < 100:
-            return False, "", ("这份 PDF 抽不出正文（多半是扫描件，没有文本层）—— "
-                              "请先 OCR 转文字，或另存为 .docx 再拆解。")
+        if prose_char_count(text) == 0:
+            return False, "", (
+                "这份 PDF 一个正文字符都抽不出来 —— 是扫描件（没有文本层）。"
+                "请先 OCR 转成文字，或另存为 .docx / .txt 再拆解。")
         return True, text, ""
     return False, "", ("不支持的文件类型 %s：只收 .txt / .md / .docx / .pdf"
                        % (ext or "（无后缀）"))

@@ -11,15 +11,23 @@
 | lxml | 6.1.2 | BSD-3-Clause | python-docx 的底层 XML 引擎 | https://lxml.de/ |
 | PyYAML | 6.0.2 | MIT | 读取 `config/*.yaml` | https://pyyaml.org/ |
 | typing_extensions | 4.16.0 | PSF-2.0 | python-docx 运行期依赖 | https://github.com/python/typing_extensions |
-| PyMuPDF (pymupdf) | 2.1 | **AGPL-3.0**（双许可：或 Artifex 商业许可） | 读 `.pdf` 参考稿（文风拆解用，**可选依赖**） | https://github.com/pymupdf/PyMuPDF |
+| pdfminer.six | 20260107 | **MIT** | 读 `.pdf` 参考稿正文（文风拆解用） | https://github.com/pdfminer/pdfminer.six |
+| charset-normalizer | 3.5.3 | MIT | pdfminer.six 的依赖 | https://github.com/jawah/charset_normalizer |
 
 完整锁定版本见 `requirements.txt`。
 
-> **关于 PyMuPDF 的 AGPL-3.0**：它是**可选**依赖 —— 用户不装它，只是“读 .pdf 参考稿”这一个
-> 功能不可用（程序会明确提示装它或另存为 .docx，不会静默当成空文件）。本程序自身不分发
-> PyMuPDF 的二进制，由用户按 `requirements.txt` 自行安装。
-> **如果要对外分发**带 PyMuPDF 的整包，请先判定 AGPL-3.0 对你的分发方式是否可接受，
-> 或改用 Artifex 商业许可。
+> **关于 .pdf 支持（2026-11-29 换库）**：此前用的是 PyMuPDF，它是 **AGPL-3.0**
+> （或买 Artifex 商业许可）。AGPL 的硬条款是“分发即传染”—— 只要把安装包交给
+> 第二个人，整个程序就得按 AGPL 开源。现在换成 **pdfminer.six（MIT）**，
+> 打包可以安全地带它分发给任何人。
+>
+> 换库依据（实测，不是估算）：同一批真实书稿上，pdfminer.six 与 PyMuPDF 抽出的
+> **汉字数完全一致**（29661/29661、166/166），汉字序列相似度 0.9995，
+> 差异只是章标题在目录与正文两处的排序。我们只需要“抽正文”这一个能力，
+> pdfminer.six 正好覆盖，且是纯 Python、无二进制。
+>
+> 代码里仍保留一条 PyMuPDF 回落分支，只为兼容**装过它的老机器**；
+> 新安装包不再包含 PyMuPDF。
 
 ## 桌面控制台（Node / Electron）
 
