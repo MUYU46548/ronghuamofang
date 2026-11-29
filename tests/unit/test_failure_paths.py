@@ -602,7 +602,13 @@ def case_f7():
     # 否则探针里 ReferenceError（函数未定义）→ __RESULT__ 永远不出现，
     # 表现成“F7 node 探测产出结果”失败（2026-10-07 实测）。
     helper_src = []
+    # 2026-11-29：copyMissingOnly / listFilesUnder 现在调 seedSkipDir/seedSkipFile
+    # （播种不许拷 __pycache__），探针必须把它们一并带上 —— 否则 ReferenceError，
+    # 表现成“node 探测产出结果”失败。两个 function + 两个 const 名单都要。
     for hname in ("function listFilesUnder(", "function copyMissingOnly(",
+                  # 2026-11-29：copyMissingOnly / listFilesUnder 调 seedSkipDir/seedSkipFile
+                  #（播种不许拷 __pycache__，见 index.js 里 SEED_SKIP_DIRS 的说明）。
+                  "function seedSkipDir(", "function seedSkipFile(",
                   "function sha256OfFile(", "function countCodeDrift(",
                   "function recordFactoryManifest(", "function migrateConfigKeys(",
                   "function ensureEnhancedMode(",
@@ -616,6 +622,20 @@ def case_f7():
         if hs > 0 and he > hs:
             helper_src.append(src[hs:he + 2])
 
+    # 2026-11-29：常量名单（SEED_SKIP_*）是 copyMissingOnly / listFilesUnder 的依赖，
+    # 探针里缺它们就是 ReferenceError。**不能**跟函数一起用 `find("\n}")` 抽 ——
+    # `const X = new Set([...])` 是多行、且结尾没有 `}`，那样会从 const 一路截到
+    # 下一个函数的结尾，抽进一段语法垃圾（本次红的真因）。
+    # 判据：每种常量都用它自己的结束记号精确匹配。
+    for cname, cpat in (
+        ("SEED_SKIP_DIRS", r"const SEED_SKIP_DIRS = new Set\(\[.*?\]\);"),
+        ("SEED_SKIP_FILE_RE", r"const SEED_SKIP_FILE_RE = /[^\n]+/i;"),
+    ):
+        m = re.search(cpat, src, re.S)
+        check(m is not None, "F7 能抽取常量名单 " + cname, "未匹配到 " + cname)
+        if m:
+            helper_src.append(m.group(0))
+
     # 漏登记检测（2026-11-28 加）：seedWorkspace 里调用的每个**同文件顶层函数**
     # 都必须在上面那份名单里，否则探针跑起来就是 ReferenceError，
     # 表现成"F7 node 探测产出结果"失败 —— 报错指向探针，不指向真正的原因。
@@ -623,9 +643,18 @@ def case_f7():
     defined = set(re.findall(r"(?m)^function (\w+)\(", src))
     listed = {h[len("function "):-1] for h in (
         "function listFilesUnder(", "function copyMissingOnly(",
+        "function seedSkipDir(", "function seedSkipFile(",
         "function sha256OfFile(", "function countCodeDrift(",
         "function recordFactoryManifest(", "function migrateConfigKeys(",
         "function ensureEnhancedMode(", "function snapshotFactoryShas(")}
+    # 常量名单同样要抽（const SEED_SKIP_* 是 copyMissingOnly/listFilesUnder 的依赖）。
+    # 判据：代码里定义了、而抽取列表里没有的 → 报漏登记（而不是等探针 ReferenceError）。
+    listed_consts = {"SEED_SKIP_DIRS", "SEED_SKIP_FILE_RE"}
+    defined_consts = set(re.findall(r"(?m)^const (SEED_SKIP_\w+) = ", src))
+    check("F7 暴露给探针的常量名单都已登记",
+          defined_consts <= listed_consts,
+          "漏登记常量：" + ", ".join(sorted(defined_consts - listed_consts))
+          if defined_consts - listed_consts else "")
     called = set(re.findall(r"(?m)(?<![\w.])([a-z]\w*)\(", fn_body))
     missing = sorted((called & defined) - listed)
     check("F7 seedWorkspace 调用的同文件函数都已登记到抽取名单",

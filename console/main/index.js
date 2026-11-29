@@ -556,8 +556,33 @@ const SEED_FORCE_REFRESH_FILES = ["prompts/agent_kickoff.md"];
 // 合并语义：已记的保留，本次复制的追加/覆盖（与 Python 侧
 // utils/factory_manifest.write_manifest 同一口径）；只在**真的复制过文件**时才落盘，
 // “无事可做”不写生成时间。
+// 播种时**永不复制的目录与文件**（2026-11-29 真机发现）。
+//
+// 为什么：开发态下 payload/scripts 指向仓库 scripts/，里面有 267 个 __pycache__/*.pyc。
+// 实测两个归档工作区的 factory_manifest.json 里记着 16 / 20 个 pyc —— 这些是**编译缓存**，
+// Python 版本一变（3.11 → 3.14）、源码一改就消失或重写，于是：
+//   · 升级比对时它们永远"对不上"，把真实漂移盖住；
+//   · 出厂清单变成一个记账噪声源（用户看不出哪些文件才是机器发的）。
+// 打包时 package.json 的 files 已经排除了它们（`!**/__pycache__/**`），
+// 但**开发态跑 seedWorkspace 不经过那层过滤** —— 所以判据必须落在这里，
+// 而不是只写在打包配置里。
+const SEED_SKIP_DIRS = new Set([
+  "__pycache__", ".git", ".venv", "venv", "node_modules", ".pytest_cache", ".mypy_cache",
+]);
+const SEED_SKIP_FILE_RE = /\.(pyc|pyo|pyd)$|~$|\.swp$|^\.DS_Store$/i;
+
+function seedSkipDir(name) {
+  return SEED_SKIP_DIRS.has(name);
+}
+
+function seedSkipFile(name) {
+  return SEED_SKIP_FILE_RE.test(name);
+}
+
 function listFilesUnder(base, dir, out) {
   for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (ent.isDirectory() && seedSkipDir(ent.name)) continue;
+    if (ent.isFile() && seedSkipFile(ent.name)) continue;
     const p = path.join(dir, ent.name);
     if (ent.isDirectory()) listFilesUnder(base, p, out);
     else if (ent.isFile()) out.push(path.relative(base, p));
@@ -585,6 +610,11 @@ function copyMissingOnly(base, srcDir, dstDir, out, topLevel, prevFiles, stats, 
     return;
   }
   for (const ent of ents) {
+    // 2026-11-29：编译缓存 / VCS 元数据一律不播种（见 SEED_SKIP_DIRS 上方的说明）。
+    // 判据必须落在这里而不只是 listFilesUnder —— 那是“记账时”的过滤，
+    // 而这里才是“真的往用户工作区拷文件”的那一步。两处都要，缺一处就漏。
+    if (ent.isDirectory() && seedSkipDir(ent.name)) continue;
+    if (ent.isFile() && seedSkipFile(ent.name)) continue;
     const s = path.join(srcDir, ent.name);
     const d = path.join(dstDir, ent.name);
     if (ent.isDirectory()) {
