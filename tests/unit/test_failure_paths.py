@@ -477,21 +477,39 @@ write_text("data/setting/setting.json", '{{"characters":[],"world":{{}},"plot_fr
 
 pm = ProgressManager("data/state/progress.json")
 
+# 真账本（2026-11-29 补）：失败也必须在 chapter_log 里留行。
+# 真机教训：125 次 run 里 22 次 failed，其中 16 次账本里**完全没有章节行**，
+# 剩下 24 行全是 status='ok' + error=NULL —— “失败模式归类”在账本上做不了。
+from utils.db import RunDB
+db = RunDB("logs/runs.db")
+run_id = db.start_run("from=4 only=4")
+
 # ① 第 1 章失败：只让 stage4 的第 1 次调用失败 → 第1章 failed、第2章成功
 c1 = FailingClient(fail_on=["stage4"], fail_times=1)
-ok1, msg1 = s4.run_stage(cfg, proj, pm, None, None, client=c1, task_dir="data/state/tasks")
+ok1, msg1 = s4.run_stage(cfg, proj, pm, db, None, client=c1,
+                         task_dir="data/state/tasks", run_id=run_id)
 failed1 = pm.failed_chapters(4)
-print("[case5-1] ok=%s msg=%s failed=%s" % (ok1, msg1, failed1))
+# 账本里该 run 的行（章节号 → status/error）
+log1 = [dict(zip(("ch", "status", "error"),
+                 r)) for r in db.conn.execute(
+    "SELECT chapter, status, error FROM chapter_log WHERE run_id=? ORDER BY chapter",
+    (run_id,)).fetchall()]
 
 # ② 重跑：客户端现在正常，失败的章节应被补写
 c2 = FailingClient()   # 不启用失败
 c2.fail_on = []        # 全部放行（等价 FakeClient）
-ok2, msg2 = s4.run_stage(cfg, proj, pm, None, None, client=c2, task_dir="data/state/tasks")
+ok2, msg2 = s4.run_stage(cfg, proj, pm, db, None, client=c2,
+                         task_dir="data/state/tasks", run_id=run_id)
 failed2 = pm.failed_chapters(4)
+log2 = [dict(zip(("ch", "status", "error"),
+                 r)) for r in db.conn.execute(
+    "SELECT chapter, status, error FROM chapter_log WHERE run_id=? ORDER BY chapter",
+    (run_id,)).fetchall()]
 raw = sorted(p.name for p in __import__("pathlib").Path("data/chapters/raw").glob("*.md"))
 print("__RESULT__" + json.dumps({{
     "ok1": ok1, "msg1": msg1, "failed1": failed1,
     "ok2": ok2, "msg2": msg2, "failed2": failed2, "raw": raw,
+    "log1": log1, "log2": log2,
 }}))
 '''
     p, out, errout = run_py(root, code)
@@ -520,6 +538,23 @@ print("__RESULT__" + json.dumps({{
     check(p["ok2"] is True, "F5 重试后全部成功 → 阶段返回 True")
     check(p["failed2"] == [], "F5 失败清单被清空", f"实际={p['failed2']}")
     check(p["raw"] == ["01.md", "02.md"], "F5 两章产物齐备", f"实际={p['raw']}")
+
+    # ---- 2026-11-29 新判据：失败必须进账本（真机挖出来的缺口）----
+    log1 = {r["ch"]: r for r in (p.get("log1") or [])}
+    check(1 in log1, "F5b 失败的章在 chapter_log 里有行（不再只写成功路径）",
+          f"实际={p.get('log1')}")
+    check(log1.get(1, {}).get("status") == "failed",
+          "F5b 失败行的 status 是 failed（不是 ok）", f"实际={log1.get(1)}")
+    check(bool(log1.get(1, {}).get("error")),
+          "F5b 失败行带原因（error 非空，可做失败模式归类）",
+          f"实际={log1.get(1)}")
+    log2 = {r["ch"]: r for r in (p.get("log2") or [])}
+    check(log2.get(1, {}).get("status") == "ok",
+          "F5c 重跑成功后该行被顶成 ok（同一 run/章不留下矛盾行）",
+          f"实际={log2.get(1)}")
+    check(len([r for r in (p.get("log2") or []) if r["ch"] == 1]) == 1,
+          "F5c 同一章在账本里只有一行（UNIQUE 约束生效，失败不叠加）",
+          f"实际={p.get('log2')}")
 
 
 # ====================================================================== F6

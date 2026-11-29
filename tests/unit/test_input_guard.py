@@ -128,10 +128,60 @@ def main():
           0 < i_guard < i_spawn, "guard@%d spawn@%d" % (i_guard, i_spawn))
     check("G6d 预警用的是实际要发出的 text（不是估算的文件大小）",
           "_guard_input(text," in dsh)
-    # 反向：如果把预警挪到 spawn 之后，顺序判据必须红
-    tail = dsh[i_spawn:]
-    check("G6e 反向：spawn 之后不应再有预警调用",
-          "self._guard_input(text, task_path)" not in tail)
+
+    print("\n=== G8 两个入口都要量（2026-11-29 真机补的洞）===")
+    # 为什么这条最要紧：`_run_once` 是**非流式**入口，而 stage4 正文在
+    # `dsh.text_writing=true`（出厂默认）下走的是 `run_text_task_stream`
+    # → `_stream_once`。只挂在 `_run_once` 上 = 永远量不到真机最贵的那条路径
+    # （stage4 占真机全部输入 token 的 80%、超线调用的 100%）。
+    i_stream = dsh.find("def _stream_once(")
+    check("G8a 有 _stream_once（流式入口存在）", i_stream > 0, i_stream)
+    seg_stream = dsh[i_stream:] if i_stream > 0 else ""
+    # 截到 _stream_once 之后的下一个方法定义，避免把 _run_once 的调用算进来
+    nxt = seg_stream.find("\n    def ", 10)
+    if nxt > 0:
+        seg_stream = seg_stream[:nxt]
+    i_g2 = seg_stream.find("self._guard_input(text, task_path)")
+    i_s2 = seg_stream.find("proc = self._spawn(cmd, wd)")
+    check("G8b 流式入口里也有预警调用", i_g2 > 0, i_g2)
+    check("G8c 流式入口的预警也在 spawn 之前", 0 < i_g2 < i_s2,
+          "guard@%s spawn@%s" % (i_g2, i_s2))
+    check("G8d 两个入口各有一处预警（共 2 处）",
+          dsh.count("self._guard_input(text, task_path)") == 2,
+          dsh.count("self._guard_input(text, task_path)"))
+
+    print("\n=== G9 预警结论要真的到得了调用方 ===")
+    # 上一版的 `_guard` 拿了就丢（`_guard = self._guard_input(...)` 之后没人读），
+    # 注释里承诺的“界面/账本能看到”是假的。判据：`_finish` 必须收 guard 参数，
+    # 且确实把它写进结果 dict。
+    check("G9a _finish 接受 guard 参数", "guard=None" in dsh)
+    check("G9b 预警时结果里带 input_warn",
+          'out["input_warn"] = guard' in dsh)
+    check("G9c 不预警时不挂键（正常调用不该多字段）",
+          "if guard and guard.get(\"warn\"):" in dsh)
+    n_pass = dsh.count("guard=_guard)")
+    check("G9d 所有收尾分支都把 guard 传下去了（>= 6 处）", n_pass >= 6, n_pass)
+
+    print("\n=== G11 预警要落到调用方能看见的地方（否则等于没有）===")
+    # 光挂进结果 dict 还不够：`stage4` 此前**没有任何一处**读 `input_warn`，
+    # 于是“界面/账本能看到”只是注释里的一句话。判据：stage4 必须把它写进
+    # progress（`/state` 与界面读的就是这个文件）。
+    s4 = (ROOT / "scripts" / "stage4_writing.py").read_text(encoding="utf-8")
+    check("G11a stage4 读了 input_warn", 'result.get("input_warn")' in s4)
+    check("G11b 预警写进 progress 的 stages.4.input_warn",
+          'setdefault("input_warn", {})' in s4)
+    check("G11c 只记预警的那次（不预警不留痕）",
+          'if isinstance(result, dict) and result.get("input_warn"):' in s4)
+
+    print("\n=== G10 失败提示不许指向已删除的引擎（F8）===")
+    # hermes / direct 2026-11-25 已删除，make_client 遇到它们直接 RuntimeError。
+    # 把它们写成“退路”= 让用户去改一个改了就跑不起来的配置。
+    i_err = dsh.find("def _spawn_error")
+    seg_err = dsh[i_err:i_err + 1200] if i_err > 0 else ""
+    check("G10a 找不到 dsh 的提示不再推荐 hermes", "改回 hermes" not in seg_err,
+          seg_err[:200])
+    check("G10b 提示里给的是真实可行的退路（self）", "engine 改成 self" in seg_err,
+          seg_err[:200])
 
     print("\n=== G7 字符折算偏保守 ===")
     check("G7a 1 token ≈ 1.5 字符", ig.estimate_input_tokens(1500) == 1000,

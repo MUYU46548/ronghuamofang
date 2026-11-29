@@ -717,7 +717,8 @@ class DshClient:
 
     # ------------------------------------------------------------ 收尾收敛
 
-    def _finish(self, task_path, rc, raw, stderr="", error=None, stopped=False):
+    def _finish(self, task_path, rc, raw, stderr="", error=None, stopped=False,
+                guard=None):
         """把一次 headless 运行收敛为 run_task 同构 dict（永不抛异常）。
 
         判成功只认两条：进程退出码 0 **且** `final.reason.kind == "completed"`。
@@ -804,6 +805,13 @@ class DshClient:
             out["stderr_tail"] = stderr[-600:]
         if self.note_request_tokens(t_out):
             out["request_tokens_over"] = True
+        # 输入量预警结论（2026-11-29）：**只在真的预警时**挂上去。
+        # 之前 `_guard` 拿了结果就丢掉（`_guard = self._guard_input(...)` 之后再没人读），
+        # 于是注释里承诺的“界面/账本能看到”是假的 —— 现在挂进结果 dict，
+        # 调用点愿意读就 `res.get("input_warn")`，不读也不影响任何事情。
+        # 不预警时不挂键：正常调用不该多出一个字段让下游以为“有过异常”。
+        if guard and guard.get("warn"):
+            out["input_warn"] = guard
         return out
 
     # ------------------------------------------------------------ 进程管理
@@ -990,7 +998,8 @@ class DshClient:
         try:
             proc = self._spawn(cmd, wd)
         except OSError as e:
-            return self._finish(task_path, 127, "", error=self._spawn_error(e))
+            return self._finish(task_path, 127, "", error=self._spawn_error(e),
+                                guard=_guard)
         self._feed_stdin(proc, text)
         try:
             stdout, stderr = proc.communicate(timeout=self.timeout)
@@ -1011,17 +1020,21 @@ class DshClient:
                 pass
             return self._finish(task_path, 124, partial, stderr=err_tail or "",
                                 error="DSH headless 超时（%ss）被中止 → 结构化失败，"
-                                      "交给自动重试 / 止损" % self.timeout)
+                                      "交给自动重试 / 止损" % self.timeout,
+                                guard=_guard)
         return self._finish(task_path, proc.returncode, stdout or "",
-                            stderr=stderr or "")
+                            stderr=stderr or "", guard=_guard)
 
     @staticmethod
     def _spawn_error(exc):
         b = str(exc)
+        # ⚠ 不要把 hermes / direct 写成“退路”：两者 2026-11-25 已随 F8 删除，
+        # `make_client` 遇到它们直接 RuntimeError。旧的这句提示会让用户去改一个
+        # 改了就跑不起来的配置（真·死路），修法只有 dsh 或 self 两种。
         return ("无法启动 dsh（找不到启动器或不可执行）：" + b[:200]
                 + "。修法：装 DeepSeek Harness，或在 config/system.yaml 的 dsh.bin "
                   "写启动器绝对路径（也认环境变量 NF_DSH_BIN）。"
-                  "若只想继续跑书，把 engine 改回 hermes（订阅）或 direct（按量）。")
+                  "只想先看任务书写了什么、不花 token，把 engine 改成 self。")
 
     # ------------------------------------------------------------ 单轮直答
 
@@ -1112,16 +1125,25 @@ class DshClient:
 
     def _stream_once(self, task_path, task_text, on_piece, stop_flag, workdir=None,
                      session_id=None, prompt=None, patch=None):
-        """流式跑一次（run_task_stream 与 _post_chat_stream 共用）。"""
+        """流式跑一次（run_task_stream 与 _post_chat_stream 共用）。
+
+        ⚠ 输入量预警必须在这里也做一份（2026-11-29 补）：`_run_once` 是**非流式**
+        入口，而 stage4 正文在 `dsh.text_writing=true` 下走的是
+        `run_text_task_stream` → 本方法 —— 只挂在 `_run_once` 上等于永远量不到
+        真机最贵的那条路径（stage4 占全部输入 token 的 80%）。
+        """
         import queue as _queue
 
         cmd = self._build_cmd(session_id, patch=patch)
         text = prompt if prompt is not None else task_text
         wd = workdir or self._infer_workdir(task_path)
+        # 与 _run_once 同一条判据、同一个模块（utils/input_guard）；**spawn 之前**量。
+        _guard = self._guard_input(text, task_path)
         try:
             proc = self._spawn(cmd, wd)
         except OSError as e:
-            return self._finish(task_path, 127, "", error=self._spawn_error(e))
+            return self._finish(task_path, 127, "", error=self._spawn_error(e),
+                                guard=_guard)
         self._feed_stdin(proc, text)
 
         line_q = _queue.Queue()
@@ -1209,10 +1231,11 @@ class DshClient:
         stderr = "".join(err_parts)
         if timed_out:
             return self._finish(Path(task_path), 124, raw, stderr=stderr,
-                                error="DSH headless 流式超时（%ss）被中止" % self.timeout)
+                                error="DSH headless 流式超时（%ss）被中止" % self.timeout,
+                                guard=_guard)
         if stopped:
-            return self._finish(Path(task_path), 0, raw, stopped=True)
-        return self._finish(Path(task_path), rc, raw, stderr=stderr)
+            return self._finish(Path(task_path), 0, raw, stopped=True, guard=_guard)
+        return self._finish(Path(task_path), rc, raw, stderr=stderr, guard=_guard)
 
     # ------------------------------------------------------------ 其它契约
 

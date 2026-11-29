@@ -1849,6 +1849,19 @@ def run_stage(cfg, proj, progress, db, cost, client=None, task_dir=None, run_id=
         """
         nonlocal consec_fail
         progress.mark_chapter_failed(n, reason, 4)
+        # 失败也要进账本（2026-11-29 真机挖出来的缺口）：`db.log_chapter` 此前只在
+        # **成功路径**调用（status='ok'），失败的章在 `chapter_log` 里一个字都没有。
+        # 真机后果：125 次 run 里 22 次 failed，其中 16 次在账本里**完全没有章节行**，
+        # 剩下 6 次的 24 行全是 status='ok'（`error` 列 100% 是 NULL）——
+        # 于是“失败模式归类”这件事在账本上根本做不了，只能靠翻 progress.json。
+        # 记失败不产生副作用：同一 (run_id, stage, chapter) 由 ON CONFLICT 覆盖，
+        # 该章后续重跑成功时会被 status='ok' 顶掉，不会留下矛盾行。
+        try:
+            if db is not None and run_id:
+                db.log_chapter(run_id, 4, n, "failed", error=str(reason)[:500])
+        except Exception as e:                                   # noqa: BLE001
+            print(f"[stage4] ⚠ 失败记账写入失败（不影响止损判定）: "
+                  f"{type(e).__name__}: {e}")
         consec_fail += 1
         for line in extra:
             print(line)
@@ -1911,6 +1924,25 @@ def run_stage(cfg, proj, progress, db, cost, client=None, task_dir=None, run_id=
         except Exception as e:                              # noqa: BLE001
             print(f"[stage4] ⚠ 章级指标统计失败（章节本身不受影响）: "
                   f"{type(e).__name__}: {e}")
+
+        # 输入量预警落进进度（2026-11-29）：`dsh_client` 在发请求前量出来的
+        # `input_warn` 此前只挂在结果 dict 上，**没有一个调用方读它** —— 等于
+        # “界面/账本能看到”这句话是假的。这里把它落到 `stages.4.input_warn`，
+        # `/state` 与界面就能看见“这一章为什么特别贵”。
+        # 只记最近一次、只记预警过的那次；不预警时不留痕（正常章不该有噪音）。
+        if isinstance(result, dict) and result.get("input_warn"):
+            try:
+                _iw = progress.data.setdefault("stages", {}).setdefault("4", {}) \
+                    .setdefault("input_warn", {})
+                _iw[str(n)] = {
+                    "est_tokens": result["input_warn"].get("est_tokens"),
+                    "median": result["input_warn"].get("median"),
+                    "ratio": result["input_warn"].get("ratio_actual"),
+                }
+                progress.save()
+            except Exception as e:                          # noqa: BLE001
+                print(f"[stage4] 输入量预警写入失败（不影响本章）: "
+                      f"{type(e).__name__}: {e}")
 
         # 确定性判据（字数/占位符/退化/标点）优先，自评分只作参考 —— 见 _chapter_status
         status = _chapter_status(check, quality_threshold)
