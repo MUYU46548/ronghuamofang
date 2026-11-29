@@ -198,6 +198,37 @@ def main():
     check("G11c 只记预警的那次（不预警不留痕）",
           'if isinstance(result, dict) and result.get("input_warn"):' in s4)
 
+    print("\n=== G12 预警必须真的能出现在界面上（作者不看日志）===")
+    # 三层缺一层，界面上就是空的：后端落盘 → /state 透出 → 前端翻成人话。
+    api = (ROOT / "scripts" / "nf_api.py").read_text(encoding="utf-8")
+    check("G12a /state 把 input_warn 交给界面（stage_status 是显式白名单）",
+          'out["input_warn"] = st["input_warn"]' in api)
+    app = (ROOT / "console" / "src" / "App.vue").read_text(encoding="utf-8")
+    check("G12b 界面上有这一条（按章数汇总的徽标）",
+          "inputWarnTitle(s.input_warn)" in app)
+    check("G12c 徽标文案是中文人话",
+          "章发送内容偏大" in app)
+    # 反向：徽标里不许出现开发口径的词（作者明确要求“用人类能看懂的方式”）。
+    # 判据只看**字符串字面量**，不看注释 —— 注释是给开发看的，写清单位口径是好事；
+    # 用户看到的是引号里那些字。
+    # 取函数体：从 `function inputWarnTitle` 到下一个顶层 `}`（行首无缩进）。
+    _i = app.find("function inputWarnTitle")
+    _j = app.find("\n}", _i) if _i >= 0 else -1
+    body = app[_i:_j + 2] if _i >= 0 and _j > _i else ""
+    # 只取**模板/字符串字面量**：反引号与双引号里的内容
+    lits = re.findall(r"`([^`]*)`", body) + re.findall(r'"([^"]*)"', body)
+    lits = [s for s in lits if len(s.strip()) >= 4]
+    # 剥掉模板插值 `${...}` —— 那是变量名（ratio/est/med），不是显示给用户的字。
+    lits = [re.sub(r"\$\{[^}]*\}", "", s) for s in lits]
+    shown = " ".join(lits)          # 真正会显示给作者的那些文案
+    bad_words = [w for w in ("token", "Token", "中位数", "est_tokens", "ratio")
+                 if w in shown]
+    check("G12d 界面上显示的文案不含开发词（token / 中位数 / 字段名）",
+          bool(lits) and not bad_words, "命中 %s" % bad_words if bad_words else
+          "共 %d 条文案" % len(lits))
+    check("G12e 说明文字说清了“这一章会更贵”与常见原因",
+          "更贵" in shown and "塞进" in shown, shown[:200])
+
     print("\n=== G10 失败提示不许指向已删除的引擎（F8）===")
     # hermes / direct 2026-11-25 已删除，make_client 遇到它们直接 RuntimeError。
     # 把它们写成“退路”= 让用户去改一个改了就跑不起来的配置。

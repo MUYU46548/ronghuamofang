@@ -147,6 +147,37 @@ function whyTitle(o, kind) {
     ? `第${n}章 ${v.words} 字（自评 ${v.quality ?? "-"}）：${v.why}`
     : `第${n}章 ${v.chars} 字 → ${v.path}`).join("\n");
 }
+/* 输入量偏大（2026-11-29）：给作者看的话，不是给开发看的字段名。
+   为什么不写 token / 中位数：“一次发了多少 token”是开发口径，作者关心的是
+   “这一章为什么特别贵、要不要停”。所以这里只说中文、倍数与大致篇幅。
+   单位口径：后端记的 est_tokens 是 token 数，折算按 1 token ≈ 1.5 字符
+   （与 utils/input_guard.estimate_input_tokens 同一个系数，反乘回来即字符数）。
+   中文正文里字符数≈字数（标点也计），所以说“约 N 万字”并带“约”字。 */
+function inputWarnTitle(o) {
+  if (!o || typeof o !== "object") return "";
+  const toChars = (tok) => (Number(tok) || 0) * 1.5;   // 与后端折算系数同源
+  const lines = Object.entries(o).map(([n, v]) => {
+    const est = toChars(v && v.est_tokens);
+    const ratio = Number(v && v.ratio) || 0;
+    const med = toChars(v && v.median);
+    if (!est) return `第${n}章：这一次发出去的内容明显偏多`;
+    let s = `第${n}章：这一次发出去约 ${_wan(est)} 字的内容`;
+    if (med > 0 && ratio > 0) {
+      s += `，是平时（约 ${_wan(med)} 字）的 ${ratio.toFixed(1)} 倍`;
+    }
+    return s;
+  });
+  return lines.join("\n")
+    + "\n\n这一章会明显更贵。常见原因：设定集、前文或参考稿被整份塞进了这一章的任务里。"
+    + "\n已经写完的部分不会白费；要不要停下来，看这一章值不值得。";
+}
+/* 数字转人话：123456 → 12.3 万 */
+function _wan(n) {
+  const v = Number(n) || 0;
+  if (v >= 1e8) return (v / 1e8).toFixed(1) + " 亿";
+  if (v >= 1e4) return (v / 1e4).toFixed(1) + " 万";
+  return String(Math.round(v));
+}
 async function loadLock() {
   try {
     const r = await apiOnce("/lock", "GET");
@@ -6693,6 +6724,13 @@ onUnmounted(() => {
             <span v-if="countKeys(s.partial)" class="pill st-gate"
                   :title="whyTitle(s.partial, 'partial')">
               有 {{ countKeys(s.partial) }} 段残稿
+            </span>
+            <!-- 输入量偏大（2026-11-29）：发请求前就量出来的“这一章为什么特别贵”。
+                 放在这里而不是日志里 —— 作者不看日志，只看这一行。
+                 措辞不用 token/中位数，见 inputWarnTitle 的注释。 -->
+            <span v-if="countKeys(s.input_warn)" class="pill st-rej"
+                  :title="inputWarnTitle(s.input_warn)">
+              有 {{ countKeys(s.input_warn) }} 章发送内容偏大
             </span>
             <!-- 2026-10-27：进行中阶段把“第几群 / 本群多少字”摆在行内。
                  只给百分比时，用户无法判断 99% 是快完了还是卡死了。 -->

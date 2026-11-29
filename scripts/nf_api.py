@@ -1064,6 +1064,11 @@ def stage_status(progress, n, total_chapters=None):
     # 拼装前这些字在盘上、却不在任何界面里，用户以为"这章没写"。
     if st.get("parts"):
         out["parts"] = st["parts"]
+    # 输入量偏大（2026-11-29）：{章号: {est_tokens, median, ratio}} —— stage4 在
+    # **发请求之前**量出来的“这一章为什么特别贵”。不透出的话，后端量了、也落了盘，
+    # 界面上一个字都没有（作者不看日志）。措辞由前端翻成人话。
+    if st.get("input_warn"):
+        out["input_warn"] = st["input_warn"]
     # 字数缩水（清单第 7 条）：章号 → {before, after, ratio}，界面标出来
     if st.get("shrink"):
         out["shrink"] = st["shrink"]
