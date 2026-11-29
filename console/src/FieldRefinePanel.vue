@@ -161,22 +161,22 @@ onMounted(() => { /* 不自动加载：用户填了章号才有意义 */ });
 </script>
 
 <template>
-  <div class="fr-wrap">
+  <div class="fr-wrap relative pb-2" data-panel="field-refine">
     <div class="fr-head">
-      <h3>定向改写（候选对比）</h3>
-      <div class="fr-hint">
+      <h3 class="mb-1 mt-0 text-lg">定向改写（候选对比）</h3>
+      <div class="fr-hint mb-3.5 text-[13px] leading-[1.6] text-[color:var(--muted)]">
         选一个章大纲字段 → 写句意见 → 挑一个候选。<strong>不直接写稿</strong>：
         提交后进“改稿审核”页待审，你批准才写回。Hermes 不在场时用这条轻量通道。
       </div>
     </div>
 
-    <div class="fr-controls">
+    <div class="fr-controls mb-2.5 flex flex-wrap items-center gap-2">
       <label>章节号</label>
       <input type="number" min="1" max="999" v-model.number="chapterN"
-             class="fr-input" placeholder="如 3"
+             class="fr-input w-[90px] rounded-md border border-[color:var(--border)] px-2.5 py-1.5 text-[13px]" placeholder="如 3"
              @keydown.enter="loadValue" />
       <label>字段</label>
-      <select v-model="field" class="fr-select" @change="loadValue">
+      <select v-model="field" class="fr-select rounded-md border border-[color:var(--border)] bg-[color:var(--bg)] px-2.5 py-1.5 text-[13px]" @change="loadValue">
         <option v-for="f in FIELD_DEFS" :key="f.key" :value="f.key">
           {{ f.label }}
         </option>
@@ -186,51 +186,51 @@ onMounted(() => { /* 不自动加载：用户填了章号才有意义 */ });
       </button>
     </div>
 
-    <div class="fr-note">
+    <div class="fr-note mb-2.5">
       <label>你的意见</label>
-      <textarea v-model="note" rows="2"
+      <textarea class="w-full resize-y rounded-md border border-[color:var(--border)] bg-[color:var(--bg)] px-2.5 py-2 font-[inherit] text-[13px] leading-[1.6]" v-model="note" rows="2"
                 placeholder="例如：说服那段太生硬，该用更具体的旧创案例（留空 = 让它自己改进）"></textarea>
     </div>
 
-    <div class="fr-actions">
+    <div class="fr-actions mb-3 flex items-center gap-2.5">
       <button class="mini primary" :disabled="generating || !chapterN" @click="generate">
         {{ generating ? "生成中…（约 20-60 秒）" : "生成候选" }}
       </button>
-      <span v-if="meta" class="fr-meta">
+      <span v-if="meta" class="fr-meta text-[13px] text-[color:var(--muted)]">
         {{ meta.model }} · 约 {{ (meta.cost_yuan || 0).toFixed(2) }} 元
       </span>
     </div>
 
     <!-- 当前值 -->
-    <div v-if="currentValue" class="fr-current">
-      <div class="fr-label">当前“{{ fieldLabel(field) }}”</div>
-      <pre class="fr-pre">{{ currentValue }}</pre>
+    <div v-if="currentValue" class="fr-current mb-3.5">
+      <div class="fr-label mb-1.5 text-[13px] text-[color:var(--muted)]">当前“{{ fieldLabel(field) }}”</div>
+      <pre class="fr-pre whitespace-pre-wrap break-words rounded-md border border-[color:var(--border)] px-3 py-2.5 text-[13px] leading-[1.7]">{{ currentValue }}</pre>
     </div>
 
     <!-- 候选卡片 -->
-    <div v-if="candidates.length" class="fr-cands">
-      <div class="fr-label">候选 {{ candidates.length }} 个（点卡片选中，选中后可改）</div>
+    <div v-if="candidates.length" class="fr-cands mt-3 border-t border-[color:var(--border)] pt-3">
+      <div class="fr-label mb-1.5 text-[13px] text-[color:var(--muted)]">候选 {{ candidates.length }} 个（点卡片选中，选中后可改）</div>
       <div class="fr-cand-list">
         <div v-for="(c, i) in candidates" :key="i"
-             class="fr-cand" :class="{ on: chosenIdx === i }"
+             class="fr-cand cursor-pointer rounded-lg border border-[color:var(--border)] px-3 py-2.5 transition-[border-color,background-color] duration-150 hover:border-[color:var(--accent)]" :class="chosenIdx === i ? 'border-[color:var(--accent)] bg-[color:var(--accent-soft)]' : ''"
              @click="pick(i)">
-          <div class="fr-cand-head">
-            <span class="fr-cand-no">候选 {{ i + 1 }}</span>
-            <span v-if="c.why" class="fr-cand-why">{{ c.why }}</span>
+          <div class="fr-cand-head mb-1.5 flex items-baseline gap-2.5">
+            <span class="fr-cand-no text-[13px] font-semibold text-[color:var(--accent)]">候选 {{ i + 1 }}</span>
+            <span v-if="c.why" class="fr-cand-why text-[13px] text-[color:var(--muted)]">{{ c.why }}</span>
           </div>
-          <div class="fr-cand-text">{{ c.text }}</div>
+          <div class="fr-cand-text whitespace-pre-wrap text-[13px] leading-[1.7]">{{ c.text }}</div>
         </div>
       </div>
 
-      <div class="fr-edit">
-        <div class="fr-label">
+      <div class="fr-edit mb-3">
+        <div class="fr-label mb-1.5 text-[13px] text-[color:var(--muted)]">
           选中的内容（可就地改，提交的是这里的文本）
         </div>
-        <textarea v-model="editedText" rows="4"
+        <textarea class="w-full resize-y rounded-md border border-[color:var(--border)] bg-[color:var(--bg)] px-2.5 py-2 font-[inherit] text-[13px] leading-[1.6]" v-model="editedText" rows="4"
                   placeholder="点上面某个候选，或直接在这里写"></textarea>
       </div>
 
-      <div class="fr-actions">
+      <div class="fr-actions mb-3 flex items-center gap-2.5">
         <button class="mini primary" :disabled="submitting || !editedText.trim()"
                 @click="submit">
           {{ submitting ? "提交中…" : "提交为提案（进待审队列）" }}
@@ -241,48 +241,7 @@ onMounted(() => { /* 不自动加载：用户填了章号才有意义 */ });
       </div>
     </div>
 
-    <div v-if="toast" class="fr-toast">{{ toast }}</div>
+    <div v-if="toast" class="fr-toast mt-3 rounded-lg border border-[color:var(--accent)] bg-[color:var(--accent-soft)] px-3.5 py-2.5 text-[13px]">{{ toast }}</div>
   </div>
 </template>
-
-<style scoped>
-.fr-wrap { position: relative; padding-bottom: 8px; }
-.fr-head h3 { margin: 0 0 4px; font-size: 18px; }
-.fr-hint { font-size: 13px; color: var(--muted); margin-bottom: 14px; line-height: 1.6; }
-.fr-controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
-.fr-controls label { font-size: 13px; color: var(--muted); }
-.fr-input { width: 90px; padding: 6px 10px; border: 1px solid var(--border);
-            border-radius: 6px; font-size: 13px; }
-.fr-select { padding: 6px 10px; border: 1px solid var(--border);
-             border-radius: 6px; font-size: 13px; background: var(--bg); }
-.fr-note { margin-bottom: 10px; }
-.fr-note label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 4px; }
-.fr-note textarea, .fr-edit textarea {
-  width: 100%; padding: 8px 10px; border: 1px solid var(--border);
-  border-radius: 6px; font-size: 13px; font-family: inherit;
-  background: var(--bg); resize: vertical; line-height: 1.6;
-}
-.fr-actions { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
-.fr-meta { font-size: 13px; color: var(--muted); }
-.fr-label { font-size: 13px; color: var(--muted); margin-bottom: 6px; }
-.fr-current { margin-bottom: 14px; }
-.fr-pre { white-space: pre-wrap; word-break: break-word; font-size: 13px;
-          line-height: 1.7; padding: 10px 12px; border: 1px solid var(--border);
-          border-radius: 6px; background: var(--bg); margin: 0; }
-.fr-cands { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--border); }
-.fr-cand-list { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
-.fr-cand { padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px;
-           cursor: pointer; transition: border-color .15s, background .15s; }
-.fr-cand:hover { border-color: var(--accent); }
-.fr-cand.on { border-color: var(--accent); background: var(--accent-soft); }
-.fr-cand-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 6px; }
-.fr-cand-no { font-size: 13px; font-weight: 600; color: var(--accent); }
-.fr-cand-why { font-size: 13px; color: var(--muted); }
-.fr-cand-text { font-size: 13px; line-height: 1.7; white-space: pre-wrap; }
-.fr-edit { margin-bottom: 12px; }
-/* toast 放在常规流末尾，不用 sticky —— sticky 在面板高于视口时会浮在候选
-   卡片上方遮住正文（2026-10-18 视觉验收目检发现：候选 2 被 toast 盖住）。 */
-.fr-toast { margin-top: 12px; padding: 10px 14px;
-            background: var(--accent-soft); border: 1px solid var(--accent);
-            border-radius: 8px; font-size: 13px; }
-</style>
+

@@ -165,11 +165,13 @@ async function submit() {
 
         <div v-if="presetErr" class="wiz-warn" style="margin-bottom:8px;">{{ presetErr }}</div>
 
-        <div v-if="factoryPresets.length" class="wiz-presets">
+        <div v-if="factoryPresets.length" class="wiz-presets mb-2.5 grid gap-2 [grid-template-columns:1fr_1fr]">
           <div v-for="p in factoryPresets" :key="p.id"
-               class="wiz-preset" :class="{ on: pickedPreset && pickedPreset.id === p.id }"
+               class="wiz-preset cursor-pointer rounded-lg border border-[color:var(--border)] px-2.5 py-2 transition-[border-color,background-color] duration-100 hover:border-[color:var(--accent)]" :class="(pickedPreset && pickedPreset.id === p.id)
+                 ? 'border-[color:var(--accent)] bg-[color:var(--accent-soft)]'
+                 : ''"
                @click="pickPreset(p)">
-            <div class="wiz-preset-name">{{ p.name || p.id }}</div>
+            <div class="wiz-preset-name mb-0.5 font-semibold">{{ p.name || p.id }}</div>
             <div class="meta">{{ p.genre }} · {{ p.chapters }} 章
               <span v-if="p.summary">· {{ p.summary }}</span>
             </div>
@@ -179,7 +181,7 @@ async function submit() {
           {{ presetNote || "没有可用的出厂预设（examples/presets/ 为空）。直接下一步手工填写即可。" }}
         </div>
 
-        <div v-if="pickedPreset" class="wiz-preset-act">
+        <div v-if="pickedPreset" class="wiz-preset-act flex flex-wrap items-center gap-2.5">
           <template v-if="!presetApplied">
             <button class="mini primary" :disabled="presetBusy" @click="applyPicked">
               {{ presetBusy ? "铺设中…" : "铺设“" + (pickedPreset.name || pickedPreset.id) + "”" }}
@@ -307,16 +309,4 @@ async function submit() {
     </div>
   </div>
 </template>
-
-<style scoped>
-/* 出厂预设卡片（2026-10-21）。用主题 token，暗色下才看得清。 */
-.wiz-presets { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 10px; }
-.wiz-preset {
-  padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px;
-  cursor: pointer; transition: border-color .12s, background .12s;
-}
-.wiz-preset:hover { border-color: var(--accent); }
-.wiz-preset.on { border-color: var(--accent); background: var(--accent-soft, rgba(120,160,255,.12)); }
-.wiz-preset-name { font-weight: 600; margin-bottom: 2px; }
-.wiz-preset-act { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-</style>
+

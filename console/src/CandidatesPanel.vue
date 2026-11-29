@@ -1,5 +1,5 @@
 <template>
-  <div class="cand-panel">
+  <div class="cand-panel my-2.5 mb-1" data-panel="candidates">
     <div class="cand-head row-wrap">
       <b>多写几版再挑（Best-of-N）</b>
       <select v-model.number="n" class="model-select" style="max-width: 140px;">
@@ -16,49 +16,51 @@
       </select>
       <span class="meta">{{ msg }}</span>
     </div>
-    <div v-if="data.structureCriteriaMissing && data.structureCriteriaMissing.length" class="meta cand-note">
+    <div v-if="data.structureCriteriaMissing && data.structureCriteriaMissing.length" class="meta cand-note my-1.5 mb-2.5 leading-[1.7]">
       这几项结构标准还没设：{{ data.structureCriteriaMissing.join(" / ") }}（在“判定 → 改标准”里补上，重新择优才有）。
     </div>
-    <div v-if="data.judgeDefaulted && data.judgeDefaulted.length" class="meta cand-note">
+    <div v-if="data.judgeDefaulted && data.judgeDefaulted.length" class="meta cand-note my-1.5 mb-2.5 leading-[1.7]">
       判定依据里有几条用的是<b>出厂默认标准</b>（{{ data.judgeDefaulted.join(" / ") }} 没有设值）——
       它算出来的“几处”不是按你的标准算的，补上口径再看更准。
     </div>
-    <div v-if="data.judgeOutlineMissing" class="meta cand-note">
+    <div v-if="data.judgeOutlineMissing" class="meta cand-note my-1.5 mb-2.5 leading-[1.7]">
       本章还没有章纲：章纲类两条（章纲密度、事件落地）无从判断 —— 不是“通过”，是没依据。
     </div>
-    <div class="meta cand-note">
+    <div class="meta cand-note my-1.5 mb-2.5 leading-[1.7]">
       同一章重写时多写几版，按字数 / 病灶词 / 段落 / 复读 / 预算五项打分，
       <b>每条扣分都写清楚</b>；自动留下分最高的一版，你也可以改用另一版。
       分数只用来比几版之间谁更稳，不是“这章写得好不好”的结论。
       要改正文请去章节编辑器 —— 它改的永远是已经存下来的那一版；想换版本，先在这里点“用这版”。
-      <span v-if="mode > 0" class="cand-cost">当前开着：一次重写会调用 {{ mode }} 次模型（花费也是 {{ mode }} 倍）。</span>
+      <span v-if="mode > 0" class="cand-cost mt-1 block text-[color:var(--warn)]">当前开着：一次重写会调用 {{ mode }} 次模型（花费也是 {{ mode }} 倍）。</span>
     </div>
 
-    <div v-if="!exists" class="meta cand-empty">{{ emptyText }}</div>
-    <div v-else class="cand-grid">
-      <div v-for="c in candidates" :key="c.id" class="cand-col"
-           :class="{ chosen: c.id === appliedId, winner: c.id === data.chosen }">
+    <div v-if="!exists" class="meta cand-empty rounded-lg border border-dashed border-[color:var(--border)] px-3 py-2.5">{{ emptyText }}</div>
+    <div v-else class="cand-grid grid gap-2.5 [grid-template-columns:repeat(3,minmax(0,1fr))]">
+      <div v-for="c in candidates" :key="c.id" class="cand-col flex min-w-0 flex-col gap-1.5 rounded-lg border border-[color:var(--border)] bg-[color:var(--card)] px-3 py-2.5"
+           :class="(c.id === appliedId)
+                    ? 'border-[color:var(--accent)] shadow-[inset_0_0_0_1px_var(--accent)]'
+                    : (c.id === data.chosen ? 'border-[color:var(--ok)]' : '')">
         <div class="cand-col-head row-tight">
           <b>{{ labelOf(c.id) }}</b>
           <span v-if="c.id === data.chosen" class="pill st-done" title="自动择优选中的就是这版">自动选中</span>
           <span v-if="c.id === appliedId" class="pill st-gate" title="你手动采用了这版">你在用</span>
           <span class="spacer"></span>
-          <b class="cand-score" :class="scoreClass(c.score)">{{ c.score == null ? "—" : c.score }}</b>
+          <b class="cand-score text-lg" :class="scoreClass(c.score)">{{ c.score == null ? "—" : c.score }}</b>
         </div>
         <div class="meta">字数 {{ c.words ?? "?" }}<template v-if="c.status !== 'ok'"> · 生成失败</template></div>
-        <ul class="cand-reasons">
+        <ul class="cand-reasons m-0 list-disc pl-[18px] text-[13px] leading-[1.65]">
           <li v-for="(r, i) in (c.reasons || [])" :key="i"
-              :class="{ bad: String(r).indexOf('偏') >= 0 || String(r).indexOf('低于') >= 0 || String(r).indexOf('超出') >= 0 }">
+              :class="(String(r).indexOf('偏') >= 0 || String(r).indexOf('低于') >= 0 || String(r).indexOf('超出') >= 0) ? 'text-[color:var(--warn)]' : ''">
             {{ r }}
           </li>
         </ul>
         <!-- 结构指标（2026-11-17）：五维分数只看“篇幅 / 病灶 / 复读 / 段落”；
              这六项回答“对白死不死板、有没有说教味”。越线只标“需人工抽样”，
              不合成总分、也不改排序 —— 证据归你，选谁仍是你点。 -->
-        <div v-if="c.status === 'ok'" class="cand-struct">
+        <div v-if="c.status === 'ok'" class="cand-struct text-[13px] leading-[1.5]">
           <template v-if="c.structure && c.structure.triggered && c.structure.triggered.length">
-            <div class="cand-struct-t"><span class="pill st-gate">结构：需人工抽样</span></div>
-            <ul class="cand-struct-list">
+            <div class="cand-struct-t mb-0.5"><span class="pill st-gate">结构：需人工抽样</span></div>
+            <ul class="cand-struct-list m-0 list-disc pl-4 text-[color:var(--warn)]">
               <li v-for="t in c.structure.triggered" :key="t.code">
                 {{ t.label }} {{ fmtStruct(t.value, t.unit) }}（线 {{ fmtStruct(t.limit, t.unit) }}）
               </li>
@@ -69,16 +71,16 @@
         </div>
         <!-- 判定依据预览（2026-11-18）：这版一进阶段 5 会被哪几条确定规则拦下。
              只给依据、不给档位 —— 分数照旧只用来排序，结论归判定引擎与你。 -->
-        <div v-if="c.status === 'ok'" class="cand-judge">
+        <div v-if="c.status === 'ok'" class="cand-judge border-t border-dashed border-[color:var(--border)] pt-1 text-[13px] leading-[1.55]">
           <template v-if="c.judge && c.judge.by_rule && c.judge.by_rule.length">
-            <div class="cand-judge-t">
+            <div class="cand-judge-t flex flex-wrap items-baseline gap-1">
               <b>判定依据：{{ c.judge.by_rule.length }} 条规则会拦</b>
               <span class="meta">（共 {{ c.judge.total }} 处）</span>
             </div>
-            <ul class="cand-judge-list">
+            <ul class="cand-judge-list m-0 mt-0.5 list-disc pl-4">
               <li v-for="r in c.judge.by_rule" :key="r.criterion">
                 <b>{{ r.name }}</b> · {{ r.hits }} 处<template v-if="r.fix"> · 改法：{{ r.fix }}</template>
-                <div class="meta cand-judge-why">{{ r.why }}</div>
+                <div class="meta cand-judge-why text-xs opacity-85">{{ r.why }}</div>
               </li>
             </ul>
           </template>
@@ -90,8 +92,8 @@
           </div>
           <div v-else class="meta">判定依据：这版生成时还没有这项预览（再跑一次多写几版就有）</div>
         </div>
-        <pre class="cand-text">{{ preview(c.text) }}</pre>
-        <button class="mini cand-apply" :disabled="busy || c.status !== 'ok' || c.id === appliedId"
+        <pre class="cand-text m-0 max-h-[190px] overflow-auto whitespace-pre-wrap rounded-md border border-[color:var(--border)] bg-[color:var(--field-inset)] px-2.5 py-2 font-serif text-[13px] leading-[1.75] text-[color:var(--ink)]">{{ preview(c.text) }}</pre>
+        <button class="mini cand-apply mt-auto" :disabled="busy || c.status !== 'ok' || c.id === appliedId"
                 :class="{ danger: confirmId === c.id }"
                 @click="apply(c)">{{ c.id === appliedId ? "已采用"
                   : (confirmId === c.id ? "确认替换正文？" : "用这版") }}</button>
@@ -166,9 +168,9 @@ function fmtStruct(v, unit) {
 
 function scoreClass(s) {
   if (s == null) return "";
-  if (s >= 80) return "st-done";
-  if (s >= 60) return "st-warn";
-  return "st-failed";
+  if (s >= 80) return "text-[color:var(--ok)]";
+  if (s >= 60) return "text-[color:var(--warn)]";
+  return "text-[color:var(--bad)]";
 }
 
 /** 预览：只显示开头，点开整章要看就去审阅台（这里三栏并排，塞全文会互相顶。 */
@@ -234,41 +236,4 @@ onMounted(() => {
   if (props.chapters.length) n.value = props.chapters[0].n;
 });
 </script>
-
-<style scoped>
-.cand-panel { margin: 10px 0 4px; }
-.cand-note { line-height: 1.7; margin: 6px 0 10px; }
-.cand-cost { display: block; margin-top: 4px; color: var(--warn, #b8860b); }
-.cand-empty { padding: 10px 12px; border: 1px dashed var(--border); border-radius: 8px; }
-.cand-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
-@media (max-width: 1200px) { .cand-grid { grid-template-columns: 1fr; } }
-.cand-col {
-  min-width: 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px;
-  display: flex; flex-direction: column; gap: 6px;
-  background: var(--card, transparent);
-}
-.cand-col.winner { border-color: var(--ok, #2e8b57); }
-.cand-col.chosen { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
-.cand-score { font-size: 18px; }
-.cand-reasons { margin: 0; padding-left: 18px; font-size: 13px; line-height: 1.65; }
-.cand-struct { font-size: 13px; line-height: 1.5; }
-.cand-judge { font-size: 13px; line-height: 1.55; padding-top: 4px; border-top: 1px dashed var(--border); }
-.cand-judge-t { display: flex; gap: 4px; align-items: baseline; flex-wrap: wrap; }
-.cand-judge-list { margin: 2px 0 0; padding-left: 16px; }
-.cand-judge-list li { margin-bottom: 2px; }
-.cand-judge-why { font-size: 12px; opacity: 0.85; }
-.cand-struct-t { margin-bottom: 2px; }
-.cand-struct-list { margin: 0; padding-left: 16px; color: var(--warn, #b8860b); }
-.cand-reasons .bad { color: var(--warn, #b8860b); }
-.cand-text {
-  margin: 0; max-height: 190px; overflow: auto; padding: 8px 10px;
-  font-family: "Source Han Serif SC", "Noto Serif SC", serif; font-size: 13px;
-  line-height: 1.75; white-space: pre-wrap; border-radius: 6px;
-  background: var(--field-inset, #fff); color: var(--ink); border: 1px solid var(--border);
-}
-.cand-apply { margin-top: auto; }
-.st-done { color: var(--ok, #2e8b57); }
-.st-warn { color: var(--warn, #b8860b); }
-.st-failed { color: var(--bad); }
-.st-gate { color: var(--accent); }
-</style>
+

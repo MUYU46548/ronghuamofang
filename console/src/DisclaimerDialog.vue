@@ -112,20 +112,20 @@ function fmtTime(iso) {
 </script>
 
 <template>
-  <div v-if="open" class="drawer-mask disclaimer-mask" :class="{ forced }"
+  <div v-if="open" class="drawer-mask disclaimer-mask z-[60]" :class="forced ? 'bg-[rgba(40,44,58,0.55)]' : ''"
        @keydown="onKeydownTab">
-    <div class="dialog disclaimer-dlg" ref="dlgEl" role="dialog"
+    <div class="dialog disclaimer-dlg flex w-[min(640px,92vw)] max-h-[86vh] flex-col" ref="dlgEl" role="dialog"
          aria-modal="true" aria-label="免责与知情声明">
       <div class="card-head" style="margin-bottom: 6px;">
         <h3>{{ forced ? (detailView ? "免责与知情声明 · 完整版" : "使用前请确认 · 免责与知情声明") : "免责与知情声明 · 完整版" }}</h3>
         <span v-if="!forced" class="meta">v{{ DISCLAIMER_VERSION }}</span>
       </div>
 
-      <div class="disclaimer-body" ref="bodyEl" @scroll="checkScroll">
+      <div class="disclaimer-body min-h-[200px] max-h-[56vh] flex-1 overflow-y-auto rounded-[10px] border border-[color:var(--border)] bg-[color:var(--field-inset)] px-1.5 py-0.5" ref="bodyEl" @scroll="checkScroll">
         <template v-if="sections.length">
           <template v-for="(s, i) in sections" :key="i">
-            <h4>{{ s.title }}</h4>
-            <p v-for="(p, j) in s.paras" :key="'p' + j">{{ p }}</p>
+            <h4 class="mb-1 mt-3 text-[length:var(--fs-ui)] first:mt-1">{{ s.title }}</h4>
+            <p class="mb-1.5 mt-0 text-[13px] leading-[1.75]" v-for="(p, j) in s.paras" :key="'p' + j">{{ p }}</p>
             <table v-if="s.table" class="cost-table" style="margin: 4px 0 6px;">
               <thead>
                 <tr><th v-for="h in s.table.head" :key="h">{{ h }}</th></tr>
@@ -136,7 +136,7 @@ function fmtTime(iso) {
                 </tr>
               </tbody>
             </table>
-            <p v-for="(p, j) in (s.parasAfterTable || [])" :key="'pa' + j">{{ p }}</p>
+            <p class="mb-1.5 mt-0 text-[13px] leading-[1.75]" v-for="(p, j) in (s.parasAfterTable || [])" :key="'pa' + j">{{ p }}</p>
           </template>
         </template>
       </div>
@@ -144,8 +144,8 @@ function fmtTime(iso) {
       <!-- 首启强制模式 -->
       <template v-if="forced">
         <template v-if="!detailView">
-          <div class="disclaimer-ack">
-            <label class="disclaimer-check">
+          <div class="disclaimer-ack mt-2.5 flex items-center gap-2.5">
+            <label class="disclaimer-check flex cursor-pointer items-center gap-1.5 text-[13px]">
               <input type="checkbox" v-model="agreed" :disabled="!scrolledToEnd" />
               我已阅读并同意以上全部内容
             </label>
@@ -178,39 +178,4 @@ function fmtTime(iso) {
     </div>
   </div>
 </template>
-
-<style scoped>
-/* 强制弹窗必须压住所有普通抽屉（全局 drawer-mask 为 z-20，命令面板更高） */
-.disclaimer-mask { z-index: 60; }
-.disclaimer-mask.forced {
-  /* 首启强制：加深遮罩，无点击关闭暗示（模板层刻意不给 @click.self） */
-  background: rgba(40, 44, 58, 0.55);
-}
-.disclaimer-dlg {
-  width: min(640px, 92vw);
-  max-height: 86vh;
-  display: flex;
-  flex-direction: column;
-}
-.disclaimer-body {
-  overflow-y: auto;
-  flex: 1;
-  min-height: 200px;
-  max-height: 56vh;
-  padding: 2px 6px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--field-inset, rgba(127, 127, 127, 0.06));
-}
-.disclaimer-body h4 { margin: 12px 0 4px; font-size: var(--fs-ui); }
-.disclaimer-body h4:first-child { margin-top: 4px; }
-.disclaimer-body p { margin: 0 0 6px; font-size: 13px; line-height: 1.75; }
-.disclaimer-ack {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-top: 10px;
-}
-.disclaimer-check { display: flex; align-items: center; gap: 6px; font-size: 13px; cursor: pointer; }
-.disclaimer-check input { cursor: pointer; }
-</style>
+

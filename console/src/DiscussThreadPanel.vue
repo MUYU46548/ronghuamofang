@@ -1,13 +1,13 @@
 <template>
-  <details class="discuss-box" :open="threads.length > 0">
-    <summary>
+  <details class="discuss-box my-2.5 rounded-lg border border-[color:var(--border)] px-2.5 py-2" :open="threads.length > 0">
+    <summary class="cursor-pointer font-semibold">
       讨论（{{ threads.length }} 条 · {{ pending }} 条待定）
       <span v-if="!threads.length" class="muted">—— 讨论的结论会进这一章的写作提示词</span>
     </summary>
 
-    <div class="discuss-row">
+    <div class="discuss-row my-2 flex flex-wrap items-center gap-2">
       <label>第
-        <input v-model.number="chapter" type="number" min="1" class="discuss-no" @change="switchChapter" />
+        <input v-model.number="chapter" type="number" min="1" class="discuss-no w-16 px-1.5 py-0.5" @change="switchChapter" />
         章</label>
       <button class="mini" @click="load" title="读这一章的讨论">刷新</button>
       <button class="mini" v-if="picked" @click="compress" :disabled="sugBusy"
@@ -16,12 +16,12 @@
       </button>
       <button class="mini" @click="openNew" :disabled="!chapter || !newTopic.trim()"
               title="开一个新讨论（只记讨论，不动正文）">开题</button>
-      <input v-model="newTopic" class="discuss-topic" placeholder="讨论主题（例：结局要不要开信）" />
+      <input v-model="newTopic" class="discuss-topic flex-[1_1_260px] px-2 py-1" placeholder="讨论主题（例：结局要不要开信）" />
     </div>
 
-    <div class="discuss-body">
-      <ul class="discuss-list">
-        <li v-for="t in threads" :key="t.topic" :class="{ cur: t.topic === picked }"
+    <div class="discuss-body grid gap-3 [grid-template-columns:220px_minmax(0,1fr)] max-[900px]:[grid-template-columns:1fr]">
+      <ul class="discuss-list m-0 max-h-[260px] max-w-full list-none overflow-auto p-0">
+        <li class="cursor-pointer rounded-md px-1.5 py-1" v-for="t in threads" :key="t.topic" :class="t.topic === picked ? 'bg-[color:var(--card)]' : ''"
             @click="pick(t)">
           <span class="pill" :class="t.status === 'decided' ? 'st-ok' : 'st-gate'">
             {{ t.status === "decided" ? "已定稿" : "待定" }}
@@ -32,17 +32,19 @@
         <li v-if="!threads.length" class="muted">这一章还没有讨论。</li>
       </ul>
 
-      <div class="discuss-main">
-        <pre v-if="text" class="discuss-text">{{ text }}</pre>
+      <div class="discuss-main min-w-0">
+        <pre v-if="text" class="discuss-text max-h-[260px] max-w-full overflow-auto whitespace-pre-wrap rounded-md bg-[color:var(--card)] p-2 text-[13px]">{{ text }}</pre>
         <div v-else class="muted">选左边一条讨论，或先开题。</div>
 
         <div v-if="picked" class="discuss-say">
-          <textarea v-model="sayText" rows="3"
+          <textarea class="box-border mt-1.5 w-full resize-y rounded-[var(--r-sm)] border border-[color:var(--border)] bg-[color:var(--field)] p-1.5 text-[13px] text-[color:var(--ink)]" v-model="sayText" rows="3"
                     @input="keepSayDraft"
                     placeholder="这一轮说什么（先存草稿，点下面的按钮才进讨论）；让 AI 说时，这里就是给它这一轮的提示"></textarea>
-          <div class="discuss-actions">
+          <div class="discuss-actions mt-1.5 flex flex-wrap items-center gap-2">
             <button class="mini primary" @click="aiTurn" :disabled="aiBusy && !aiJob"
-                    :class="{ 'stop-ai': aiBusy }"
+                    :class="aiBusy
+                 ? 'border-[color:var(--warn)] bg-[color-mix(in_srgb,var(--warn)_22%,var(--field))] font-semibold text-[color:var(--ink-warn)]'
+                 : ''"
                     :title="aiBusy ? '立刻掐断这一轮（已生成的不会记进讨论）' : 'AI 按上面的对话与正文说一轮（会花钱）'">
               {{ aiBusy ? "让 AI 闭嘴" : "让 AI 说这一轮" }}
             </button>
@@ -58,12 +60,12 @@
 
         <!-- AI 正在写：这段**还不是讨论稿**（被停/被截断都不落盘）。
              为什么要边写边显示：作者要能判断"它跑偏了，现在就掐"。 -->
-        <div v-if="aiPreview || aiNote" class="discuss-ai-live">
-          <div class="ai-live-head">
+        <div v-if="aiPreview || aiNote" class="discuss-ai-live mt-2">
+          <div class="ai-live-head mb-1 flex flex-wrap items-center gap-2">
             <span class="pill ai-live">AI 正在说</span>
             <span class="muted">还没记进讨论 —— 停下来或写坏了都不会留下</span>
           </div>
-          <pre v-if="aiPreview" class="discuss-ai-preview">{{ aiPreview }}</pre>
+          <pre v-if="aiPreview" class="discuss-ai-preview m-0 max-h-[200px] overflow-auto whitespace-pre-wrap rounded-md border border-dashed border-[color:var(--border)] bg-[color:var(--card)] p-2 text-[13px] leading-[1.6]">{{ aiPreview }}</pre>
           <div v-if="aiNote" class="muted">{{ aiNote }}</div>
         </div>
 
@@ -71,28 +73,28 @@
              .ai.json 里给出 action 也没有任何东西读它。这里把建议摊出来，
              但**不自动动手** —— 点"按这条生成候选"才进候选区，正文要再点采用。
              锚点漂移（正文改过、段号对不上）在按钮之前就说清，不让作者点了才报错。 -->
-        <div v-if="picked && suggestions.length" class="discuss-sugs">
-          <div class="sug-head">
+        <div v-if="picked && suggestions.length" class="discuss-sugs mt-2.5 border-t border-dashed border-[color:var(--border)] pt-2">
+          <div class="sug-head mb-1.5 flex flex-wrap items-baseline gap-2">
             <b>AI 说该改的地方（{{ suggestions.length }}）</b>
             <span class="muted">只是建议：点"按这条生成候选"才会算一遍，正文要你再点采用才换。</span>
           </div>
-          <div v-for="s in suggestions" :key="s.id" class="sug-item"
-               :class="{ 'sug-bad-item': s.anchor && s.anchor.ok === false }">
+          <div v-for="s in suggestions" :key="s.id" class="sug-item mb-1 flex flex-wrap items-baseline gap-2 rounded-md bg-[color:var(--card)] px-1.5 py-[5px] text-[13px]"
+               :class="(s.anchor && s.anchor.ok === false) ? 'border border-[color:var(--bad)]' : ''">
             <span class="pill" :class="s.kind === 'rewrite_chapter' ? 'st-gate' : ''">
               {{ sugKind(s.kind) }}
             </span>
-            <span class="sug-para">
+            <span class="sug-para font-semibold">
               {{ s.anchor && s.anchor.ok !== false && typeof s.anchor.index === 'number'
                  ? "第 " + (s.anchor.index + 1) + " 段" : "（定位不到）" }}
             </span>
-            <span v-if="s.target && s.target.quote" class="sug-quote">
+            <span v-if="s.target && s.target.quote" class="sug-quote text-[color:var(--accent)]">
               “{{ truncate(s.target.quote, 36) }}”
             </span>
             <span class="muted">{{ truncate(s.why, 80) }}</span>
-            <span v-if="s.anchor && s.anchor.ok === false" class="sug-bad">
+            <span v-if="s.anchor && s.anchor.ok === false" class="sug-bad text-[color:var(--bad)]">
               ⚠ {{ s.anchor.why }}
             </span>
-            <span v-else-if="s.anchor && s.anchor.drift" class="sug-drift">
+            <span v-else-if="s.anchor && s.anchor.drift" class="sug-drift text-[color:var(--ink-warn)]">
               {{ s.anchor.why }}
             </span>
             <span class="spacer"></span>
@@ -118,19 +120,19 @@
         </div>
 
         <details v-if="picked" class="discuss-decide">
-          <summary>定稿（作者拍板 → 变成写作约束）</summary>
+          <summary class="cursor-pointer font-semibold">定稿（作者拍板 → 变成写作约束）</summary>
           <p class="muted">至少写一条；一条都没有不算结论。定稿晚于正文时，这一章会被判待重写。</p>
-          <textarea v-model="dec.must" rows="2" placeholder="必须发生（每行一条）"></textarea>
-          <textarea v-model="dec.must_not" rows="2" placeholder="绝不发生（每行一条）"></textarea>
-          <textarea v-model="dec.voice" rows="2" placeholder="人物口吻（每行一条，如：叶清和：短句，不解释情绪）"></textarea>
-          <textarea v-model="dec.plant" rows="1" placeholder="本章要埋的伏笔（每行一条）"></textarea>
-          <textarea v-model="dec.payoff" rows="1" placeholder="本章要揭的伏笔（每行一条）"></textarea>
-          <textarea v-model="dec.summary" rows="2" placeholder="一句话结论（可空）"></textarea>
+          <textarea class="box-border mt-1.5 w-full resize-y rounded-[var(--r-sm)] border border-[color:var(--border)] bg-[color:var(--field)] p-1.5 text-[13px] text-[color:var(--ink)]" v-model="dec.must" rows="2" placeholder="必须发生（每行一条）"></textarea>
+          <textarea class="box-border mt-1.5 w-full resize-y rounded-[var(--r-sm)] border border-[color:var(--border)] bg-[color:var(--field)] p-1.5 text-[13px] text-[color:var(--ink)]" v-model="dec.must_not" rows="2" placeholder="绝不发生（每行一条）"></textarea>
+          <textarea class="box-border mt-1.5 w-full resize-y rounded-[var(--r-sm)] border border-[color:var(--border)] bg-[color:var(--field)] p-1.5 text-[13px] text-[color:var(--ink)]" v-model="dec.voice" rows="2" placeholder="人物口吻（每行一条，如：叶清和：短句，不解释情绪）"></textarea>
+          <textarea class="box-border mt-1.5 w-full resize-y rounded-[var(--r-sm)] border border-[color:var(--border)] bg-[color:var(--field)] p-1.5 text-[13px] text-[color:var(--ink)]" v-model="dec.plant" rows="1" placeholder="本章要埋的伏笔（每行一条）"></textarea>
+          <textarea class="box-border mt-1.5 w-full resize-y rounded-[var(--r-sm)] border border-[color:var(--border)] bg-[color:var(--field)] p-1.5 text-[13px] text-[color:var(--ink)]" v-model="dec.payoff" rows="1" placeholder="本章要揭的伏笔（每行一条）"></textarea>
+          <textarea class="box-border mt-1.5 w-full resize-y rounded-[var(--r-sm)] border border-[color:var(--border)] bg-[color:var(--field)] p-1.5 text-[13px] text-[color:var(--ink)]" v-model="dec.summary" rows="2" placeholder="一句话结论（可空）"></textarea>
           <button class="mini primary" @click="decide" :disabled="deciding">定稿</button>
         </details>
       </div>
     </div>
-    <div v-if="msg" class="discuss-msg">{{ msg }}</div>
+    <div v-if="msg" class="discuss-msg mt-1.5 text-[13px] text-[color:var(--muted)]">{{ msg }}</div>
   </details>
 </template>
 
@@ -609,74 +611,4 @@ watch(() => props.focus, async (f) => {
 }, { deep: true });
 load();
 </script>
-
-<style scoped>
-.discuss-box { margin: 10px 0; border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; }
-.discuss-box > summary { cursor: pointer; font-weight: 600; }
-.discuss-row { display: flex; gap: 8px; align-items: center; margin: 8px 0; flex-wrap: wrap; }
-.discuss-no { width: 64px; padding: 2px 6px; }
-.discuss-topic { flex: 1 1 260px; padding: 4px 8px; }
-/* min-width:0 + box-sizing：grid 子项默认 min-width:auto，textarea 的固有宽度会把
-   整个页面撑出横向滚动条（2026-11-03 目检发现页面底部出现水平滚动条）。 */
-.discuss-body { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 12px; }
-.discuss-body > * { min-width: 0; }
-.discuss-main { min-width: 0; }
-.discuss-list, .discuss-text { max-width: 100%; }
-.discuss-list { list-style: none; margin: 0; padding: 0; max-height: 260px; overflow: auto; }
-.discuss-list li { padding: 4px 6px; cursor: pointer; border-radius: 6px; }
-.discuss-list li.cur { background: var(--card); }
-.discuss-text { max-height: 260px; overflow: auto; white-space: pre-wrap; font-size: 13px;
-                background: var(--card); padding: 8px; border-radius: 6px; }
-.discuss-say textarea, .discuss-decide textarea {
-  width: 100%; box-sizing: border-box; margin-top: 6px; font-size: 13px; padding: 6px;
-  resize: vertical; }
-.discuss-actions { display: flex; gap: 8px; align-items: center; margin-top: 6px; flex-wrap: wrap; }
-/* 停止态：同一个按钮换成“让 AI 闭嘴”，用 warn 色（不用红 —— 红留给失败）。
-   位置不动：作者正在看它写的时候，手指已经在那个位置上了。 */
-.discuss-actions button.stop-ai {
-  color: var(--ink-warn);
-  background: color-mix(in srgb, var(--warn) 22%, var(--field));
-  border-color: var(--warn);
-  font-weight: 600;
-}
-/* AI 正在写：这一段**还不是讨论稿**，所以用虚线框 + “还没记进讨论”的说明，
-   与下面的正式讨论稿（.discuss-text）在视觉上分开。 */
-.discuss-ai-live { margin-top: 8px; }
-.ai-live-head { display: flex; gap: 8px; align-items: center; margin-bottom: 4px; flex-wrap: wrap; }
-.pill.ai-live {
-  color: var(--accent);
-  background: var(--accent-soft);
-  border: 1px solid var(--accent);
-}
-.discuss-ai-preview {
-  margin: 0; max-height: 200px; overflow: auto; white-space: pre-wrap;
-  font-size: 13px; line-height: 1.6; padding: 8px; border-radius: 6px;
-  background: var(--card); border: 1px dashed var(--border);
-}
-/* 草稿标记：浅灰底那一档在浅色主题下太弱（目检 2026-11-15 提的），
-   这是“没发出去”的状态，必须比辅助说明显眼，但不用红色（红色留给失败）。 */
-.pill.draft {
-  color: var(--ink-warn);
-  background: color-mix(in srgb, var(--warn) 24%, var(--field));
-  border: 1px solid var(--warn);
-  font-weight: 600;
-}
-.discuss-msg { margin-top: 6px; font-size: 13px; color: var(--muted); }
-.muted { color: var(--muted); font-size: 13px; }
-/* AI 的建议（C5/C14）：与讨论稿视觉分开 —— 它不是"说过的话"，是"要做的事"。
-   定位不到的条目标红并禁用按钮：宁可不让点，也不拿旧段号改错段落。 */
-.discuss-sugs { margin-top: 10px; border-top: 1px dashed var(--border); padding-top: 8px; }
-.sug-head { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; margin-bottom: 6px; }
-.sug-item {
-  display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap;
-  font-size: 13px; padding: 5px 6px; border-radius: 6px; background: var(--card);
-  margin-bottom: 4px;
-}
-.sug-bad-item { border: 1px solid var(--bad); }
-.sug-para { font-weight: 600; }
-.sug-quote { color: var(--accent); }
-.sug-bad { color: var(--bad); }
-.sug-drift { color: var(--ink-warn); }
-.sug-item .spacer { flex: 1 1 auto; }
-@media (max-width: 900px) { .discuss-body { grid-template-columns: 1fr; } }
-</style>
+

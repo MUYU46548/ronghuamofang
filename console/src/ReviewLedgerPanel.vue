@@ -90,10 +90,10 @@ function triggerText(t) {
 }
 
 function scoreCls(v) {
-  if (v == null) return "rl-unverified";
-  if (v >= 8) return "rl-ok";
-  if (v >= 6) return "rl-warn";
-  return "rl-bad";
+  if (v == null) return "text-xs text-[color:var(--muted)] opacity-70";
+  if (v >= 8) return "text-[color:var(--ok)]";
+  if (v >= 6) return "text-[color:var(--warn)]";
+  return "font-semibold text-[color:var(--bad)]";
 }
 
 function dimRows() {
@@ -138,13 +138,13 @@ defineExpose({ load });
       还没有账本 —— 跑过逻辑检查（阶段 5）之后每章自动生成。
     </div>
     <template v-else>
-      <div class="rl-block-head">
+      <div class="rl-block-head mb-0.5 mt-3.5 flex flex-wrap items-baseline gap-2.5">
         <b>七维流程（七个角度的检查）</b>
         <span class="meta">完整举证 {{ completeCount }} / {{ rows.length }} 章
           <template v-if="sum.mean != null"> · 流程均分 {{ sum.mean }}（不代表写得好）</template>
         </span>
       </div>
-      <table class="rl-table">
+      <table class="rl-table mt-2.5 w-full border-collapse text-[13px]">
         <thead>
           <tr>
             <th>章</th>
@@ -154,9 +154,9 @@ defineExpose({ load });
           </tr>
         </thead>
         <tbody>
-          <tr v-for="r in rows" :key="r.chapter" :class="{ on: pick === r.chapter }"
+          <tr v-for="r in rows" :key="r.chapter" :class="pick === r.chapter ? 'bg-[color:var(--field-on)]' : ''"
               @click="openChapter(r.chapter)">
-            <td class="rl-ch">{{ r.chapter }}</td>
+            <td class="rl-ch font-semibold">{{ r.chapter }}</td>
             <td v-for="d in dims" :key="d.code" :class="scoreCls(r.scores?.[d.code])">
               {{ r.scores?.[d.code] != null && r.complete === false && (r.unverified || []).includes(d.code)
                  ? "未举证" : (r.scores?.[d.code] ?? "—") }}
@@ -175,8 +175,8 @@ defineExpose({ load });
 
     <!-- 结构指标（2026-11-05）：与七维并列的**另一件事** —— 七维验“引句对不对”，
          这块算“对白/段落形态是否可疑”。只提示人工抽样，不给文学分、不合成总分。 -->
-    <div class="rl-split">
-      <div class="rl-block-head">
+    <div class="rl-split mt-4 border-t border-dashed border-[color:var(--border)] pt-2.5">
+      <div class="rl-block-head mb-0.5 mt-3.5 flex flex-wrap items-baseline gap-2.5">
         <b>结构指标（文学抽样提示）</b>
         <span class="meta" v-if="struct && struct.exists">
           需抽样 {{ structNeed.length }} 章 · 只提示抽样，不判合格、不合成总分
@@ -190,16 +190,16 @@ defineExpose({ load });
              class="meta" style="color: var(--warn); padding: 4px 0;">
           口径表缺 {{ struct.missing_criteria.join("、") }} —— 这几项本轮不判（先升级口径表）。
         </div>
-        <div class="rl-metrics">
-          <div v-for="d in structDims" :key="d.code" class="rl-metric">
-            <div class="rl-metric-label">{{ d.label }}</div>
-            <div class="rl-metric-value">{{ fmtMetric(d, (structSum.metrics_mean || {})[d.code]) }}</div>
+        <div class="rl-metrics my-2 grid gap-2 [grid-template-columns:repeat(auto-fit,minmax(150px,1fr))]">
+          <div v-for="d in structDims" :key="d.code" class="rl-metric rounded-lg border border-[color:var(--border)] bg-[color:var(--field-dim)] px-2.5 py-2">
+            <div class="rl-metric-label text-[13px] text-[color:var(--muted)]">{{ d.label }}</div>
+            <div class="rl-metric-value text-lg font-semibold leading-[1.4]">{{ fmtMetric(d, (structSum.metrics_mean || {})[d.code]) }}</div>
             <div class="meta">全书均值 · 触发 {{ (structSum.triggered_count || {})[d.code] || 0 }} 章</div>
           </div>
         </div>
         <div v-if="structNeed.length" class="rl-need">
           <div class="meta" style="margin-bottom: 4px;">需人工抽样（点章号看七维明细）：</div>
-          <div v-for="c in structRows" :key="c.chapter" class="rl-need-row">
+          <div v-for="c in structRows" :key="c.chapter" class="rl-need-row my-1 flex flex-wrap items-baseline gap-2">
             <button class="mini" @click="openChapter(c.chapter)">第 {{ c.chapter }} 章</button>
             <span class="meta">{{ c.triggered.map(triggerText).join("；") }}</span>
           </div>
@@ -210,39 +210,39 @@ defineExpose({ load });
       </template>
     </div>
 
-    <div v-if="detail" class="rl-detail">
+    <div v-if="detail" class="rl-detail mt-3.5 border-t border-[color:var(--border)] pt-2.5">
       <div class="card-head">
         <h4>第 {{ detail.chapter }} 章</h4>
         <span class="spacer"></span>
         <span class="meta" v-if="detail.summary">{{ detail.summary }}</span>
       </div>
-      <div v-for="d in dimRows()" :key="d.code" class="rl-dim" :class="scoreCls(d.rec.score)">
-        <div class="rl-dim-head">
+      <div v-for="d in dimRows()" :key="d.code" class="rl-dim my-[7px] rounded-md border-l-[3px] border-l-[color:var(--border)] bg-[color:var(--field-dim)] px-3 py-[7px]" :class="scoreCls(d.rec.score)">
+        <div class="rl-dim-head flex flex-wrap items-baseline gap-2.5">
           <b>{{ d.rec.label || d.label }}</b>
-          <span class="rl-score">{{ d.rec.verified ? d.rec.score + " / 10" : "未计分" }}</span>
+          <span class="rl-score font-semibold">{{ d.rec.verified ? d.rec.score + " / 10" : "未计分" }}</span>
           <span class="meta" v-if="!d.rec.verified">{{ d.rec.reason }}</span>
         </div>
-        <blockquote v-if="d.rec.quote" class="rl-quote">{{ d.rec.quote }}</blockquote>
+        <blockquote v-if="d.rec.quote" class="rl-quote my-1.5 whitespace-pre-wrap break-words rounded-none border-l-2 border-[color:var(--border)] bg-[color:var(--field-inset)] px-2.5 py-1.5 text-[13px] leading-[1.7]">{{ d.rec.quote }}</blockquote>
         <div class="meta" v-if="d.rec.note">{{ d.rec.note }}</div>
       </div>
 
       <!-- 审美五问（2026-10-20）：七维管"没写错"，五问管"写得好不好"。
            另开一块、独立判据（一问一句，同一句只算第一处）；老账本没有这块 → 整块不显示。 -->
       <template v-if="aesRows().length">
-        <div class="rl-aes-head">
+        <div class="rl-aes-head mb-0.5 mt-3.5 flex flex-wrap items-baseline gap-2.5 border-t border-dashed border-[color:var(--border)] pt-2.5">
           <b>审美五问（五个审美问题）</b>
           <span class="meta">
             {{ detail.aesthetic_complete ? "五问齐全" : "有未举证的问题" }}
             <template v-if="detail.aesthetic?.mean != null"> · 均分 {{ detail.aesthetic.mean }}</template>
           </span>
         </div>
-        <div v-for="q in aesRows()" :key="q.code" class="rl-dim" :class="scoreCls(q.rec.score)">
-          <div class="rl-dim-head">
+        <div v-for="q in aesRows()" :key="q.code" class="rl-dim my-[7px] rounded-md border-l-[3px] border-l-[color:var(--border)] bg-[color:var(--field-dim)] px-3 py-[7px]" :class="scoreCls(q.rec.score)">
+          <div class="rl-dim-head flex flex-wrap items-baseline gap-2.5">
             <b>{{ q.rec.label || q.label }}</b>
-            <span class="rl-score">{{ q.rec.verified ? q.rec.score + " / 10" : "未计分" }}</span>
+            <span class="rl-score font-semibold">{{ q.rec.verified ? q.rec.score + " / 10" : "未计分" }}</span>
             <span class="meta" v-if="!q.rec.verified">{{ q.rec.reason }}</span>
           </div>
-          <blockquote v-if="q.rec.quote" class="rl-quote">{{ q.rec.quote }}</blockquote>
+          <blockquote v-if="q.rec.quote" class="rl-quote my-1.5 whitespace-pre-wrap break-words rounded-none border-l-2 border-[color:var(--border)] bg-[color:var(--field-inset)] px-2.5 py-1.5 text-[13px] leading-[1.7]">{{ q.rec.quote }}</blockquote>
           <div class="meta" v-if="q.rec.note">{{ q.rec.note }}</div>
         </div>
       </template>
@@ -250,58 +250,4 @@ defineExpose({ load });
     <div v-else-if="detailErr" class="meta" style="padding:8px 0;">{{ detailErr }}</div>
   </div>
 </template>
-
-<style scoped>
-.rl-table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 13px; }
-.rl-table th {
-  text-align: left; font-weight: 600; color: var(--muted);
-  padding: 6px 8px; border-bottom: 1px solid var(--border); white-space: nowrap;
-}
-.rl-table td { padding: 6px 8px; border-bottom: 1px dashed var(--border); }
-.rl-table tbody tr { cursor: pointer; }
-.rl-table tbody tr:hover { background: var(--field-hover); }
-.rl-table tbody tr.on { background: var(--field-on); }
-.rl-ch { font-weight: 600; }
-.rl-ok { color: var(--ok); }
-.rl-warn { color: var(--warn); }
-.rl-bad { color: var(--bad); font-weight: 600; }
-.rl-unverified { color: var(--muted); opacity: 0.7; font-size: 12px; }
-
-.rl-block-head {
-  display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap;
-  margin: 14px 0 2px;
-}
-.rl-split { margin-top: 16px; padding-top: 10px; border-top: 1px dashed var(--border); }
-.rl-metrics {
-  display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-  gap: 8px; margin: 8px 0;
-}
-.rl-metric {
-  border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px;
-  background: var(--field-dim);
-}
-.rl-metric-label { font-size: 13px; color: var(--muted); }
-.rl-metric-value { font-size: 18px; font-weight: 600; line-height: 1.4; }
-.rl-need-row { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; margin: 4px 0; }
-
-.rl-detail { margin-top: 14px; border-top: 1px solid var(--border); padding-top: 10px; }
-.rl-aes-head {
-  display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap;
-  margin: 14px 0 2px; padding-top: 10px; border-top: 1px dashed var(--border);
-}
-.rl-dim {
-  border-left: 3px solid var(--border);
-  padding: 7px 12px; margin: 7px 0;
-  background: var(--field-dim); border-radius: 6px;
-}
-.rl-dim.rl-ok { border-left-color: var(--ok); }
-.rl-dim.rl-warn { border-left-color: var(--warn); }
-.rl-dim.rl-bad { border-left-color: var(--bad); }
-.rl-dim-head { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
-.rl-score { font-weight: 600; }
-.rl-quote {
-  margin: 6px 0 0; padding: 6px 10px; font-size: 13px; line-height: 1.7;
-  border-left: 2px solid var(--border); background: var(--field-inset);
-  white-space: pre-wrap; word-break: break-word;
-}
-</style>
+
