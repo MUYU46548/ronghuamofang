@@ -437,26 +437,29 @@ function verdictText(c) {
 }
 
 function verdictClass(c) {
-  if (!c || !c.verdict) return "jd-undecided";
-  if (c.verdict === "可开始逐字改") return "jd-ok";
-  if (c.verdict === "需定点重写") return "jd-warn";
-  if (c.verdict === "需重写本章") return "jd-bad";
-  return "jd-undecided";
+  // 注意：原来返回的是 "jd-ok" / "jd-warn" 这类类名，但样式里定义的是 ".judge-ok"
+  // （judge- 前缀），两边对不上 → 判定结论的颜色从来没显示过（2026-11-29 迁 Tailwind 时发现）。
+  // 现在直接返回工具类，不再依赖类名前缀一致。
+  if (!c || !c.verdict) return "text-[color:var(--muted)]";
+  if (c.verdict === "可开始逐字改") return "text-[color:var(--ok)]";
+  if (c.verdict === "需定点重写") return "text-[color:var(--warn)]";
+  if (c.verdict === "需重写本章") return "text-[color:var(--bad)]";
+  return "text-[color:var(--muted)]";
 }
 
 onMounted(loadReport);
 </script>
 
 <template>
-  <div class="judge">
+  <div class="judge mb-3 rounded-[10px] border border-[color:var(--border)] px-3 py-2.5" data-panel="judge">
     <!-- 整本一页（I1）：常驻摘要条 -->
     <template v-if="view === 'report'">
-      <div class="judge-bar">
+      <div class="judge-bar flex flex-wrap items-center gap-2.5">
         <b>判定</b>
-        <span v-if="report && report.exists" class="judge-sum">{{ summaryLine }}</span>
+        <span v-if="report && report.exists" class="judge-sum font-semibold">{{ summaryLine }}</span>
         <span v-else class="meta">还没跑过回测</span>
         <span class="spacer"></span>
-        <span v-if="report && report.stale" class="judge-stale" title="判定标准改过，旧结论不再成立">
+        <span v-if="report && report.stale" class="judge-stale text-[13px] text-[color:var(--warn)]" title="判定标准改过，旧结论不再成立">
           ⚠ 判定标准改过了，需重判
         </span>
         <span v-if="report && report.exists" class="meta">
@@ -470,9 +473,9 @@ onMounted(loadReport);
         <button class="mini" :disabled="busy || !report || !report.exists"
                 @click="exportList">导出清单</button>
       </div>
-      <div class="judge-notice">{{ noticeA }} · {{ noticeB }}</div>
+      <div class="judge-notice my-1.5 text-[13px] text-[color:var(--warn)]">{{ noticeA }} · {{ noticeB }}</div>
       <!-- R18 证据分级：能力证据 / demo 证据必须分开说，不许混 -->
-      <div v-if="report && report.exists && report.evidence" class="meta judge-evidence">
+      <div v-if="report && report.exists && report.evidence" class="meta judge-evidence text-[color:var(--muted)]">
         能力证据：{{ (report.evidence.capability || {}).note }} ·
         demo 证据：{{ demoText }}
       </div>
@@ -490,7 +493,7 @@ onMounted(loadReport);
         作者 {{ (report.producers || {}).author || 0 }}
       </div>
       <!-- B2 整本否掉：作者判定整本不行时，横幅常驻（可撤销） -->
-      <div v-if="bookReject" class="judge-bookreject">
+      <div v-if="bookReject" class="judge-bookreject my-2 rounded-lg border border-l-[3px] border-[color:var(--warn)] bg-[color:var(--field-dim)] px-3 py-2.5 text-[13px] leading-[1.8] text-[color:var(--ink)]">
         <b>你已否掉整本</b>：{{ bookReject.reason }}
         <span class="meta">（{{ bookReject.at }}）</span>
         <button class="mini" :disabled="rejectBusy" @click="clearBookReject">撤销</button>
@@ -502,7 +505,7 @@ onMounted(loadReport);
       </div>
 
       <!-- R1 判据失效告警（评审高危项）：命中骤降时出声，不判档 -->
-      <div v-if="alerts.length" class="judge-alert">
+      <div v-if="alerts.length" class="judge-alert my-2 rounded-r-lg border-l-[3px] border-l-[color:var(--bad)] bg-[color:var(--field-dim)] px-3 py-2.5 text-[13px] leading-[1.8] text-[color:var(--ink)]">
         <b>⚠ 判定标准可能已失效，建议人工抽检</b>
         <div v-for="a in alerts" :key="a.chapter" class="meta">{{ a.note }}</div>
         <div class="meta">系统分不清“稿子真改好了”和“判定标准对新腔调睡着了”——
@@ -510,7 +513,7 @@ onMounted(loadReport);
       </div>
 
       <!-- R07 成品过期横幅：必须给两项凭据（字数 + 时间），只给徽标 = 未实现 -->
-      <div v-if="artifact && artifact.exists && artifact.stale" class="judge-artifact">
+      <div v-if="artifact && artifact.exists && artifact.stale" class="judge-artifact my-1.5 rounded-lg border border-[color:var(--warn)] px-2.5 py-1.5 text-[13px] text-[color:var(--warn)]">
         <b>⚠ 成品已过期</b>：{{ artifact.name }}（{{ artifact.built_at }} 出的）
         <div v-for="(e, i) in artifact.evidence" :key="i" class="meta">{{ e }}</div>
         <div class="meta">这一期只标注，不自动重出 —— 重出要真跑评审与润色（会花钱）。</div>
@@ -518,25 +521,25 @@ onMounted(loadReport);
       <div v-else-if="artifact && artifact.exists" class="meta">
         成品 {{ artifact.name }} 与源稿一致（{{ artifact.built_at }}）
       </div>
-      <div v-if="err" class="judge-err">{{ err }}</div>
+      <div v-if="err" class="judge-err my-1.5 text-[13px] text-[color:var(--bad)]">{{ err }}</div>
 
-      <div v-if="!report || !report.exists" class="meta judge-empty">
+      <div v-if="!report || !report.exists" class="meta judge-empty px-0 py-2 leading-[1.7]">
         还没有判定记录。点“开始回测”会用盘上现有的稿跑一遍（零 token、断网也能跑）。
         <br />这一步只读，不会改动任何稿件或成品。
       </div>
 
-      <table v-else class="judge-table">
+      <table v-else class="judge-table w-full border-collapse text-[13px]">
         <thead>
           <tr><th>章</th><th>档位</th><th>要改</th><th>前 3 处</th><th></th></tr>
         </thead>
         <tbody>
           <tr v-for="c in rows" :key="c.chapter">
-            <td class="judge-ch">第 {{ c.chapter }} 章</td>
+            <td class="judge-ch whitespace-nowrap">第 {{ c.chapter }} 章</td>
             <td :class="verdictClass(c)">{{ verdictText(c) }}</td>
             <td>{{ c.defect_count }} 处</td>
-            <td class="judge-top">
+            <td class="judge-top text-[13px] leading-[1.7]">
               <span v-for="d in c.top_defects" :key="d.rule_id + d.paragraph_index"
-                    class="judge-top-item">第 {{ d.paragraph_index }} 段“{{ d.sentence }}”</span>
+                    class="judge-top-item mr-2.5 inline-block">第 {{ d.paragraph_index }} 段“{{ d.sentence }}”</span>
               <span v-if="(c.defect_count || 0) > 3" class="meta">
                 再看 {{ c.defect_count - 3 }} 处</span>
             </td>
@@ -546,13 +549,13 @@ onMounted(loadReport);
       </table>
 
       <!-- B2 整本否掉（业务界定 A3 / S07）：放整本页最底部 —— 看完所有章才做这个决定 -->
-      <div v-if="!bookReject" class="judge-reject-box">
-        <div class="judge-reject-head">
+      <div v-if="!bookReject" class="judge-reject-box mb-0 mt-3.5 rounded-lg border border-dashed border-[color:var(--border)] bg-[color:var(--field-inset)] px-3 py-2.5">
+        <div class="judge-reject-head flex flex-wrap items-baseline gap-2.5">
           <b>整本否掉</b>
           <span class="meta">看完全部之后，如果你的判断是“这本书不行”而不是“某几章要改”</span>
         </div>
-        <div class="judge-reject-row">
-          <input v-model="rejectReason" class="judge-reject-input"
+        <div class="judge-reject-row my-2 mb-1.5 flex items-center gap-2">
+          <input v-model="rejectReason" class="judge-reject-input flex-1 rounded-[7px] border border-[color:var(--border)] bg-[color:var(--card)] px-2 py-1.5 text-[13px] text-[color:var(--ink)] focus:outline focus:outline-1 focus:outline-[color:var(--accent)]"
                  placeholder="为什么不行（至少 8 个字 —— 半年后你得看得懂当时为什么）"
                  @keyup.enter="submitBookReject" />
           <button class="mini" :disabled="rejectBusy || rejectReason.trim().length < 8"
@@ -572,7 +575,7 @@ onMounted(loadReport);
 
     <!-- 单章详情（I2 + I3） -->
     <template v-else-if="view === 'detail' && detail">
-      <div class="judge-bar">
+      <div class="judge-bar flex flex-wrap items-center gap-2.5">
         <button class="mini" @click="view = 'report'">← 回整本</button>
         <b>第 {{ detail.chapter }} 章</b>
         <button class="mini" @click="openCompare" title="原文 / 检查稿 / 润色稿并排">
@@ -582,8 +585,8 @@ onMounted(loadReport);
         <span class="spacer"></span>
         <span class="meta">口径 v{{ detail.caliber.version }}</span>
       </div>
-      <div class="judge-notice">{{ noticeA }}</div>
-      <div v-if="err" class="judge-err">{{ err }}</div>
+      <div class="judge-notice my-1.5 text-[13px] text-[color:var(--warn)]">{{ noticeA }}</div>
+      <div v-if="err" class="judge-err my-1.5 text-[13px] text-[color:var(--bad)]">{{ err }}</div>
 
       <!-- 事件勾选（F03b）：唯一硬门，系统不替作者数。
            2026-10-31 抽成 JudgeEvents 组件 —— 分章页（I3 的原位置）用的是同一份实现。 -->
@@ -598,10 +601,10 @@ onMounted(loadReport);
 
       <!-- 第三条证据（M4=B，2026-11-04）：模型先出候选，你终裁。候选不是结论。 -->
       <!-- 没有候选时也要**显示这个块**：整块藏起来 = 用户以为功能没做（2026-11-04 补）。 -->
-      <div v-if="third" class="judge-third">
-        <div class="judge-third-head">
+      <div v-if="third" class="judge-third my-2 rounded-lg border border-dashed border-[color:var(--border)] px-2.5 py-2">
+        <div class="judge-third-head mb-1 flex flex-wrap items-baseline gap-2.5">
           <b>第三条证据（模型先出，你终裁）</b>
-          <span v-if="third.counts.pending" class="judge-warn">待你裁 {{ third.counts.pending }} 条</span>
+          <span v-if="third.counts.pending" class="judge-warn text-[color:var(--warn)]">待你裁 {{ third.counts.pending }} 条</span>
           <span v-else class="meta">没有待裁候选</span>
           <span class="meta">采纳 {{ third.counts.accepted }} · 推翻 {{ third.counts.overridden }}
             · 驳回 {{ third.counts.rejected }}</span>
@@ -609,54 +612,54 @@ onMounted(loadReport);
             {{ third.author_from_model }} 条）</span>
         </div>
         <div class="meta">模型只提候选：它写不了档位，也写不了你的终裁（越层直接拒收）。</div>
-        <div v-if="!third.total" class="meta judge-third-why">
+        <div v-if="!third.total" class="meta judge-third-why px-0 pb-1 pl-0.5">
           还没有候选。可以让外部 Agent 提一次（会花钱），也可以让它先只列出会问什么、
           不真跑，看完再决定要不要花这笔钱。
         </div>
-        <div v-for="p in third.pending" :key="p.id" class="judge-third-item">
-          <div class="judge-defect-row" @click="focusPara(p.paragraph_index)">
-            <span class="judge-para">第 {{ p.paragraph_index }} 段</span>
-            <span class="judge-rule">{{ p.feeling }}</span>
-            <span class="judge-quote">“{{ p.sentence }}”</span>
+        <div v-for="p in third.pending" :key="p.id" class="judge-third-item border-t border-[color:var(--border)] px-0 py-1 first:border-t-0">
+          <div class="judge-defect-row flex cursor-pointer gap-2.5 border-0 px-0.5 py-1.5 text-[13px] hover:bg-[color:var(--field-hover)]" @click="focusPara(p.paragraph_index)">
+            <span class="judge-para whitespace-nowrap text-[color:var(--muted)]">第 {{ p.paragraph_index }} 段</span>
+            <span class="judge-rule whitespace-nowrap text-[color:var(--accent)]">{{ p.feeling }}</span>
+            <span class="judge-quote flex-1">“{{ p.sentence }}”</span>
           </div>
-          <div class="meta judge-third-why">理由：{{ p.reason }}</div>
-          <div class="judge-do">
+          <div class="meta judge-third-why px-0 pb-1 pl-0.5">理由：{{ p.reason }}</div>
+          <div class="judge-do mt-1 flex flex-wrap items-center gap-1.5">
             <button class="mini primary" :disabled="busy" @click="settleFeeling(p, 'accept')">采纳</button>
             <button class="mini" :disabled="busy" @click="openFeelEditor(p, 'override')">推翻…</button>
             <button class="mini" :disabled="busy" @click="openFeelEditor(p, 'reject')">驳回…</button>
           </div>
-          <div v-if="feelOpen === p.id" class="judge-do">
-            <select v-if="feelAction === 'override'" v-model="feelPick" class="judge-ev-class">
+          <div v-if="feelOpen === p.id" class="judge-do mt-1 flex flex-wrap items-center gap-1.5">
+            <select v-if="feelAction === 'override'" v-model="feelPick" class="judge-ev-class rounded-md border border-[color:var(--border)] bg-[color:var(--field)] text-[color:var(--ink)]">
               <option>打中了</option>
               <option>没打中</option>
               <option>拿不准</option>
             </select>
-            <input v-model="feelWhy" class="judge-reason" placeholder="理由（至少 4 个字）" />
+            <input v-model="feelWhy" class="judge-reason min-w-[160px] flex-1 rounded-md border border-[color:var(--border)] bg-[color:var(--field)] px-2 py-[3px] text-[color:var(--ink)]" placeholder="理由（至少 4 个字）" />
             <button class="mini primary" :disabled="busy" @click="confirmFeel(p)">确定</button>
             <button class="mini" @click="feelOpen = null">取消</button>
           </div>
         </div>
       </div>
 
-      <div class="judge-cols">
-        <div class="judge-defects">
+      <div class="judge-cols mt-2 grid gap-3 [grid-template-columns:1fr_1fr] max-[1200px]:[grid-template-columns:1fr]">
+        <div class="judge-defects max-h-[460px] overflow-auto">
           <div v-for="d in detail.defects" :key="d.id + d.paragraph_index + d.rule_id"
-               class="judge-defect" :class="{ open: openDefect === d.id }">
-            <div class="judge-defect-row"
+               class="judge-defect border-b border-[color:var(--border)]" :class="openDefect === d.id ? 'bg-[color:var(--field-hover)]' : ''">
+            <div class="judge-defect-row flex cursor-pointer gap-2.5 border-0 px-0.5 py-1.5 text-[13px] hover:bg-[color:var(--field-hover)]"
                  @click="openDefect = openDefect === d.id ? null : d.id; focusPara(d.paragraph_index)">
-              <span class="judge-para">第 {{ d.paragraph_index || "—" }} 段</span>
-              <span class="judge-rule">{{ d.rule_name }}<template v-if="d.count > 1"> ×{{ d.count }}</template></span>
-              <span class="judge-quote">“{{ d.sentence }}”</span>
+              <span class="judge-para whitespace-nowrap text-[color:var(--muted)]">第 {{ d.paragraph_index || "—" }} 段</span>
+              <span class="judge-rule whitespace-nowrap text-[color:var(--accent)]">{{ d.rule_name }}<template v-if="d.count > 1"> ×{{ d.count }}</template></span>
+              <span class="judge-quote flex-1">“{{ d.sentence }}”</span>
             </div>
-            <div v-if="openDefect === d.id" class="judge-card">
+            <div v-if="openDefect === d.id" class="judge-card px-0.5 pb-2.5 pt-1.5 text-[13px] leading-[1.8]">
               <div><b>原句</b>：{{ d.sentence }}</div>
               <div><b>为什么</b>：{{ d.why }}</div>
               <div><b>你怎么办</b>：{{ d.fix_type }}</div>
-              <div class="judge-do">
+              <div class="judge-do mt-1 flex flex-wrap items-center gap-1.5">
                 <button class="mini" :class="{ primary: feel === '打中了' }" @click="feel = '打中了'">打中了</button>
                 <button class="mini" :class="{ primary: feel === '没打中' }" @click="feel = '没打中'">没打中</button>
                 <button class="mini" :class="{ primary: feel === '拿不准' }" @click="feel = '拿不准'">拿不准</button>
-                <input v-model="note" class="judge-reason" placeholder="一句理由（必填）" />
+                <input v-model="note" class="judge-reason min-w-[160px] flex-1 rounded-md border border-[color:var(--border)] bg-[color:var(--field)] px-2 py-[3px] text-[color:var(--ink)]" placeholder="一句理由（必填）" />
                 <button class="mini primary" :disabled="busy" @click="saveSentence(d)">记录裁定</button>
                 <button class="mini" v-if="d.paragraph_index"
                         @click="gotoParagraph(d.paragraph_index)"
@@ -672,14 +675,16 @@ onMounted(loadReport);
           </div>
           <div v-if="!detail.defects.length" class="meta">这章没命中任何规则。</div>
         </div>
-        <div class="judge-body">
+        <div class="judge-body max-h-[460px] overflow-auto text-[13px] leading-[1.9]">
           <!-- 指到即到（2026-11-02，F07）：点缺陷行 → 正文滚到那一段并高亮。
                以前缺陷单只说"第 3 段"，人还得自己在几百段里找。 -->
           <div v-for="p in detail.paragraphs" :key="p.paragraph_index"
-               class="judge-para-body"
-               :class="{ 'judge-para-focus': focusedPara === p.paragraph_index }"
+               class="judge-para-body mb-2"
+               :class="focusedPara === p.paragraph_index
+                  ? 'judge-para-focus -ml-1.5 rounded bg-[color:var(--viz-note-bg)] pl-1.5 shadow-[inset_3px_0_0_var(--viz-note-edge)]'
+                  : ''"
                :data-para="p.paragraph_index">
-            <span class="judge-para-no">{{ p.paragraph_index }}</span>{{ p.text }}
+            <span class="judge-para-no mr-1.5 text-xs text-[color:var(--muted)]">{{ p.paragraph_index }}</span>{{ p.text }}
           </div>
         </div>
       </div>
@@ -687,7 +692,7 @@ onMounted(loadReport);
 
     <!-- I6 三稿对照：原文 / 检查稿 / 润色稿 -->
     <template v-else-if="view === 'compare' && compareData">
-      <div class="judge-bar">
+      <div class="judge-bar flex flex-wrap items-center gap-2.5">
         <button class="mini" @click="view = 'detail'">← 回单章</button>
         <b>第 {{ compareData.chapter }} 章 · 三稿对照</b>
         <span class="meta" v-if="compareData.destroy && compareData.destroy.shrink">
@@ -701,7 +706,7 @@ onMounted(loadReport);
           <template v-if="compareData.destroy.destroyed"> · 越过界线（疑似整章重新生成）</template>
         </span>
       </div>
-      <div class="judge-notice">
+      <div class="judge-notice my-1.5 text-[13px] text-[color:var(--warn)]">
         三栏<b>各自滚动，不做逐行对齐</b> —— 段数一变行就错位，那样看着整齐、实际更误导。
         用段号横向找同一段。缺的那一版会明说“不存在”，而不是显示空栏冒充“没变化”。
       </div>
@@ -731,7 +736,7 @@ onMounted(loadReport);
 
     <!-- 合格标准（I4 精简版） -->
     <template v-else-if="view === 'caliber' && caliber">
-      <div class="judge-bar">
+      <div class="judge-bar flex flex-wrap items-center gap-2.5">
         <button class="mini" @click="view = 'report'">← 回整本</button>
         <b>合格标准</b>
         <span class="meta">现在生效：第 {{ caliber.version }} 版（{{ caliber.fingerprint }}）</span>
@@ -739,9 +744,9 @@ onMounted(loadReport);
         <button class="mini" @click="jumpJ22" title="滚到 J22 事件分类表：勾选事件时那几类就是这张表">跳到事件分类表</button>
         <button class="mini primary" :disabled="busy" @click="saveCaliber">保存（产新版本）</button>
       </div>
-      <div class="judge-notice">改标准会产新版本，旧结论保留为历史；改完要在报告页点“重跑判定”。</div>
+      <div class="judge-notice my-1.5 text-[13px] text-[color:var(--warn)]">改标准会产新版本，旧结论保留为历史；改完要在报告页点“重跑判定”。</div>
       <!-- M4 迁移（2026-11-04）：老表没有“产出方”。补登记是显式动作、产新版本。 -->
-      <div v-if="caliber.needs_upgrade && caliber.needs_upgrade.needed" class="judge-preview">
+      <div v-if="caliber.needs_upgrade && caliber.needs_upgrade.needed" class="judge-preview my-1.5 rounded-lg border border-dashed border-[color:var(--accent)] px-2.5 py-1.5 text-[13px]">
         <b>这张表还缺“产出方”（M4）</b>
         <div class="meta">
           缺产出方：{{ (caliber.needs_upgrade.criteria_without_producer || []).join("、") || "无" }}
@@ -753,7 +758,7 @@ onMounted(loadReport);
         <button class="mini primary" :disabled="busy" @click="upgradeCaliber">补登记产出方</button>
       </div>
       <!-- R06 影响面预览：改数字立刻算，但点“保存”之前一个字都不写 -->
-      <div v-if="preview" class="judge-preview">
+      <div v-if="preview" class="judge-preview my-1.5 rounded-lg border border-dashed border-[color:var(--accent)] px-2.5 py-1.5 text-[13px]">
         <b>影响面预览（还没生效）</b>
         <div>受影响 <b>{{ preview.affected_count }}</b> 章 ·
           预计转不合格 <b>{{ preview.to_fail_count }}</b> 章 ·
@@ -763,8 +768,8 @@ onMounted(loadReport);
           第 {{ a.chapter }} 章：{{ a.before }} → {{ a.after }}
         </div>
       </div>
-      <div v-if="err" class="judge-err">{{ err }}</div>
-      <table class="judge-table">
+      <div v-if="err" class="judge-err my-1.5 text-[13px] text-[color:var(--bad)]">{{ err }}</div>
+      <table class="judge-table w-full border-collapse text-[13px]">
         <thead><tr><th>条目</th><th>值</th><th>类型</th><th>产出方 / 谁终裁</th>
           <th>谁在读（消费方）</th><th>本书里的一个例子</th></tr></thead>
         <tbody>
@@ -773,18 +778,18 @@ onMounted(loadReport);
             <td>
               <!-- 事件分类表（J22）：这是**作者的判断维度**，所以不是只读标签，
                    而是可增删改的列表。改完保存 = 产新口径版本，旧版进 history。 -->
-              <div v-if="c.id === 'J22'" class="judge-classedit">
-                <div v-for="(row, i) in (calEdit.J22 || [])" :key="i" class="judge-classrow row-tight">
-                  <input v-model="row.key" class="judge-cal-input" placeholder="分类名"
+              <div v-if="c.id === 'J22'" class="judge-classedit flex min-w-[260px] flex-col gap-1.5">
+                <div v-for="(row, i) in (calEdit.J22 || [])" :key="i" class="judge-classrow row-tight flex items-center gap-2">
+                  <input v-model="row.key" class="judge-cal-input w-[120px] rounded-md border border-[color:var(--border)] bg-[color:var(--field)] px-1.5 py-0.5 text-[color:var(--ink)]" placeholder="分类名"
                          @input="onCalChange" />
-                  <input v-model="row.eg" class="judge-cal-input" placeholder="一句例子（可空）"
+                  <input v-model="row.eg" class="judge-cal-input w-[120px] rounded-md border border-[color:var(--border)] bg-[color:var(--field)] px-1.5 py-0.5 text-[color:var(--ink)]" placeholder="一句例子（可空）"
                          @input="onCalChange" />
                   <button class="mini" title="删掉这一类" @click="removeEventClass(i)">删</button>
                 </div>
                 <div class="meta">勾选事件时“它改变了什么”就按这张表出选项；判定只认表里的名字。</div>
                 <button class="mini" @click="addEventClass">＋ 加一类</button>
               </div>
-              <input v-else-if="c.editable" v-model="calEdit[c.id]" class="judge-cal-input"
+              <input v-else-if="c.editable" v-model="calEdit[c.id]" class="judge-cal-input w-[120px] rounded-md border border-[color:var(--border)] bg-[color:var(--field)] px-1.5 py-0.5 text-[color:var(--ink)]"
                      @input="onCalChange" />
               <span v-else-if="c.producer === 'model'" class="meta">模型先出 · 你终裁</span>
               <span v-else class="meta">由你勾选（系统不测）</span>
@@ -792,9 +797,9 @@ onMounted(loadReport);
             <td>{{ c.kind }}</td>
             <td class="meta">{{ c.producer_name }}<br />终裁：{{ c.settled_by_name }}</td>
             <td class="meta">{{ c.consumer_name }}</td>
-            <td class="judge-ref">
+            <td class="judge-ref max-w-[260px] text-xs">
               <template v-if="refFor(c.id)">
-                <div class="judge-ref-q">“{{ refFor(c.id).sentence }}”</div>
+                <div class="judge-ref-q leading-[1.6] text-[color:var(--ink)]">“{{ refFor(c.id).sentence }}”</div>
                 <div class="meta">第 {{ refFor(c.id).chapter }} 章第
                   {{ refFor(c.id).paragraph_index }} 段</div>
               </template>
@@ -810,120 +815,4 @@ onMounted(loadReport);
     <div v-else class="meta">加载中…</div>
   </div>
 </template>
-
-<style scoped>
-.judge { border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; margin-bottom: 12px; }
-.judge-classedit { display: flex; flex-direction: column; gap: 6px; min-width: 260px; }
-.judge-classrow .judge-cal-input { flex: 1; min-width: 80px; }
-.judge-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.judge-bar b { font-size: 14px; }
-.judge-sum { font-weight: 600; }
-.judge-notice { font-size: 13px; color: var(--warn); margin: 6px 0; }
-.judge-err { font-size: 13px; color: var(--bad); margin: 6px 0; }
-
-/* ---- B2 整本否掉（2026-10-31）---- */
-.judge-bookreject {
-  margin: 8px 0;
-  padding: 9px 12px;
-  border: 1px solid var(--warn);
-  border-left-width: 3px;
-  border-radius: 8px;
-  background: var(--field-dim);
-  font-size: 13px;
-  color: var(--ink);
-  line-height: 1.8;
-}
-.judge-bookreject button { margin-left: 8px; }
-.judge-reject-box {
-  margin-top: 14px;
-  padding: 10px 12px 11px;
-  border: 1px dashed var(--border);
-  border-radius: 9px;
-  background: var(--field-inset);
-}
-.judge-reject-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
-.judge-reject-head b { font-size: 13px; color: var(--ink); }
-.judge-reject-row {
-  display: flex; align-items: center; gap: 8px; margin: 8px 0 6px;
-}
-.judge-reject-input {
-  flex: 1;
-  padding: 6px 9px;
-  border: 1px solid var(--border);
-  border-radius: 7px;
-  background: var(--card);
-  color: var(--ink);
-  font-size: 13px;
-}
-.judge-reject-input:focus { outline: 1px solid var(--accent); }
-
-/* ---- R1 判据失效告警 ---- */
-.judge-alert {
-  margin: 8px 0;
-  padding: 9px 12px;
-  border-left: 3px solid var(--bad);
-  border-radius: 0 8px 8px 0;
-  background: var(--field-dim);
-  font-size: 13px;
-  line-height: 1.8;
-  color: var(--ink);
-}
-.judge-alert b { color: var(--ink-bad); }
-
-/* ---- R05 判据引文列 ---- */
-.judge-ref { max-width: 260px; font-size: 12px; }
-.judge-ref-q { color: var(--ink); line-height: 1.6; }
-.judge-empty { line-height: 1.7; padding: 8px 0; }
-.judge-stale { font-size: 13px; color: var(--warn); }
-.judge-artifact { border: 1px solid var(--warn); border-radius: 8px; padding: 6px 10px; margin: 6px 0; font-size: 13px; color: var(--warn); }
-.judge-preview { border: 1px dashed var(--accent); border-radius: 8px; padding: 6px 10px; margin: 6px 0; font-size: 13px; }
-.judge-evidence { color: var(--muted); }
-.judge-table { width: 100%; border-collapse: collapse; font-size: 13px; }
-.judge-table th { text-align: left; font-weight: 600; color: var(--muted); padding: 6px 4px; }
-.judge-table td { padding: 6px 4px; border-top: 1px solid var(--border); vertical-align: top; }
-.judge-ch { white-space: nowrap; }
-.judge-ok { color: var(--ok); }
-.judge-warn { color: var(--warn); }
-.judge-bad { color: var(--bad); }
-.judge-undecided { color: var(--muted); }
-.judge-top { font-size: 13px; line-height: 1.7; }
-.judge-top-item { display: inline-block; margin-right: 10px; }
-.judge-events { border: 1px dashed var(--border); border-radius: 8px; padding: 8px 10px; margin: 8px 0; }
-/* ---- M4 第三条证据（模型先出、作者终裁）---- */
-.judge-third { border: 1px dashed var(--border); border-radius: 8px; padding: 8px 10px; margin: 8px 0; }
-.judge-third-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: 4px; }
-.judge-third-item { border-top: 1px solid var(--border); padding: 4px 0; }
-.judge-third-item:first-of-type { border-top: 0; }
-.judge-third-why { padding: 0 0 4px 2px; }
-.judge-events-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.judge-event { display: flex; align-items: center; gap: 10px; padding: 3px 0; }
-.judge-event label { display: flex; align-items: center; gap: 6px; }
-.judge-ev-text { font-size: 13px; }
-.judge-ev-class { background: var(--field); color: var(--ink); border: 1px solid var(--border); border-radius: 6px; }
-.judge-hint { color: var(--warn); margin-top: 4px; }
-.judge-evidence { width: 100%; margin-top: 6px; background: var(--field); color: var(--ink); border: 1px solid var(--border); border-radius: 6px; padding: 4px 8px; }
-.judge-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 8px; }
-@media (max-width: 1200px) { .judge-cols { grid-template-columns: 1fr; } }
-.judge-defects { max-height: 460px; overflow: auto; }
-.judge-defect { border-bottom: 1px solid var(--border); }
-.judge-defect-row { display: flex; gap: 10px; padding: 6px 2px; cursor: pointer; font-size: 13px; }
-.judge-defect-row:hover { background: var(--field-hover); }
-.judge-para { color: var(--muted); white-space: nowrap; }
-.judge-rule { color: var(--accent); white-space: nowrap; }
-.judge-quote { flex: 1; }
-.judge-card { padding: 6px 2px 10px; font-size: 13px; line-height: 1.8; }
-.judge-do { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-top: 4px; }
-.judge-reason { flex: 1; min-width: 160px; background: var(--field); color: var(--ink); border: 1px solid var(--border); border-radius: 6px; padding: 3px 8px; }
-.judge-body { max-height: 460px; overflow: auto; font-size: 13px; line-height: 1.9; }
-.judge-para-body { margin-bottom: 8px; }
-/* 指到即到（F07）：点到的那一段给个明显的底，不然滚过去了也看不出来是哪段 */
-.judge-para-body.judge-para-focus {
-  background: var(--viz-note-bg);
-  box-shadow: inset 3px 0 0 var(--viz-note-edge);
-  border-radius: 4px;
-  padding-left: 6px;
-  margin-left: -6px;
-}
-.judge-para-no { color: var(--muted); font-size: 12px; margin-right: 6px; }
-.judge-cal-input { width: 120px; background: var(--field); color: var(--ink); border: 1px solid var(--border); border-radius: 6px; padding: 2px 6px; }
-</style>
+
