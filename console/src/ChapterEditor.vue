@@ -32,7 +32,7 @@
  * 两者共用同一组后端端点，判据只有一份。
  */
 import { ref, computed, onMounted, onUnmounted, nextTick, watch } from "vue";
-import { charDiff } from "./diff.js";
+import { charDiff, splitParagraphs } from "./diff.js";
 
 const props = defineProps({
   api: { type: Function, required: true },
@@ -247,10 +247,20 @@ function segments(p) {
 }
 /* 阅读模式不吃 Markdown 记号（2026-11-08，0.9.1 验收第 15 条同族）：
    原来标题行原样显示成“## 第1章 验收章”—— 读者看到的是源文件的记号，不是正文。
-   这里把标题行单独认出来：去掉 # 记号，按标题排版（正文仍逐字不变）。 */
-const readParas = computed(() =>
-  String(text.value || "").split(/\n+/).filter((p) => p.trim())
-    .map((raw) => ({ t: raw.replace(/^#{1,6}\s*/, ""), head: /^#{1,6}\s+/.test(raw) })));
+   这里把标题行单独认出来：去掉 # 记号，按标题排版（正文仍逐字不变）。
+
+   ⚠️ 段号必须与后端同源（2026-11-29，F2 修）：此前这里用 `split(/\n+/)` 按**任意换行**
+   切段，而后端批注/判定都按**空行**切 —— 实测 54 份历史稿里 50 份的段数互不相等
+   （最大差 3 段）。行内标记用 `marks[段号]` 定位，段号一错竖条就贴到别的段上。
+   现在统一走 `diff.js` 的 `splitParagraphs`（全项目唯一口径，判据
+   `tests/unit/test_paragraph_caliber.py`）。 */
+const readParas = computed(() => {
+  const body = splitParagraphs(text.value || "", { dropHeadings: false });
+  return body.map((raw) => ({
+    t: raw.replace(/^#{1,6}\s*/, ""),
+    head: /^#{1,6}\s+/.test(raw),
+  }));
+});
 function pickName(nm) {
   cardSel.value = nm;
   // 侧栏收着的时候点了名字 = 想看这张卡：自动展开，不然点了没反应（2026-11-06 B7）。
@@ -634,6 +644,44 @@ async function addSelNote() {
   }
 }
 const markOpen = ref(-1);
+/* 行内标记 = 批注 + 机器判据命中（2026-11-29，总账 F2 收口）。
+   两类的定位都归结到“段号”这一个坐标上，但**来源与颜色必须能分辨**：
+     - 批注（作者自己攒的）：琥珀色竖条，可展开、可“标为已处理”
+     - 判据命中（机器算的）：青色短条，只说明“这里被哪条规则点名”，
+       是否算问题、要不要改，由作者定（判据只提示不给结论）
+   判据的数据来自 `GET /judge/inline_marks`（按**当前层**跑规则），
+   段号已由后端换算成 0 起，与阅读态数组下标同源。 */
+const judgeMarks = ref({});     // {段号: [命中项]}
+const judgeMarksInfo = ref({ loading: false, ready: true, reason: "", layer: "" });
+
+async function loadJudgeMarks() {
+  judgeMarksInfo.value = { loading: true, ready: true, reason: "", layer: "" };
+  const r = await props.api(
+    "/judge/inline_marks?n=" + props.n + "&layer=" + encodeURIComponent(layer.value));
+  if (r.status === 200 && r.data && r.data.ok) {
+    const grouped = {};
+    for (const m of r.data.marks || []) {
+      const i = m.para_index;
+      if (typeof i !== "number" || i < 0) continue;
+      (grouped[i] = grouped[i] || []).push(m);
+    }
+    judgeMarks.value = grouped;
+    judgeMarksInfo.value = {
+      loading: false,
+      ready: r.data.ready !== false,
+      reason: r.data.reason || "",
+      layer: r.data.layer || layer.value,
+    };
+  } else {
+    // 取不到判据 ≠ 没有命中。如实说“这条链没通”，不静默当成零命中。
+    judgeMarks.value = {};
+    judgeMarksInfo.value = {
+      loading: false, ready: false,
+      reason: (r.data && r.data.error) || ("HTTP " + r.status), layer: "",
+    };
+  }
+}
+
 const marks = computed(() => {
   const out = {};
   for (const a of annOpen.value) {
@@ -641,11 +689,40 @@ const marks = computed(() => {
     const i = (a.current_index !== undefined && a.current_index !== null)
       ? a.current_index : a.para_index;
     if (i === undefined || i === null || i < 0) continue;
-    (out[i] = out[i] || []).push(a);
+    (out[i] = out[i] || []).push({ kind: "ann", item: a });
+  }
+  for (const k of Object.keys(judgeMarks.value)) {
+    const i = Number(k);
+    for (const m of judgeMarks.value[k]) {
+      (out[i] = out[i] || []).push({ kind: "judge", item: m });
+    }
   }
   return out;
 });
-watch([() => mode.value, () => props.n], () => { markOpen.value = -1; });
+/** 这一段有哪几类标记（决定竖条颜色与展开内容） */
+function markKinds(list) {
+  if (!list || !list.length) return "";
+  const hasAnn = list.some((x) => x.kind === "ann");
+  const hasJudge = list.some((x) => x.kind === "judge");
+  if (hasAnn && hasJudge) return "both";
+  return hasAnn ? "ann" : "judge";
+}
+/** 竖条悬停说明：用中文说清“几条批注 / 几条判据”，不说字段名 */
+function markTitle(list) {
+  const na = (list || []).filter((x) => x.kind === "ann").length;
+  const nj = (list || []).filter((x) => x.kind === "judge").length;
+  const parts = [];
+  if (na) parts.push(na + " 条批注");
+  if (nj) parts.push(nj + " 条机器检查标出的地方");
+  return parts.join("，") + "，点开看";
+}
+watch([() => mode.value, () => props.n], () => {
+  markOpen.value = -1;
+  if (mode.value === "read") loadJudgeMarks();
+});
+watch(layer, () => {
+  if (mode.value === "read") loadJudgeMarks();
+});
 
 const annOpen = computed(() => ann.value.items.filter((a) => a.status !== "resolved"));
 const annDone = computed(() => ann.value.items.filter((a) => a.status === "resolved"));
@@ -1200,6 +1277,12 @@ onUnmounted(() => {
             <div v-else class="meta ce-read-hint">
               点文中的名字看设定卡（共 {{ settingLoad.count }} 个可点名，含别名）。
             </div>
+            <!-- 判据那条链断了要说出来（2026-11-29）：取不到 ≠ 没有命中。
+                 闷着不显示，作者会以为“这段机器看了，没问题”。 -->
+            <div v-if="!judgeMarksInfo.ready" class="meta ce-mark-warn">
+              这次的机器检查没跑起来（{{ judgeMarksInfo.reason }}）—— 下面只有你自己的批注，
+              不代表这段没问题。
+            </div>
             <!-- 行内标记（2026-11-25，总账 F1/F2）：
                  段旁的竖条**绝对定位**，只占左边距，不参与行内排版 ——
                  标记出现/消失时，行高与行宽一个像素都不变（F2 验收线）。
@@ -1208,20 +1291,34 @@ onUnmounted(() => {
               <p class="ce-read-p"
                  :class="{ 'ce-read-h': p.head, 'ce-has-mark': marks[i] && !p.head }">
                 <span v-if="marks[i] && !p.head" class="ce-mark-dot"
-                      :title="marks[i].length + ' 条批注，点开看'"
+                      :class="'mk-' + markKinds(marks[i])"
+                      :title="markTitle(marks[i])"
                       @click="markOpen = markOpen === i ? -1 : i"></span>
                 <template v-for="(sg, j) in segments(p.t)" :key="j">
                   <span v-if="sg.hit" class="ce-name" :title="'看设定卡：' + sg.t" @click="pickName(sg.t)">{{ sg.t }}</span>
                   <template v-else>{{ sg.t }}</template>
                 </template>
               </p>
+              <!-- 展开内容分两组，来源可分辨：作者批注（可标已处理）在上，
+                   机器判据命中（只说明、不代你决定）在下。 -->
               <div v-if="marks[i] && markOpen === i" class="ce-mark-note">
-                <div v-for="a in marks[i]" :key="a.id" class="ce-mark-item">
+                <div v-for="w in marks[i].filter((x) => x.kind === 'ann')" :key="'a-' + w.item.id"
+                     class="ce-mark-item">
                   <span class="ce-mark-para">第 {{ i + 1 }} 段</span>
-                  <span class="ce-mark-text">{{ a.note }}</span>
+                  <span class="ce-mark-text">{{ w.item.note }}</span>
                   <button class="btn btn-ghost ce-mark-act"
                           title="标为已处理（正文一个字不动）"
-                          @click="resolveAnnotation(a)">标为已处理</button>
+                          @click="resolveAnnotation(w.item)">标为已处理</button>
+                </div>
+                <div v-for="w in marks[i].filter((x) => x.kind === 'judge')"
+                     :key="'j-' + w.item.rule_id + '-' + w.item.sentence"
+                     class="ce-mark-item ce-mark-judge">
+                  <span class="ce-mark-para">第 {{ i + 1 }} 段</span>
+                  <span class="ce-mark-rule">{{ w.item.rule_name }}</span>
+                  <span class="ce-mark-text">{{ w.item.why || w.item.sentence }}</span>
+                </div>
+                <div v-if="marks[i].some((x) => x.kind === 'judge')" class="ce-mark-foot">
+                  机器只标出位置，算不算问题由你定；要改它就切到上一层按段提意见。
                 </div>
               </div>
             </template>
@@ -1734,6 +1831,18 @@ onUnmounted(() => {
   transition: width var(--motion-fast);
 }
 .ce-mark-dot:hover { width: 5px; }
+/* 两类标记必须能分辨（2026-11-29，F2 收口）：批注是作者的待办（琥珀），
+   判据是机器的提示（青）。同段两类都有时用**双色渐变**，一眼看出两种都在。
+   颜色只换色相，不动尺寸 —— F1/F2 的验收线是“行高行宽一个像素都不变”。
+   ⚠ 判据竖条不用 `background: var(--accent)` 实心（那会让“强调色用满 = 没有强调”，
+   test_ui_style_rules【2】会拦）：这里用柔色底 + 强调色描边，视觉照样分得开。 */
+.ce-mark-dot.mk-judge {
+  background: var(--accent-soft);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+.ce-mark-dot.mk-both {
+  background: linear-gradient(to bottom, var(--warn) 0 50%, var(--accent-soft) 50% 100%);
+}
 .ce-pure .ce-mark-dot,
 .ce-pure .ce-mark-note { display: none; }
 .ce-mark-note {
@@ -1747,6 +1856,22 @@ onUnmounted(() => {
 .ce-mark-para { font-size: 12px; color: var(--muted); }
 .ce-mark-text { flex: 1; min-width: 160px; color: var(--ink); }
 .ce-mark-act { height: 24px; padding: 0 8px; font-size: 12px; }
+/* 判据命中的那一行：青色左边线 + 规则名，和作者批注在同一块里也能分得开 */
+.ce-mark-judge {
+  margin-top: 6px; padding-top: 6px;
+  border-top: 1px dashed color-mix(in srgb, var(--accent) 35%, transparent);
+}
+.ce-mark-rule {
+  font-size: 12px; font-weight: 600; color: var(--accent);
+  white-space: nowrap;
+}
+.ce-mark-foot { margin-top: 6px; font-size: 12px; color: var(--muted); }
+.ce-mark-warn {
+  margin-bottom: 8px; padding: 6px 8px; border-radius: var(--r-sm);
+  border: 1px solid var(--warn);
+  background: color-mix(in srgb, var(--warn) 10%, transparent);
+  color: var(--ink);
+}
 .ce-read-hint { margin-bottom: 8px; }
 .ce-read-p { margin: 0 0 0.85em; text-indent: 2em; }
 /* 冲突块（Papilot ⑧）：用中性的警示色，不做成错误红 —— 这不是失败，是要你选 */

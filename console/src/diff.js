@@ -1,4 +1,34 @@
 // Paragraph-level diff: split by blank lines, diff at paragraph level
+
+/**
+ * 段落切分 —— **全项目唯一口径**（2026-11-29，F2 修）。
+ *
+ * 此前有三套口径在跑，同一份真稿量出来的段数都不一样（实测 54 份历史稿里
+ * 50 份互相不等，最大差 3 段）：
+ *   - 后端批注 `refine_paragraph.split_paragraphs`：按空行切，**保留标题行**
+ *   - 后端判定 `utils/judge/text.paragraphs`：按空行切，**剔除标题行与 HTML 注释**
+ *   - 前端 `ChapterEditor.vue` 的 readParas：`split(/\n+/)` **按任意换行切**
+ *
+ * 后果不是理论问题：阅读态的行内标记用 `marks[段号]` 定位，段号一错，
+ * 竖条就贴到别的段上 —— 作者会以为自己看错了段。
+ *
+ * 现在统一成后端口径：空行分段 → 段内换行保留（真实稿常见“一句一行”，
+ * 按行切会把一段拆成多段）→ 剔除标题行与 HTML 注释（判定只看正文）。
+ * 判据：tests/unit/test_paragraph_caliber.py（逐份真稿比对三套实现）
+ */
+export function splitParagraphs(text, opts = {}) {
+  const { dropHeadings = true, dropComments = true } = opts;
+  const normalized = String(text || "").replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+  const src = dropComments ? normalized.replace(/<!--[\s\S]*?-->/g, "") : normalized;
+  let blocks = src.split(/\n[ \t]*\n/).map((p) => p.trim()).filter((p) => p.length > 0);
+  // 整章没有空行（“一句一行”到底）→ 退回按行切，否则整章只算 1 段
+  if (blocks.length <= 1 && src.trim().length > 0) {
+    blocks = src.split("\n").map((p) => p.trim()).filter((p) => p.length > 0);
+  }
+  if (!dropHeadings) return blocks;
+  return blocks.filter((p) => !/^#{1,6}\s/.test(p));
+}
+
 export function diffParagraphs(raw, refined) {  if (!raw || !refined) return [];
   
   const splitParagraphs = (text) => {

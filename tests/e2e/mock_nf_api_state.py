@@ -894,7 +894,8 @@ class Handler(BaseHTTPRequestHandler):
             except (TypeError, ValueError):
                 return self._send(400, {"ok": False, "error": "n 必填且为章节号"})
             return self._send(200, {"ok": True, "exists": False, "n": n, "items": []})
-        if p in ("/chapters/layers", "/chapters/content", "/chapters/paragraphs"):
+        if p in ("/chapters/layers", "/chapters/content", "/chapters/paragraphs",
+                 "/judge/inline_marks"):
             # 三层正文 / 单层全文 / 段落列表（B7，2026-11-06）：缺这三条时审阅台中栏
             # 恒停在“读取中”或直接报错，**列宽与行宽在 e2e 里根本量不到**。
             try:
@@ -921,6 +922,28 @@ class Handler(BaseHTTPRequestHandler):
                                             "error": "layer 须为 raw / checked / refined"})
                 body = dict(meta, ok=True, n=n, layer=want, content=text)
                 return self._send(200, body)
+            if p == "/judge/inline_marks":
+                # 阅读态行内标记（F2，2026-11-29）：段号 0 起，与阅读态数组下标同源。
+                # 夹具里固定命中第 0 段与第 2 段 —— 这样几何判据与“两类可分辨”
+                # 都能真的量到东西（零命中的夹具会让判据空转）。
+                want = ((self._query().get("layer") or ["refined"])[0] or "refined").strip()
+                if want not in ("raw", "checked", "refined"):
+                    return self._send(400, {"ok": False,
+                                            "error": "layer 须为 raw / checked / refined"})
+                marks = [
+                    {"para_index": 0, "para_no": 1, "rule_id": "J02",
+                     "rule_name": "伪具体·纯动作句",
+                     "sentence": "他推门进来。",
+                     "why": "这句只有动作，不改变处境/不揭示信息", "fix_type": "删/补功能"},
+                    {"para_index": 2, "para_no": 3, "rule_id": "J03",
+                     "rule_name": "长句上限",
+                     "sentence": "她把那三行标准念了一遍。",
+                     "why": "这句 40 字，超过口径 32 字", "fix_type": "拆句"},
+                ]
+                return self._send(200, {"ok": True, "chapter": n, "layer": want,
+                                        "marks": marks, "ready": True, "base": 0,
+                                        "total": len(marks),
+                                        "hint": "这些是机器判据在正文里命中的位置；是否要改由你定。"})
             layers = {}
             for lay in ("raw", "checked", "refined"):
                 layers[lay] = dict(meta, layer=lay,

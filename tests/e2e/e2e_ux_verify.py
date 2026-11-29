@@ -1402,9 +1402,14 @@ def test_about_project(browser, mock_proc=None):
             check("当前步写明点了哪里",
                   page2.locator(".ob-step.is-current .ob-step-how").count() == 1)
             shot(page2, "D6_onboarding_cold")
-            page2.locator(".ob-step.is-current button:has-text('带我去')").click()
+            # 2026-11-29 修：这两个按钮不在同一处，此前用例把位置混为一谈 →
+            # 一直在 HEAD 就是红的（F6 改文案后更明显）。
+            #   `.ob-head` 那条是“打开这一步”（下一步：建项目）
+            #   `.ob-step.is-current` 里那条是“开始这一步”（展开态每一步自己的按钮）
+            # 这里验的是“点一下就真的打开了新建项目向导”，所以点头部那条。
+            page2.locator(".ob-card .ob-head button:has-text('打开这一步')").click()
             page2.wait_for_timeout(500)
-            check("“带我去”真的打开了新建项目向导",
+            check("“打开这一步”真的打开了新建项目向导",
                   page2.locator(".drawer-mask .dialog").count() >= 1,
                   page2.locator(".drawer-mask .dialog").count())
             errs2_real = [e for e in errs2 if "404" not in e]
@@ -1412,7 +1417,7 @@ def test_about_project(browser, mock_proc=None):
         finally:
             ctx2.close()
 
-    print("  --- 审批门抢“当前步”+ 带我去高亮 ---")
+    print("  --- 审批门抢“当前步”+ 按钮文字高亮 ---")
     ctx3, page3, errs3, bad3 = new_page(browser, MOCK_API, "gate-guide")
     try:
         check("有未审批阶段时，下一步 = 审批放行",
@@ -1420,7 +1425,7 @@ def test_about_project(browser, mock_proc=None):
                           if page3.locator(".ob-next-title").count() else ""),
               page3.locator(".ob-next-title").inner_text()
               if page3.locator(".ob-next-title").count() else "(缺)")
-        page3.locator(".ob-card button:has-text('带我去')").first.click()
+        page3.locator(".ob-card button:has-text('打开这一步')").first.click()
         page3.wait_for_timeout(450)
         check("切到收件箱页签",
               page3.locator(".tabs button.active:has-text('收件箱')").count() == 1,
@@ -1689,6 +1694,31 @@ def test_desk_width(browser):
             check("%d 宽 · 阅读态正文 ≥40 汉字/行" % w,
                   bool(r.get("readParas")) and (r.get("read") or 0) >= 40,
                   "实测 %s 字/行（正文段 %s 个）" % (r.get("read"), r.get("readParas")))
+            # F1/F2 的验收线（2026-11-29 加）：行内标记（批注 + 判据命中）
+            # **不许改变正文排版**。量的是同一批段落开/关标记时的四项几何值 ——
+            # 只报“绝对定位了”是静态判据，证明不了 px 级不位移。
+            # ⚠️ 先断言“标记真的渲染出来了”：本项目踩过一次 —— mock 路由没接上，
+            # 界面走了“取不到”的降级分支，标记一个都没有，几何判据却平凡通过。
+            _ndots = page.locator(".ce-mark-dot").count()
+            check("%d 宽 · 行内标记真的渲染出来了（不是降级成空）" % w, _ndots >= 1, _ndots)
+            _nj = page.locator(".ce-mark-dot.mk-judge, .ce-mark-dot.mk-both").count()
+            check("%d 宽 · 判据命中有独立配色（与作者的批注可分辨）" % w, _nj >= 1,
+                  "mk-judge/mk-both 命中 %s 处" % _nj)
+            _pure = page.evaluate(_MARK_GEOM_JS)
+            page.locator(".ce-mark-dot").first.click() if page.locator(".ce-mark-dot").count() else None
+            page.wait_for_timeout(200)
+            if page.locator("button:has-text('纯净阅读')").count():
+                page.locator("button:has-text('纯净阅读')").first.click()
+                page.wait_for_timeout(300)
+                _clean = page.evaluate(_MARK_GEOM_JS)
+                page.screenshot(path=str(OUT / ("desk_pure_%d.png" % w)))
+                check("%d 宽 · 关掉标记后段落几何逐项不变（F1/F2 验收线）" % w,
+                      _pure.get("sig") == _clean.get("sig") and bool(_pure.get("sig")),
+                      "开=%s 关=%s" % (str(_pure.get("sig"))[:110], str(_clean.get("sig"))[:110]))
+                page.locator("button:has-text('显示标记')").first.click()
+                page.wait_for_timeout(200)
+            else:
+                check("%d 宽 · 阅读态有纯净阅读开关" % w, False, "找不到按钮")
             page.locator("button:has-text('编辑')").first.click()
             page.wait_for_timeout(300)
         # C3（2026-11-07）：跑完流水线/重写后批注会失效 —— 必须在标题行就看得见，
@@ -2593,6 +2623,23 @@ def test_narrow_window(browser):
         check("980 宽 · 章节链路没有 4xx", not mine, mine[:3])
     finally:
         ctx.close()
+
+
+_MARK_GEOM_JS = r"""
+() => {
+  // 行内标记的验收线：标记出现/消失时，正文段落的四项几何值必须逐项不变。
+  // 量的是 .ce-read-p 正文段（不含标题），取 clientWidth / clientHeight /
+  // 计算后的 fontSize / lineHeight —— 任何一项变化都说明标记推动了排版。
+  const paras = [...document.querySelectorAll('.ce-read-p')]
+    .filter((e) => !e.classList.contains('ce-read-h'));
+  if (!paras.length) return { sig: [] };
+  const sig = paras.slice(0, 12).map((e) => {
+    const c = getComputedStyle(e);
+    return [e.clientWidth, e.clientHeight, c.fontSize, c.lineHeight].join('/');
+  });
+  return { sig };
+}
+"""
 
 
 def test_materials_tab(browser):

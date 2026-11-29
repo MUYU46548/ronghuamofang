@@ -80,8 +80,13 @@ def case_contract():
     check("A8 候选两栏用字符级 diff 渲染",
           "candDiff.before" in tmpl and "candDiff.after" in tmpl
           and "ce-del" in tmpl and "ce-ins" in tmpl)
+    # 判据认“从 diff.js 导入 charDiff”这件事，不认整行字面量 ——
+    # 后来同一行又导入了 splitParagraphs（2026-11-29），整串匹配会假红。
+    _imports_chardiff = any(
+        "charDiff" in ln and 'from "./diff.js"' in ln
+        for ln in ce.splitlines() if ln.lstrip().startswith("import"))
     check("A9 字符级 diff 复用 diff.js 的 charDiff（不另写一份）",
-          'import { charDiff } from "./diff.js"' in ce and "charDiff(b, a)" in ce)
+          _imports_chardiff and "charDiff(b, a)" in ce)
     check("A10 差异配色走主题变量（暗色主题不许看不清）",
           ".ce-del" in ce and "var(--bad)" in ce and "var(--ok)" in ce)
 

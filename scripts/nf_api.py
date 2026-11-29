@@ -3500,6 +3500,11 @@ class Handler(BaseHTTPRequestHandler):
         elif p == "/judge/chapter":
             # 单章缺陷单 + 原文 + 档位 + 三稿对照
             self._send(*_dom(dom_judge.handle_judge_chapter(self)))
+        elif p == "/judge/inline_marks":
+            # 阅读态行内标记（F2，2026-11-29）：按**当前层**跑规则，只回可定位命中。
+            # 与 /judge/chapter 的区别是层的选择：那个固定 raw（回测口径），
+            # 这个跟界面正在读的那一层走，否则段号会整体错位。
+            self._send(*_dom(dom_judge.handle_judge_outline(self)))
         elif p == "/judge/events":
             # 作者勾选记录（读侧不设闸）
             self._send(*_dom(dom_judge.handle_judge_events_get(self)))

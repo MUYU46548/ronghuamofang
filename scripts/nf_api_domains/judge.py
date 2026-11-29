@@ -114,6 +114,81 @@ def handle_judge_run(h, body):
         return 500, {"ok": False, "error": type(e).__name__ + ": " + str(e)[:200]}
 
 
+def handle_judge_outline(h):
+    """单章判定摘要（2026-11-29，F2）：按**当前层**正文跑规则，只回可定位的命中。
+
+    为什么不在界面里现算，也不直接复用 `GET /judge/chapter`：
+      - `GET /judge/chapter` **只读 raw 稿**（回测口径固定 raw），而阅读态可能在
+        refined / checked 层 —— 拿 raw 的段号去标 refined 的段落，会整体错位；
+      - 在 Vue 里再实现一遍判据 = 两套规则两份漂移，这正是本仓反复踩的坑。
+    所以这里对“界面正在读的那一层”跑**同一份** `rules.analyze_chapter`，
+    段号天然与阅读态同源（两边都走空行分段）。
+
+    返回只含可定位字段，不带档位/结论 —— 标记只回答“哪一段、什么问题”，
+    判定结论归判定页。
+    """
+    try:
+        q = _query(h)
+        try:
+            n = int((q.get("n") or ["0"])[0])
+        except (TypeError, ValueError):
+            return 400, {"ok": False, "error": "n 必填且为章节号"}
+        if n < 1:
+            return 400, {"ok": False, "error": "n 必填且为章节号"}
+        layer = str((q.get("layer") or [""])[0] or "").strip()
+        if layer and layer not in ("raw", "checked", "refined"):
+            return 400, {"ok": False, "error": "layer 须为 raw / checked / refined"}
+        root = api.ROOT
+        # 没指定层就用与批注同一套“当前层”判定（refined > checked > raw）
+        if not layer:
+            for cand in ("refined", "checked", "raw"):
+                if (root / "data" / "chapters" / cand / ("%02d.md" % n)).exists():
+                    layer = cand
+                    break
+            else:
+                layer = "raw"
+        p = root / "data" / "chapters" / layer / ("%02d.md" % n)
+        if not p.exists():
+            return 404, {"ok": False,
+                         "error": "第 %d 章的 %s 稿不存在" % (n, layer)}
+        body_text = p.read_text(encoding="utf-8")
+        cal_doc = C.load(root)
+        ok, why = C.require_ready(cal_doc)
+        if not ok:
+            # 口径没就绪 = 判据不成立。**不假装零命中**，让界面明说为什么没有标记。
+            return 200, {"ok": True, "chapter": n, "layer": layer,
+                         "marks": [], "ready": False, "reason": why}
+        vals = C.values(cal_doc)
+        analysis = RU.analyze_chapter(body_text, None, n, vals)
+        marks = []
+        for d in analysis.get("defects") or []:
+            pi = d.get("paragraph_index")
+            if not isinstance(pi, int):
+                continue
+            # ⚠️ 段号基准换算（2026-11-29 实测）：判定域 `iter_sentences` 产出的
+            # `paragraph_index` 是 **1 起**（见 utils/judge/text.py:68），而批注域
+            # （refine_paragraph / annotations）和前端阅读态数组下标都是 **0 起**。
+            # 直接把 1 起的值当数组下标用，整章标记会向下错位一段。
+            # 这里统一转成 0 起再出门，并在返回体里带上 base=0 说清楚 ——
+            # 让调用方不必猜（judge 自己的缺陷单仍保持 1 起，那是它的历史口径）。
+            if pi >= 1:
+                marks.append({
+                    "para_index": pi - 1,          # 0 起，可直接当数组下标
+                    "para_no": pi,                 # 1 起，给人看的段号
+                    "rule_id": d.get("rule_id") or "",
+                    "rule_name": d.get("rule_name") or "",
+                    "sentence": d.get("sentence") or "",
+                    "why": d.get("why") or "",
+                    "fix_type": d.get("fix_type") or "",
+                })
+        return 200, {"ok": True, "chapter": n, "layer": layer,
+                     "marks": marks, "ready": True, "base": 0,
+                     "total": len(marks),
+                     "hint": "这些是机器判据在正文里命中的位置；是否要改由你定。"}
+    except Exception as e:                                     # noqa: BLE001
+        return 500, {"ok": False, "error": type(e).__name__ + ": " + str(e)[:200]}
+
+
 def handle_judge_chapter(h):
     """单章详情：缺陷单（可定位）+ 原文分段 + 档位 + 三稿对照。"""
     try:

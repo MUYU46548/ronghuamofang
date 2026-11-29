@@ -226,6 +226,36 @@ def main():
         check("导出 200 且文件落盘",
               code == 200 and (tmp / "output" / "judge_report.md").exists(), ex)
 
+        print("\n【J12】阅读态行内标记（F2，2026-11-29）：段号与阅读态同源")
+        code, mk = req("GET", "/judge/inline_marks?n=1&layer=raw")
+        check("200 且 ready=True", code == 200 and mk.get("ok") and mk.get("ready") is True,
+              (code, mk.get("reason")))
+        check("明确声明段号基准 base=0（调用方不必猜）", mk.get("base") == 0, mk.get("base"))
+        marks = mk.get("marks") or []
+        check("确实有命中（这份夹具每段都是纯动作句）", len(marks) >= 1, len(marks))
+        bad_base = [m for m in marks if m.get("para_index") != (m.get("para_no") or 0) - 1]
+        check("每条 para_index 都是 0 起、且与 para_no 差 1", not bad_base, bad_base[:1])
+        # 段号必须真能定位：拿 para_index 去 paragraphs 里找，句子得在那一块里
+        code2, ch2 = req("GET", "/judge/chapter?n=1")
+        paras = [p.get("text") or "" for p in (ch2.get("paragraphs") or [])]
+        mis = []
+        for m in marks[:8]:
+            pi = m.get("para_index")
+            sent = (m.get("sentence") or "").replace(" ", "")
+            if not isinstance(pi, int) or pi >= len(paras):
+                mis.append("pi 越界 %r" % pi)
+                continue
+            if sent and sent not in paras[pi].replace(" ", ""):
+                mis.append("pi=%d 句子不在该段" % pi)
+        check("用返回的段号去原文里找，句子确实在那一块（不是错位一段）",
+              not mis, mis[:3])
+        check("命中项只带可定位字段，不带档位/结论",
+              all(k not in (marks[0] if marks else {}) for k in ("verdict", "tier", "conclusion")),
+              sorted((marks[0] if marks else {}).keys()))
+
+        code, mk2 = req("GET", "/judge/inline_marks?n=1&layer=bogus")
+        check("非法 layer → 400 且说清取值", code == 400, (code, mk2.get("error")))
+
         print("\n【J8】零 token：端点源码不含模型客户端")
         src = (tmp / "scripts" / "nf_api_domains" / "judge.py").read_text(encoding="utf-8")
         check("judge 域不 import 模型客户端",
