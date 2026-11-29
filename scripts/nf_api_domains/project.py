@@ -829,8 +829,39 @@ def handle_config_target_words_set(h, body):
                                           path=sys_yaml)
         if not w_ok:
             return 400, {"ok": False, "error": "写入失败：" + w_msg}
+        # ── 联动判定口径的 J01/J02（2026-11-29，问卷 S2=A：用户设定的是多少就是多少）
+        #
+        # 为什么必须联动：`data/judge/caliber.json` 的 J01/J02 是**判定页那套尺**，
+        # 而 `chapter.target_words` 是**写作/合格门那套尺**。此前只有这里写 config，
+        # 判定口径一个字不动 —— 两把尺越走越远，实测《潮汐档案》第 03 章（5967 汉字）
+        # 被判“合格”（J01=5000）而按 config 判“不足”（7000），同一章两个结论。
+        # `caliber.upgrade()` 也救不了：它只补 producer/settled_by，**不改数值**。
+        #
+        # 失败不阻断 config 写入（那是主产物，已经落盘了）：把判定口径的状态如实回传，
+        # 让界面能说“字数已改，但判定口径没跟上”。
+        judge_sync = {"ok": False, "detail": "未尝试"}
+        try:
+            from utils.judge import caliber as _caliber
+            c_ok, c_pay = _caliber.update(
+                str(api.ROOT), {"J01": tw_list[0], "J02": tw_list[1]},
+                by="单章字数区间联动（/config/target_words）")
+            if c_ok:
+                judge_sync = {"ok": True,
+                              "changed": bool(c_pay.get("changed")),
+                              "version": c_pay.get("version"),
+                              "detail": ("判定口径已同步为 %d-%d" % tuple(tw_list))
+                              if c_pay.get("changed")
+                              else "判定口径本来就是这两个数（版本不变）"}
+            else:
+                judge_sync = {"ok": False,
+                              "detail": "判定口径没同步：" + str(c_pay.get("error") or "")[:160]}
+        except Exception as e:                              # noqa: BLE001
+            judge_sync = {"ok": False,
+                          "detail": "判定口径没同步：" + type(e).__name__ + ": " + str(e)[:140]}
         return 200, {"ok": True, "current": tw_list,
-                     "message": "已更新单章字数区间（" + w_msg + "）",
+                     "judge_sync": judge_sync,
+                     "message": "已更新单章字数区间（" + w_msg + "）；"
+                                + str(judge_sync.get("detail") or ""),
                      "note": "对下一次运行生效；正在跑的一轮不受影响。"}
     except Exception as e:                                  # noqa: BLE001
         return 500, {"ok": False, "error": type(e).__name__ + ": " + str(e)[:200]}

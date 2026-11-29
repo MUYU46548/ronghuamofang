@@ -665,31 +665,50 @@ def collect_check(root: Path) -> dict:
         add("关键配置键齐全", False, "自检失败：%s: %s" % (type(e).__name__, str(e)[:120]),
             warning=True)
 
-    # 判定引擎口径表是否与出厂同源（2026-11-28，真机发现 J01/J02 停在旧值）
-    # 为什么必须在体检里：J01/J02 是“每章字数”的两把尺，config 说 4000 达标、
-    # 判定引擎说 5000 才达标 —— 两个数字都在界面上显示，作者不知道该信哪个。
+    # 判定引擎口径表 vs 写作要用的字数区间（2026-11-29 改判据）
+    #
+    # 历史：2026-11-28 这里比的是“口径表 vs **出厂**表”，报“J01 5000→4000”。
+    # 那个判据在问卷 S2=A（“用户设定的是多少就是多少”）之后是**错的**：
+    # 作者把 target_words 设成 7000-12000 是他的创作决定，口径表跟着它才是对的，
+    # 跟“出厂 4000-7200 不一样”本身不是问题。按旧判据，作者一对齐就报红，永远消不掉。
+    #
+    # 现在只问一件事：**判定页那套尺，和写作/合格门那套尺，是不是同一个数**。
+    # J08 这类“出厂新增的判据”仍单独报（那是登记缺口，不是数值分裂）。
     try:
         from utils.judge import caliber as _cal
         _cp = root / "data" / "judge" / "caliber.json"
         if _cp.exists():
             import json as _json
             _doc = _json.loads(_cp.read_text(encoding="utf-8"))
+            _vals = _cal.values(_doc)
+            _tw = ((sysconf or {}).get("chapter") or {}).get("target_words") or []
+            _tw = [int(x) for x in _tw[:2]] if len(_tw) >= 2 else []
+            _split = []
+            if _tw and _vals.get("J01") is not None and int(_vals["J01"]) != _tw[0]:
+                _split.append("J01 判定=%s / 写作下限=%s" % (_vals["J01"], _tw[0]))
+            if _tw and _vals.get("J02") is not None and int(_vals["J02"]) != _tw[1]:
+                _split.append("J02 判定=%s / 写作上限=%s" % (_vals["J02"], _tw[1]))
+            # 出厂新增而口径表还没有的判据（登记缺口，另说）
             _need = _cal.needs_upgrade(_doc)
-            _drift = _need.get("value_drift") or []
-            if _drift:
-                _names = "、".join("%s %s→%s" % (d["id"], d["current"], d["factory"])
-                                  for d in _drift[:3])
-                add("判定口径与出厂同源", False,
-                    "口径表有 %d 条与出厂不一致（%s）—— 改口径是创作决策，"
-                    "在界面“判定 → 改标准”里确认，或用 POST /judge/caliber/upgrade"
-                    % (len(_drift), _names),
+            _missing = _need.get("missing") or []
+            if _split:
+                add("判定口径与写作区间同源", False,
+                    "同一章会被判出两个结论：" + "；".join(_split)
+                    + "。在“判定 → 改标准”里改，或调“设置 → 单章字数”（两者现在会互相同步）",
                     blocking=False, warning=True)
+            elif _missing:
+                add("判定口径与写作区间同源", True,
+                    "字数区间一致（%d-%d）；另有 %d 条出厂新判据未登记（%s），"
+                    "补登记用 POST /judge/caliber/upgrade"
+                    % (_tw[0], _tw[1], len(_missing), "、".join(_missing[:4])),
+                    warning=True)
             else:
-                add("判定口径与出厂同源", True, "J 系列判据与出厂一致")
+                add("判定口径与写作区间同源", True, "字数区间一致（%d-%d）" % tuple(_tw)
+                    if _tw else "字数区间一致")
         else:
-            add("判定口径与出厂同源", True, "口径表还没生成（首次判定时按出厂建）")
+            add("判定口径与写作区间同源", True, "口径表还没生成（首次判定时按出厂建）")
     except Exception as e:                                  # noqa: BLE001
-        add("判定口径与出厂同源", False,
+        add("判定口径与写作区间同源", False,
             "自检失败：%s: %s" % (type(e).__name__, str(e)[:120]), warning=True)
 
     # GUI 文案标点（2026-11-02）：直角引号“”‘’在 console/src 一律不许出现

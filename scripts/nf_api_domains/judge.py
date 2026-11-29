@@ -350,6 +350,40 @@ def handle_judge_caliber_set(h, body):
         ok, d = C.update(api.ROOT, changes, by=(body or {}).get("by") or "GUI")
         if not ok:
             return 400, {"ok": False, "error": d.get("error")}
+        # ── 反向联动 chapter.target_words（2026-11-29，问卷 S2=A：“用户设定的是多少就是多少”）
+        #
+        # 为什么两个方向都要联：只做 /config/target_words → caliber 单向同步的话，
+        # 用户在“判定 → 改标准”里改了 J01/J02，写作/合格门那边又不动 —— 两把尺照样分家，
+        # 只是换了个分家的方向。S2 的验收线写的是“选 A 后只要还有任意一处判定按旧值算即为违约”。
+        #
+        # 只有 J01 与 J02 **同时**改了才动 config：单独改一条时，另一个边界要填什么
+        # 不该由我猜（J01=6000 而 J02 仍是 7200 与 J01=6000 而 J02 该变多少，答案不同）。
+        tw_sync = {"ok": True, "detail": "未涉及"}
+        pair = {k: changes.get(k) for k in ("J01", "J02")}
+        if pair["J01"] is not None and pair["J02"] is not None:
+            try:
+                from utils.config_io import set_section_scalars
+                cur_cfg = api.load_all()[0] or {}
+                cur_tw = ((cur_cfg.get("chapter") or {}).get("target_words")) or []
+                new_tw = [int(pair["J01"]), int(pair["J02"])]
+                if [int(x) for x in (cur_tw or [])] == new_tw:
+                    tw_sync = {"ok": True, "detail": "字数区间本来就是这两个数（不重写）"}
+                else:
+                    sys_yaml = api.ROOT / "config" / "system.yaml"
+                    w_ok, w_msg = set_section_scalars(("chapter",), {"target_words": new_tw},
+                                                      path=sys_yaml)
+                    tw_sync = ({"ok": True, "detail": "字数区间已同步为 %d-%d" % tuple(new_tw)}
+                               if w_ok else
+                               {"ok": False, "detail": "字数区间没同步：" + str(w_msg)[:160]})
+            except Exception as e:                            # noqa: BLE001
+                tw_sync = {"ok": False,
+                           "detail": "字数区间没同步：" + type(e).__name__ + ": " + str(e)[:140]}
+        elif pair["J01"] is not None or pair["J02"] is not None:
+            tw_sync = {"ok": True,
+                       "detail": "只改了 %s 一条，未动字数区间（两个边界要一起给才同步）"
+                                 % ("J01" if pair["J01"] is not None else "J02")}
+        if isinstance(d, dict):
+            d["word_sync"] = tw_sync
         return 200, d
     except Exception as e:                                     # noqa: BLE001
         return 500, {"ok": False, "error": type(e).__name__ + ": " + str(e)[:200]}
