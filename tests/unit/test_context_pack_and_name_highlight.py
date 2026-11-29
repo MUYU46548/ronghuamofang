@@ -24,6 +24,7 @@
 """
 import io
 import json
+import re
 import shutil
 import sys
 import tempfile
@@ -153,7 +154,16 @@ def main():
     check("有“阅读”按钮", ">阅读</button>" in editor)
     check("名字可点（ce-name + pickName）", "ce-name" in editor and "pickName" in editor)
     check("卡片在侧栏出现（ce-card）", "ce-card" in editor and "cardNow" in editor)
-    check("编辑态仍是 textarea（没换富文本）", "class=\"ce-textarea\"" in editor)
+    # 2026-11-29（F4 迁 Tailwind）：原来是 `class="ce-textarea"` 精确匹配。
+    # 迁完之后同一个属性里还有工具类，精确匹配必然假红 —— 判据要的是
+    # 「编辑态仍是 textarea、没被换成 contenteditable」这件事，与类名后面的工具类无关。
+    # ⚠️ 反向断言要看**模板**而不是全文：全文里 `contenteditable` 出现在
+    # “刻意不动编辑态（contenteditable ...）”那条注释里，全文匹配会恒假红。
+    _tpl = editor.split("<template>", 1)[1] if "<template>" in editor else ""
+    _tpl = _tpl.rsplit("</template>", 1)[0] if "</template>" in _tpl else _tpl
+    check("编辑态仍是 textarea（没换富文本）",
+          re.search(r'<textarea[^>]*\bce-textarea\b', _tpl) is not None
+          and "contenteditable" not in _tpl)
     check("名字正则用 exec 循环拼段", "re.exec(p)" in editor)
 
     print("\n[C7] 单字名不高亮")

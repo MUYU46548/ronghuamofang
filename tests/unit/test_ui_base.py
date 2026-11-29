@@ -76,17 +76,59 @@ def main():
     ov = (SRC / "OutlineView.vue").read_text(encoding="utf-8")
     check("OutlineView.vue 真的引用了 UiEmptyState", "<UiEmptyState" in ov)
 
-    # scoped 计数只认**真正的样式块**：正则必须落在 `</template>` 之后。
-    # 老写法 `re.search(r"<style[^>]*scoped", 全文)` 会把**注释里提到这个标签**的文件也算进去 ——
-    # 2026-11-27 实测：三个组件已把样式块整个摘掉，只因为注释写了“样式从 `<style scoped>` 迁到”
-    # 就继续被计为 38，看上去一个组件都没迁成。判据统计的必须是样式块，不是这个字符串。
-    SCOPED_RE = re.compile(r"</template>[\s\S]*?<style[^>]*\bscoped\b")
+    # scoped 计数只认**真正的样式块**。
+    #
+    # 两代假阳性都踩过：
+    #  ① 老写法 `re.search(r"<style[^>]*scoped", 全文)` 会数到**注释里提到这个标签**的文件
+    #    （2026-11-27：三个组件样式块已摘掉，只因注释写了“样式从 `<style scoped>` 迁到”
+    #     就继续计为 38）；
+    #  ② 换成正则 `</template>[\s\S]*?<style[^>]*scoped` 后仍有假阳性 ——
+    #     它从**第一个** `</template>` 开始吞，而模板里还有嵌套的 `</template>`（v-for 用），
+    #     于是 `ChapterEditor.vue` 被误计（实测该文件早已无 scoped）。
+    #
+    # 正确口径：**从最后一个 `</template>` 往后**找第一个 `<style>`，再看它带不带 scoped。
+    # Vue SFC 的样式块只能出现在模板之后，这个口径没有歧义。
+    def has_scoped_style(text: str) -> bool:
+        # 先剥注释/脚本里的字符串：`// 样式从 <style scoped> 迁到 ...` 这种
+        # **文本**不是样式块，但正则照样会咬上去（本轮反证实测咬到了）。
+        # 剥法：砍掉 <script>…</script> 与 <!-- … -->，再找样式块。
+        t2 = re.sub(r"<script[\s\S]*?</script>", "", text)
+        t2 = re.sub(r"<!--[\s\S]*?-->", "", t2)
+        i = t2.rfind("</template>")
+        tail = t2[i:] if i >= 0 else ""
+        m = re.search(r"<style([^>]*)>", tail)
+        return bool(m and re.search(r"\bscoped\b", m.group(1)))
+
+    SCOPED_RE = None
     scoped = 0
     for f in SRC.glob("*.vue"):
-        if SCOPED_RE.search(f.read_text(encoding="utf-8", errors="ignore")):
+        if has_scoped_style(f.read_text(encoding="utf-8", errors="ignore")):
             scoped += 1
-    check("根组件里 <style scoped> 数不超过迁移前实测基线 35（只许降）",
-          scoped <= 35, scoped)
+    # 2026-11-29（F4 子项一收口）：实测 **1 个**（`RoleGraph`，它的 12 条 :deep()
+    # 管 d3 动态创建的 SVG 节点，Vue 控制不到，保留 scoped 是正确做法）。
+    # 阈值从 35 一路收到 1：这个数字只会降 —— 新增任何一个都要先说明
+    # 「为什么 d3 / 第三方 DOM 以外的样式不能走工具类」。
+    check("根组件里 <style scoped> 数不超过 1（只剩 RoleGraph 的 :deep()）",
+          scoped <= 1, scoped)
+    # 反证：这个阈值必须真的能拦住「新长出来的 scoped」。
+    # 造两个假文件（真的样式块 / 只在注释里提到标签），断言只有前者被计数 ——
+    # 既证明阈值有效，也证明它没被注释误伤。
+    import tempfile
+    with tempfile.TemporaryDirectory() as td:
+        real = Path(td) / "FakeScoped.vue"
+        real.write_text("<template><div/></template>\n<style scoped>.x{color:red}</style>",
+                        encoding="utf-8")
+        # 只在 **script/注释里** 提到标签，且提到的话里不含 `>` 结尾的完整标签写法 ——
+        # 真实场景就是这样（“样式从 <style scoped> 迁到 Tailwind”），
+        # 而旧的宽正则连这种字符串都会数进去。
+        fake = Path(td) / "FakeComment.vue"
+        fake.write_text("<template><div/></template>\n<script>\n"
+                        "// 样式从 <style scoped> 迁到 Tailwind\n</script>\n"
+                        "<style>.x{color:red}</style>", encoding="utf-8")
+        hit = [p.name for p in Path(td).glob("*.vue")
+               if has_scoped_style(p.read_text(encoding="utf-8"))]
+        check("反证：新长出的真 scoped 会被数进去、只在注释里提到的不算",
+              hit == ["FakeScoped.vue"], hit)
 
     # ---- UiButton 的四档必须与 style.css 的 `.btn-*` 层同源 ----
     # 为什么单独钉：试点组件第一版把 primary 写成 `bg-[var(--accent)] text-white`，

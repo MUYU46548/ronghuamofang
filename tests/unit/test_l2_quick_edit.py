@@ -87,8 +87,13 @@ def case_contract():
         for ln in ce.splitlines() if ln.lstrip().startswith("import"))
     check("A9 字符级 diff 复用 diff.js 的 charDiff（不另写一份）",
           _imports_chardiff and "charDiff(b, a)" in ce)
+    # 2026-11-29（F4 迁 Tailwind）：原判据是 `".ce-del" in ce and "var(--bad)" in ce`，
+    # 而迁完之后 `.ce-del` 的样式在模板的工具类上（`[text-decoration-color:var(--bad)]`），
+    # 旧写法会假红。判据的本意没变：**删/增两色都必须来自主题变量**（暗色下不能看不清）。
     check("A10 差异配色走主题变量（暗色主题不许看不清）",
-          ".ce-del" in ce and "var(--bad)" in ce and "var(--ok)" in ce)
+          "ce-del" in ce and "text-decoration-color:var(--bad)" in ce
+          and "ce-ins" in ce and "color-mix(in_srgb,_var(--ok)" in ce,
+          "删字用 --bad、增字用 --ok，且都经 color-mix 调透明度")
 
 
 def case_char_diff_runs():

@@ -147,30 +147,75 @@ def main():
     check("P2e 口径没就绪时如实返回 ready=False（不假装零命中）",
           '"ready": False' in src)
 
+    def _probe(vue_text):
+        """把 P3/P4 的判据逻辑抽成纯函数，正证与反证用同一份实现。"""
+        span = re.search(r'<span[^>]*class="ce-mark-dot[^"]*"[^>]*>', vue_text)
+        cls = span.group(0) if span else ""
+        mk = re.search(r'function markKinds\(list\)\s*\{(.*?)\n\}', vue_text, re.S)
+        mk_body = mk.group(1) if mk else ""
+        return {
+            "P3a": (" absolute " in " " + cls + " "),
+            "P3a2": "left-[-11px]" in vue_text,
+            "P3b": ("[&.ce-pure_.ce-mark-dot]:hidden" in vue_text
+                    and "[&.ce-pure_.ce-mark-note]:hidden" in vue_text),
+            "P3d": bool(mk_body) and not re.search(
+                r"\b(w-|h-|left-|top-|m[tblrxy]?-|p[tblrxy]?-)\[", mk_body),
+            "P4a": ("shadow-[inset_2px_0_0_var(--accent)]" in vue_text
+                    and "bg-[var(--accent-soft)]" in vue_text),
+            "P4a2": "bg-[var(--accent)]" not in vue_text,
+            "P4b": ("mk-" in vue_text
+                    and "linear-gradient(to_bottom,_var(--warn)_0_50%" in vue_text),
+            # 方向与颜色都要查：只查颜色对顺序时，`to_right` 也照样命中
+            # （P5c5 反证实测抓到的）—— 横向分在 3px 宽的竖条上根本看不出两种都在。
+            "P4b2": bool(re.search(
+                r"linear-gradient\(to_bottom,h?\s*"
+                r"var\(--warn\)_0_50%,_var\(--accent-soft\)_50%_100%\)",
+                vue_text.replace("to_bottom,_var(--warn)", "to_bottom,var(--warn)"))),
+        }
+
     # ---------------- P3 标记不改排版 ----------------
     print("\n--- P3 标记不参与排版（F1 的验收线）---")
     vue = _read("console/src/ChapterEditor.vue")
-    dot = re.search(r"\.ce-mark-dot\s*\{([^}]*)\}", vue)
+    # 2026-11-29（F4）：样式从 scoped CSS 迁到 Tailwind 工具类，判据跟着改「量什么」，
+    # 但**验收线一个字没放宽** —— 仍然要证明三件事：
+    #   ① 竖条是绝对定位（不占行内空间）
+    #   ② 纯净阅读时两类标记一起消失
+    #   ③ 判据竖条只换色相，不碰尺寸
+    # 变化只是从「读 CSS 文本」改成「读模板上的工具类 + 读 markKinds 的返回值」。
+    _dot_tag = re.search(r'<span[^>]*class="ce-mark-dot[^"]*"[^>]*>', vue)
+    _dot_cls = _dot_tag.group(0) if _dot_tag else ""
     check("P3a 竖条是绝对定位（不占行内空间）",
-          dot is not None and "position: absolute" in dot.group(1),
-          dot.group(1).strip()[:80] if dot else "找不到 .ce-mark-dot 规则")
+          " absolute " in " " + _dot_cls + " " or 'class="ce-mark-dot absolute' in vue,
+          _dot_cls[:90] if _dot_cls else "找不到 .ce-mark-dot 元素")
+    # 绝对定位还必须配 `left-[-11px]`（挪到左边距里），否则绝对定位会盖住正文
+    check("P3a2 竖条挪在左边距里（不是盖在字上）", "left-[-11px]" in vue,
+          "缺 left-[-11px] 会让竖条压在正文上")
     check("P3b 纯净阅读时两类标记一起消失",
-          ".ce-pure .ce-mark-dot" in vue and ".ce-pure .ce-mark-note" in vue)
-    check("P3d 竖条只用色相区分，不改尺寸（mk-judge 里没有 width/height/left）",
-          re.search(r"\.ce-mark-dot\.mk-judge\s*\{([^}]*)\}", vue) is not None
-          and not re.search(r"\b(width|height|left|margin|padding)\s*:",
-                            re.search(r"\.ce-mark-dot\.mk-judge\s*\{([^}]*)\}", vue).group(1)),
-          "改尺寸会推动排版")
+          "[&.ce-pure_.ce-mark-dot]:hidden" in vue and "[&.ce-pure_.ce-mark-note]:hidden" in vue,
+          "两条任意变体缺一，纯净阅读就会漏掉一类标记")
+    # mk-judge 现在是 markKinds() 的返回值（动态拼接，静态 grep 找不到），
+    # 所以要连函数体一起抓 —— 这正是 test_class_hooks 里记的那个坑。
+    _mk = re.search(r'function markKinds\(list\)\s*\{(.*?)\n\}', vue, re.S)
+    _mk_body = _mk.group(1) if _mk else ""
+    check("P3d 竖条只用色相区分，不改尺寸（judge 态里没有尺寸类）",
+          bool(_mk_body) and not re.search(
+              r"\b(w-|h-|left-|top-|m[tblrxy]?-|p[tblrxy]?-)\[", _mk_body),
+          _mk_body.strip()[:120] if _mk_body else "找不到 markKinds")
 
     # ---------------- P4 两类可分辨 ----------------
     print("\n--- P4 批注与判据必须能分辨 ---")
     check("P4a 两类竖条颜色不同（判据走强调色系）",
-          re.search(r"\.ce-mark-dot\.mk-judge\s*\{[^}]*var\(--accent", vue) is not None)
+          "shadow-[inset_2px_0_0_var(--accent)]" in vue
+          and "bg-[var(--accent-soft)]" in vue,
+          "强调色只作描边（inset shadow）+ 柔色底")
     check("P4a2 判据竖条**不用**强调色实心填充（强调色只作描边/文字）",
-          "background: var(--accent);" not in vue.split(".ce-mark-dot.mk-judge")[1][:220],
+          "bg-[var(--accent)]" not in vue,
           "test_ui_style_rules【2】会拦实心填充")
     check("P4b 同段两类都有时是双色，不是取其一",
-          ".ce-mark-dot.mk-both" in vue and "linear-gradient" in vue)
+          "mk-" in vue and "linear-gradient(to_bottom,_var(--warn)_0_50%" in vue)
+    check("P4b2 双色是**竖向对半**（批注在上、判据在下），不是左右分",
+          _probe(vue)["P4b2"],
+          "横向分会在窄竖条上看不出两种都在")
     check("P4c 展开区把判据单独成组（有规则名 + 出处说明）",
           "ce-mark-judge" in vue and "ce-mark-rule" in vue)
     check("P4d 说明是中文人话（不出现“判据”这类开发黑话）",
@@ -215,6 +260,41 @@ def main():
     check("P5b 去掉段号换算 → P2c 变红",
           '"para_index": pi - 1' not in bad_judge,
           "这条验的是判据本身有没有盯着换算")
+
+    # 5c（2026-11-29，F4 迁移时新增）：P3/P4 现在是读**工具类**的，
+    # 必须证明「把工具类拿掉判据会红」，否则等于判据跟着样式一起失效。
+    # 做法：在内存里删掉那几条工具类，重跑同一套断言函数体。
+
+    good = _probe(vue)
+    check("P5c 正证：真实文件上八条判据全绿", all(good.values()), good)
+
+    # 反证一：把竖条的 absolute 拿掉 → P3a/P3a2 必须红
+    bad1 = vue.replace(" absolute left-[-11px]", "", 1)
+    got1 = _probe(bad1)
+    check("P5c1 拿掉 absolute + left → P3a/P3a2 变红",
+          not got1["P3a"] and not got1["P3a2"], got1)
+
+    # 反证二：把纯净阅读的两条任意变体拿掉 → P3b 必须红
+    bad2 = vue.replace("[&.ce-pure_.ce-mark-dot]:hidden", "")
+    check("P5c2 拿掉纯净阅读变体 → P3b 变红",
+          not _probe(bad2)["P3b"], _probe(bad2))
+
+    # 反证三：给 judge 态加一个尺寸类 → P3d 必须红（改尺寸会推动排版）
+    bad3 = vue.replace('shadow-[inset_2px_0_0_var(--accent)]"',
+                       'shadow-[inset_2px_0_0_var(--accent)] w-[5px]"', 1)
+    check("P5c3 给判据竖条加尺寸 → P3d 变红",
+          not _probe(bad3)["P3d"], _probe(bad3))
+
+    # 反证四：把强调色描边换成实心填充 → P4a2 必须红
+    bad4 = vue.replace("shadow-[inset_2px_0_0_var(--accent)]",
+                       "bg-[var(--accent)]", 1)
+    check("P5c4 判据竖条改成实心强调色 → P4a2 变红",
+          not _probe(bad4)["P4a2"], _probe(bad4))
+
+    # 反证五：双色改成左右分（to right）→ P4b2 必须红
+    bad5 = vue.replace("to_bottom,_var(--warn)_0_50%", "to_right,_var(--warn)_0_50%")
+    check("P5c5 双色改成横向 → P4b2 变红",
+          not _probe(bad5)["P4b2"], _probe(bad5))
 
     # ---------------- 收尾 ----------------
     print("\n" + "=" * 62)

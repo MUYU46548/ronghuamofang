@@ -278,12 +278,17 @@ const wordBadge = computed(() => {
   if (!lo) return { cls: "", text: words.value + " 字" };
   // 2026-11-21（问题表 P2-7）：原来只写“35 字（下限 4000）”，差一百倍也只有一行灰字。
   // 现在把差额算出来写在脸上，并在样式里加底色（差 4000 字不该靠凑近看）。
+  // 2026-11-29（F4 迁 Tailwind）：返回值多带工具类；**low/high/ok 类名必须留着**
+  // —— 它们是 e2e 与目检的定位钩子，只加不加替换。
   if (words.value < lo) {
-    return { cls: "low",
+    return { cls: "low text-[color:var(--warn)] bg-[rgba(201,_162,_106,_0.18)] border border-[color:var(--warn)] rounded-full py-px px-2 font-semibold",
              text: words.value + " 字 · 下限 " + lo + " 字（还差 " + (lo - words.value) + "）" };
   }
-  if (hi && words.value > hi) return { cls: "high", text: words.value + " 字（上限 " + hi + "）" };
-  return { cls: "ok", text: words.value + " 字" };
+  if (hi && words.value > hi) {
+    return { cls: "high text-[color:var(--warn)]",
+             text: words.value + " 字（上限 " + hi + "）" };
+  }
+  return { cls: "ok text-[color:var(--ok)]", text: words.value + " 字" };
 });
 
 function fmtElapsed(sec) {
@@ -700,13 +705,33 @@ const marks = computed(() => {
   }
   return out;
 });
-/** 这一段有哪几类标记（决定竖条颜色与展开内容） */
+/** 这一段有哪几类标记（决定竖条颜色与展开内容）
+ *  2026-11-29（F4 迁 Tailwind）：返回值里带上工具类，`mk-*` 类名照旧保留（e2e 钩子）。 */
 function markKinds(list) {
   if (!list || !list.length) return "";
   const hasAnn = list.some((x) => x.kind === "ann");
   const hasJudge = list.some((x) => x.kind === "judge");
-  if (hasAnn && hasJudge) return "both";
-  return hasAnn ? "ann" : "judge";
+  if (hasAnn && hasJudge) return "both bg-[linear-gradient(to_bottom,_var(--warn)_0_50%,_var(--accent-soft)_50%_100%)]";
+  return hasAnn ? "ann" : "judge bg-[var(--accent-soft)] shadow-[inset_2px_0_0_var(--accent)]";
+}
+/** 竖条 class（保留 `mk-<kind>` 前缀做定位钩子，只追加颜色工具类）。
+ *  模板里原来是 `'mk-' + markKinds(...)` 的字符串拼接 —— 拼接出来的类名
+ *  grep 静态名零命中，正是本轮差点把判据配色当废弃样式删掉的那一类。 */
+function markDotClass(list) {
+  const k = markKinds(list);
+  return k ? "mk-" + k : "";
+}
+/** 批注卡的三档状态（2026-11-29 F4）：类名 bad/warn/done 保留（定位钩子），只追加样式。
+ *  原 CSS 是 `.ce-ann.bad` / `.ce-ann.warn` / `.ce-ann.done` 三条复合选择器。 */
+function annClass(a) {
+  if (a.status === "missing") {
+    return "bad border-[color:var(--bad)] bg-[rgba(200,_60,_60,_0.06)]";
+  }
+  if (a.drift && a.status !== "missing") {
+    return "warn border-[color:var(--warn)] bg-[rgba(184,_134,_11,_0.06)]";
+  }
+  if (a.status === "resolved") return "done opacity-60";
+  return "";
 }
 /** 竖条悬停说明：用中文说清“几条批注 / 几条判据”，不说字段名 */
 function markTitle(list) {
@@ -1129,29 +1154,29 @@ onUnmounted(() => {
         <!-- 两行是显式的（2026-11-25）：原来靠 flex-wrap 自动折，结果“编辑”被挤到第一行末尾、
              “阅读 / 段落批注”掉到第二行开头 —— 同一组模式按钮被拆在两行，
              看着像两组不同的东西。现在信息一行、动作一行，谁来都不换位。 -->
-        <div class="ce-head-info">
+        <div class="ce-head-info gap-y-1.5">
         <b>第 {{ n }} 章</b>
-        <span class="ce-layer-pills">
+        <span class="ce-layer-pills inline-flex gap-1.5 ml-1 shrink-0">
           <button v-for="l in ['raw', 'checked', 'refined']" :key="l"
-                  class="mini ce-pill"
+                  class="mini ce-pill py-0.5 px-2"
                   :class="{ on: layer === l, ghost: !(layers[l] && layers[l].exists) }"
                   :disabled="!(layers[l] && layers[l].exists)"
                   :title="(layers[l] && layers[l].exists) ? LAYER_HINT[l] : ('没有' + LAYER_LABEL[l])"
                   @click="switchLayer(l)">
             {{ LAYER_LABEL[l] }}
-            <span v-if="layers[l] && layers[l].exists" class="ce-pill-n">{{ layers[l].words }}字</span>
+            <span v-if="layers[l] && layers[l].exists" class="ce-pill-n opacity-75 ml-1 text-[12px]">{{ layers[l].words }}字</span>
           </button>
         </span>
-        <span class="ce-wordbadge" :class="wordBadge.cls">{{ wordBadge.text }}</span>
-        <span v-if="dirty" class="ce-dirty">未保存</span>
+        <span class="ce-wordbadge ml-2.5 text-[13px] text-[color:var(--muted)] whitespace-nowrap" :class="wordBadge.cls">{{ wordBadge.text }}</span>
+        <span v-if="dirty" class="ce-dirty ml-2 text-[13px] text-[color:var(--warn)]">未保存</span>
         </div>
-        <div class="ce-head-acts">
+        <div class="ce-head-acts flex items-center gap-2 flex-wrap w-full min-w-0 pt-1.5">
         <!-- C3（2026-11-07）：跑完流水线/重写后，之前挂在这段上的批注会失效或漂移。
              以前这件事**只有点进“段落批注”才知道**，等于没告知；这里在标题行直接点名。 -->
-        <button v-if="ann.missing" class="mini ce-ann-alert"
+        <button v-if="ann.missing" class="mini ce-ann-alert text-[color:var(--bad)] border-[color:var(--bad)]"
                 :title="'正文被重写过，' + ann.missing + ' 条批注引用的原句已经找不到；点一下看是哪几条'"
                 @click="switchMode('batch')">{{ ann.missing }} 条批注已失效</button>
-        <button v-else-if="ann.drifted" class="mini ce-ann-alert warn"
+        <button v-else-if="ann.drifted" class="mini ce-ann-alert warn text-[color:var(--bad)] border-[color:var(--bad)]"
                 :title="ann.drifted + ' 条批注的位置变了（正文改过），点一下看是哪几条'"
                 @click="switchMode('batch')">{{ ann.drifted }} 条批注位置变了</button>
         <!-- 选中态要有两种证据（2026-11-08，0.9.1 验收第 14 条）：样式（.mini.on 实心强调色）
@@ -1193,94 +1218,94 @@ onUnmounted(() => {
       <!-- 派单确认（2026-11-25）：覆盖层，用完即走。
            为什么要有这一步：一次调用改多段，改坏了是**整批**重来，
            所以下单前必须看见“改哪些、影响多大、大约花多少”。 -->
-      <div v-if="dispatch" class="ce-dispatch-mask" @click.self="dispatch = null">
-        <div class="ce-dispatch">
-          <div class="ce-dispatch-head">
+      <div v-if="dispatch" class="ce-dispatch-mask absolute inset-0 z-[45] bg-[color-mix(in_srgb,_var(--ink)_24%,_transparent)] flex items-center justify-center p-4" @click.self="dispatch = null">
+        <div class="ce-dispatch w-[min(560px,_100%)] max-h-full flex flex-col bg-[var(--card)] border border-solid border-[color:var(--border)] rounded-[var(--r-lg)] shadow-[var(--shadow)]">
+          <div class="ce-dispatch-head flex items-center gap-2 py-2.5 px-3.5 text-[13px]">
             <b>派单确认 · 第 {{ n }} 章 {{ layerLabel }}</b>
             <span class="spacer"></span>
             <button class="btn btn-ghost" @click="dispatch = null">取消</button>
           </div>
-          <div class="ce-dispatch-body">
+          <div class="ce-dispatch-body overflow-y-auto py-3 px-3.5 flex flex-col gap-3.5">
             <div class="ce-dispatch-sect">
-              <div class="ce-dispatch-k">要改 {{ dispatchItems.length }} 段</div>
-              <div v-for="it in dispatchItems" :key="it.id" class="ce-dispatch-row">
-                <span class="ce-dispatch-no">第 {{ it.para + 1 }} 段 · {{ it.quoteChars }} 字</span>
-                <span class="ce-dispatch-note">{{ it.note }}</span>
+              <div class="ce-dispatch-k text-[12px] text-[color:var(--muted)] mb-1.5 tracking-[0.04em]">要改 {{ dispatchItems.length }} 段</div>
+              <div v-for="it in dispatchItems" :key="it.id" class="ce-dispatch-row flex gap-2 items-baseline py-1.5 px-0 text-[13px]">
+                <span class="ce-dispatch-no flex-none text-[12px] text-[color:var(--warn)] whitespace-nowrap">第 {{ it.para + 1 }} 段 · {{ it.quoteChars }} 字</span>
+                <span class="ce-dispatch-note text-[color:var(--ink)] leading-[1.55]">{{ it.note }}</span>
               </div>
             </div>
 
             <div class="ce-dispatch-sect">
-              <div class="ce-dispatch-k">影响面</div>
-              <div class="ce-dispatch-line">
+              <div class="ce-dispatch-k text-[12px] text-[color:var(--muted)] mb-1.5 tracking-[0.04em]">影响面</div>
+              <div class="ce-dispatch-line text-[13px] leading-[1.7] text-[color:var(--ink)]">
                 涉及原文字数 <b>{{ dispatchChars }}</b>，占本章 {{ chapterChars }} 字的
                 <b>{{ pct }}</b>；其余段落不动。
               </div>
-              <div class="ce-dispatch-line">
+              <div class="ce-dispatch-line text-[13px] leading-[1.7] text-[color:var(--ink)]">
                 每段按“整段重写”处理（不是逐句替换）——段内措辞可能整体变，
                 段数、顺序、章节标题不变。
               </div>
             </div>
 
             <div class="ce-dispatch-sect">
-              <div class="ce-dispatch-k">成本与调用</div>
-              <div class="ce-dispatch-line">
+              <div class="ce-dispatch-k text-[12px] text-[color:var(--muted)] mb-1.5 tracking-[0.04em]">成本与调用</div>
+              <div class="ce-dispatch-line text-[13px] leading-[1.7] text-[color:var(--ink)]">
                 模型调用 <b>1 次</b>（多段合并成一次）；
                 估算 token：输入 <b>{{ estIn }}</b> · 输出 <b>{{ estOut }}</b> 左右（±30%）。
               </div>
-              <div class="ce-dispatch-line">
+              <div class="ce-dispatch-line text-[13px] leading-[1.7] text-[color:var(--ink)]">
                 估算方式：中文按 1 字 ≈ 1 token 粗算，含固定提示词约 1500 token；
                 实际以模型返回的 usage 为准。
               </div>
             </div>
 
             <div class="ce-dispatch-sect">
-              <div class="ce-dispatch-k">风险</div>
-              <div class="ce-dispatch-line">
+              <div class="ce-dispatch-k text-[12px] text-[color:var(--muted)] mb-1.5 tracking-[0.04em]">风险</div>
+              <div class="ce-dispatch-line text-[13px] leading-[1.7] text-[color:var(--ink)]">
                 · 一次改多段，某一段跑偏会让整批结果都要重看；<br />
                 · 改稿先落候选（沙盒），不直接覆盖正文 —— 你逐条采用才写回；<br />
                 · 动手前建议先存快照（有改动时顶部会提示）。
               </div>
             </div>
           </div>
-          <div class="ce-dispatch-foot">
-            <span class="ce-dispatch-warn">执行接口还没接（总账 F7）。现在能先拿走任务书，用 CLI / DSH 跑同一份。</span>
+          <div class="ce-dispatch-foot flex items-center gap-2 py-2.5 px-3.5 flex-wrap">
+            <span class="ce-dispatch-warn flex-1 min-w-[180px] text-[12px] text-[color:var(--warn)] leading-[1.5]">执行接口还没接（总账 F7）。现在能先拿走任务书，用 CLI / DSH 跑同一份。</span>
             <button class="btn" @click="copyTaskBook">复制任务书</button>
             <button class="btn btn-primary" disabled title="这一步还没接上，见总账 F7">派单执行（未接）</button>
           </div>
         </div>
       </div>
 
-      <div v-if="sel" class="ce-selbar" :style="{ top: sel.top + 'px', left: sel.left + 'px' }">
-        <span class="ce-selbar-no">第 {{ sel.para + 1 }} 段</span>
-        <input v-model="selNote" class="ce-selbar-in" placeholder="这段要改什么？回车记下"
+      <div v-if="sel" class="ce-selbar fixed z-[40] flex items-center gap-1.5 py-1.5 px-2 rounded-md bg-[var(--card)] border border-solid border-[color:var(--border)] shadow-[var(--shadow)] max-w-[360px]" :style="{ top: sel.top + 'px', left: sel.left + 'px' }">
+        <span class="ce-selbar-no text-[12px] text-[color:var(--warn)] whitespace-nowrap">第 {{ sel.para + 1 }} 段</span>
+        <input v-model="selNote" class="ce-selbar-in w-[200px] h-[26px] rounded-[6px] border border-solid border-[color:var(--border)] bg-[var(--field)] text-[color:var(--ink)] text-[13px] py-0 px-2" placeholder="这段要改什么？回车记下"
                @keyup.enter="addSelNote" />
         <button class="btn btn-primary" :disabled="selBusy" @click="addSelNote">记下</button>
         <button class="btn btn-ghost" title="关掉" @click="clearSel">×</button>
       </div>
 
       <div v-if="loading" class="ce-empty">读取中…</div>
-      <div v-else-if="err" class="ce-err">{{ err }}</div>
+      <div v-else-if="err" class="ce-err text-[color:var(--bad)]">{{ err }}</div>
 
-      <div v-else class="ce-body">
+      <div v-else class="ce-body flex-1 flex min-h-0 gap-3 pt-2.5 px-3 pb-3">
         <!-- 左：正文编辑 / 段落挑选 -->
-        <div class="ce-main">
-          <div v-if="mode === 'edit'" class="ce-edit-wrap">
-            <textarea ref="areaRef" v-model="text" class="ce-textarea" spellcheck="false"
+        <div class="ce-main flex-1 min-w-0 flex">
+          <div v-if="mode === 'edit'" class="ce-edit-wrap flex-1 flex">
+            <textarea ref="areaRef" v-model="text" class="ce-textarea flex-1 w-full max-w-[var(--read-measure)] my-0 mx-auto resize-none py-3.5 px-4 font-[family-name:'Source_Han_Serif_SC',serif] text-[length:var(--fs-read)] leading-[var(--lh-read)] border border-solid border-[color:var(--border)] rounded-sm bg-[var(--field-inset)] text-[color:var(--ink)]" spellcheck="false"
                       placeholder="正文（Ctrl+S 保存）。缺“## 第N章”会自动补。"></textarea>
           </div>
-          <div v-else-if="mode === 'read'" class="ce-read" :class="{ 'ce-pure': pureRead }"
+          <div v-else-if="mode === 'read'" class="ce-read flex-1 min-w-0 overflow-auto py-3 px-4 max-w-[var(--read-measure)] my-0 mx-auto border border-solid border-[color:var(--border)] rounded-sm bg-[var(--field-inset)] font-[family-name:'Source_Han_Serif_SC',serif] text-[length:var(--fs-read)] leading-[var(--lh-read)] text-[color:var(--ink)] [&.ce-pure_.ce-mark-dot]:hidden [&.ce-pure_.ce-mark-note]:hidden" :class="{ 'ce-pure': pureRead }"
                @mouseup="onReadMouseUp" @scroll="clearSel">
             <div v-if="settingLoad.loading" class="meta">读取设定集…</div>
             <div v-else-if="settingLoad.error" class="meta">{{ settingLoad.error }}</div>
             <div v-else-if="!settingLoad.count" class="meta">
               设定集里没有可高亮的条目（角色 / 物品 / 地点 / 势力都为空）。
             </div>
-            <div v-else class="meta ce-read-hint">
+            <div v-else class="meta ce-read-hint mb-2">
               点文中的名字看设定卡（共 {{ settingLoad.count }} 个可点名，含别名）。
             </div>
             <!-- 判据那条链断了要说出来（2026-11-29）：取不到 ≠ 没有命中。
                  闷着不显示，作者会以为“这段机器看了，没问题”。 -->
-            <div v-if="!judgeMarksInfo.ready" class="meta ce-mark-warn">
+            <div v-if="!judgeMarksInfo.ready" class="meta ce-mark-warn mb-2 py-1.5 px-2 rounded-[var(--r-sm)] border border-solid border-[color:var(--warn)] bg-[color-mix(in_srgb,_var(--warn)_10%,_transparent)] text-[color:var(--ink)]">
               这次的机器检查没跑起来（{{ judgeMarksInfo.reason }}）—— 下面只有你自己的批注，
               不代表这段没问题。
             </div>
@@ -1289,48 +1314,48 @@ onUnmounted(() => {
                  标记出现/消失时，行高与行宽一个像素都不变（F2 验收线）。
                  点竖条才展开那条批注；关掉全部标记就是“纯净阅读”（F1）。 -->
             <template v-for="(p, i) in readParas" :key="i">
-              <p class="ce-read-p"
-                 :class="{ 'ce-read-h': p.head, 'ce-has-mark': marks[i] && !p.head }">
-                <span v-if="marks[i] && !p.head" class="ce-mark-dot"
-                      :class="'mk-' + markKinds(marks[i])"
+              <p class="ce-read-p mt-0 mx-0 mb-[0.85em] [text-indent:2em]"
+                 :class="(p.head ? 'ce-read-h [text-indent:0] font-bold text-[1.3em] mt-0 mx-0 mb-[1em] tracking-[0.02em]' : '') + (marks[i] && !p.head ? ' ce-has-mark relative' : '')">
+                <span v-if="marks[i] && !p.head" class="ce-mark-dot absolute left-[-11px] top-[0.35em] w-[3px] h-[1.15em] rounded-[2px] bg-[var(--warn)] cursor-pointer transition-[width] duration-[var(--motion-fast)]"
+                      :class="markDotClass(marks[i])"
                       :title="markTitle(marks[i])"
                       @click="markOpen = markOpen === i ? -1 : i"></span>
                 <template v-for="(sg, j) in segments(p.t)" :key="j">
-                  <span v-if="sg.hit" class="ce-name" :title="'看设定卡：' + sg.t" @click="pickName(sg.t)">{{ sg.t }}</span>
+                  <span v-if="sg.hit" class="ce-name cursor-pointer [text-indent:0] rounded-[2px]" :title="'看设定卡：' + sg.t" @click="pickName(sg.t)">{{ sg.t }}</span>
                   <template v-else>{{ sg.t }}</template>
                 </template>
               </p>
               <!-- 展开内容分两组，来源可分辨：作者批注（可标已处理）在上，
                    机器判据命中（只说明、不代你决定）在下。 -->
-              <div v-if="marks[i] && markOpen === i" class="ce-mark-note">
+              <div v-if="marks[i] && markOpen === i" class="ce-mark-note -mt-[0.4em] mx-0 mb-[1em] py-2 px-2.5 border-l-2 border-[color:var(--warn)] bg-[color-mix(in_srgb,_var(--warn)_8%,_transparent)] rounded-[0_var(--r-sm)_var(--r-sm)_0] text-[13px] leading-[1.6]">
                 <div v-for="w in marks[i].filter((x) => x.kind === 'ann')" :key="'a-' + w.item.id"
-                     class="ce-mark-item">
-                  <span class="ce-mark-para">第 {{ i + 1 }} 段</span>
-                  <span class="ce-mark-text">{{ w.item.note }}</span>
-                  <button class="btn btn-ghost ce-mark-act"
+                     class="ce-mark-item flex gap-2 items-baseline flex-wrap">
+                  <span class="ce-mark-para text-[12px] text-[color:var(--muted)]">第 {{ i + 1 }} 段</span>
+                  <span class="ce-mark-text flex-1 min-w-[160px] text-[color:var(--ink)]">{{ w.item.note }}</span>
+                  <button class="btn btn-ghost ce-mark-act h-6 py-0 px-2 text-[12px]"
                           title="标为已处理（正文一个字不动）"
                           @click="resolveAnnotation(w.item)">标为已处理</button>
                 </div>
                 <div v-for="w in marks[i].filter((x) => x.kind === 'judge')"
                      :key="'j-' + w.item.rule_id + '-' + w.item.sentence"
-                     class="ce-mark-item ce-mark-judge">
-                  <span class="ce-mark-para">第 {{ i + 1 }} 段</span>
-                  <span class="ce-mark-rule">{{ w.item.rule_name }}</span>
-                  <span class="ce-mark-text">{{ w.item.why || w.item.sentence }}</span>
+                     class="ce-mark-item ce-mark-judge flex gap-2 items-baseline flex-wrap mt-1.5 pt-1.5 border-[color:color-mix(in_srgb,_var(--accent)_35%,_transparent)]">
+                  <span class="ce-mark-para text-[12px] text-[color:var(--muted)]">第 {{ i + 1 }} 段</span>
+                  <span class="ce-mark-rule text-[12px] font-semibold text-[color:var(--accent)] whitespace-nowrap">{{ w.item.rule_name }}</span>
+                  <span class="ce-mark-text flex-1 min-w-[160px] text-[color:var(--ink)]">{{ w.item.why || w.item.sentence }}</span>
                 </div>
-                <div v-if="marks[i].some((x) => x.kind === 'judge')" class="ce-mark-foot">
+                <div v-if="marks[i].some((x) => x.kind === 'judge')" class="ce-mark-foot mt-1.5 text-[12px] text-[color:var(--muted)]">
                   机器只标出位置，算不算问题由你定；要改它就切到上一层按段提意见。
                 </div>
               </div>
             </template>
           </div>
-          <div v-else class="ce-paras">
+          <div v-else class="ce-paras flex-1 overflow-auto border border-solid border-[color:var(--border)] rounded-sm bg-[var(--field-inset)]">
             <div v-if="parasLoading" class="meta">读取段落…</div>
             <div v-else-if="!paras.length" class="meta">这一段没有可编辑的段落</div>
-            <div v-for="p in paras" :key="p.index" class="ce-para"
+            <div v-for="p in paras" :key="p.index" class="ce-para flex gap-2.5 py-2.5 px-3 cursor-pointer"
                  :class="{ on: selPara === p.index }" @click="pickPara(p)">
-              <span class="ce-para-no">{{ p.index + 1 }}</span>
-              <span class="ce-para-text">{{ p.text }}</span>
+              <span class="ce-para-no flex-none w-[26px] text-right text-[12px] text-[color:var(--muted)] pt-[3px]">{{ p.index + 1 }}</span>
+              <span class="ce-para-text flex-1 text-[14px] leading-[1.85] whitespace-pre-wrap">{{ p.text }}</span>
             </div>
           </div>
         </div>
@@ -1338,39 +1363,39 @@ onUnmounted(() => {
           <!-- 待改清单（2026-11-25）：中栏右缘一条可收起的细栏。
                为什么不做成第三栏：正文只有 660，再并一列就把字挤没了。
                收起时只留 28px 竖排数字，点开滑出 260px；清单内容就是未收口的批注。 -->
-          <aside v-if="embedded && annOpen.length" class="ce-queue" :class="{ open: queueOpen }">
-            <button class="ce-queue-h" :title="queueOpen ? '收起待改清单' : '展开待改清单（' + annOpen.length + ' 条）'"
+          <aside v-if="embedded && annOpen.length" class="ce-queue flex-none flex items-stretch min-w-0" :class="{ open: queueOpen }">
+            <button class="ce-queue-h flex-none w-7 bg-[var(--field-dim)] text-[color:var(--muted)] cursor-pointer p-0 flex items-center justify-center rounded-[0_8px_8px_0]" :title="queueOpen ? '收起待改清单' : '展开待改清单（' + annOpen.length + ' 条）'"
                     @click="queueOpen = !queueOpen">
-              <span class="ce-queue-h-t">待改 {{ annOpen.length }}</span>
+              <span class="ce-queue-h-t [writing-mode:vertical-rl] text-[12px] tracking-[0.08em]">待改 {{ annOpen.length }}</span>
             </button>
-            <div v-if="queueOpen" class="ce-queue-body">
-              <div class="ce-queue-title">待改清单 · 共 {{ annOpen.length }} 条</div>
-              <div v-for="a in annOpen" :key="a.id" class="ce-queue-item">
+            <div v-if="queueOpen" class="ce-queue-body w-[260px] min-w-0 overflow-y-auto py-2.5 px-3 bg-[var(--field-dim)] flex flex-col gap-2 rounded-[0_8px_8px_0]">
+              <div class="ce-queue-title text-[12px] text-[color:var(--muted)]">待改清单 · 共 {{ annOpen.length }} 条</div>
+              <div v-for="a in annOpen" :key="a.id" class="ce-queue-item flex flex-col gap-[3px] py-2 px-[9px] border border-solid border-[color:var(--border)] rounded-sm bg-[var(--card)] text-[13px] leading-[1.55]">
                 <b>第 {{ (a.current_index ?? a.para_index) + 1 }} 段</b>
                 <span>{{ a.note }}</span>
-                <button class="btn btn-ghost ce-queue-act" @click="jumpToAnnotation(a)">跳到这段</button>
+                <button class="btn btn-ghost ce-queue-act self-start h-6 py-0 px-2 text-[12px]" @click="jumpToAnnotation(a)">跳到这段</button>
               </div>
-              <div v-if="dsp.exists && dsp.items.length" class="ce-queue-cands">
-                <div class="ce-queue-title">派单候选 · {{ dsp.items.length }} 段</div>
-                <div v-for="it in dsp.items" :key="it.id" class="ce-cand" :class="it.status">
+              <div v-if="dsp.exists && dsp.items.length" class="ce-queue-cands flex flex-col gap-2">
+                <div class="ce-queue-title text-[12px] text-[color:var(--muted)]">派单候选 · {{ dsp.items.length }} 段</div>
+                <div v-for="it in dsp.items" :key="it.id" class="ce-cand flex flex-col gap-1 py-2.5 px-3 border border-solid border-[color:var(--border)] rounded-sm bg-[var(--card)] text-[13px] leading-[1.55] mt-2.5" :class="it.status">
                   <b>第 {{ it.para + 1 }} 段</b>
-                  <span class="ce-cand-note">{{ it.note }}</span>
-                  <div class="ce-cand-after">{{ it.after }}</div>
-                  <div class="ce-cand-acts">
+                  <span class="ce-cand-note text-[12px] text-[color:var(--muted)]">{{ it.note }}</span>
+                  <div class="ce-cand-after text-[color:var(--ink)] max-h-24 overflow-auto py-1.5 px-[7px] rounded-[6px] bg-[color-mix(in_srgb,_var(--ok)_8%,_transparent)]">{{ it.after }}</div>
+                  <div class="ce-cand-acts flex gap-1.5 items-center flex-wrap">
                     <button class="btn btn-primary" :disabled="it.status !== 'open'"
                             @click="adoptCand(it)">采用</button>
                     <button class="btn" :disabled="it.status !== 'open'"
                             @click="rejectCand(it)">驳回</button>
-                    <span v-if="it.status !== 'open'" class="ce-cand-st">
+                    <span v-if="it.status !== 'open'" class="ce-cand-st text-[12px] text-[color:var(--muted)]">
                       {{ it.status === "adopted" ? "已采用" : "已驳回" }}
                     </span>
                   </div>
                 </div>
               </div>
-              <div class="ce-queue-foot">
-                <button class="btn btn-primary ce-queue-send" :disabled="!annOpen.length"
+              <div class="ce-queue-foot mt-auto text-[12px] text-[color:var(--muted)] leading-[1.6]">
+                <button class="btn btn-primary ce-queue-send w-full" :disabled="!annOpen.length"
                         @click="openDispatch">派单改写（{{ annOpen.length }} 段）</button>
-                <span class="ce-queue-hint">一次调用改多段：分 3 次调用的钱，一次花完。</span>
+                <span class="ce-queue-hint text-[12px] text-[color:var(--muted)] leading-[1.5]">一次调用改多段：分 3 次调用的钱，一次花完。</span>
               </div>
             </div>
           </aside>
@@ -1379,35 +1404,35 @@ onUnmounted(() => {
              （本章出场 / 大纲 / 七维），再并一列卡会变成四列“一堆重叠的卡片”
              （2026-11-05 用户实测原话）。编辑模式让正文吃满宽度；
              “段落批注”与“阅读”（点名字看卡）才需要这一列。 -->
-        <div v-if="(!embedded || mode !== 'edit') && sideOpen" class="ce-side">
+        <div v-if="(!embedded || mode !== 'edit') && sideOpen" class="ce-side flex-none w-[300px] overflow-auto flex flex-col gap-3">
           <!-- 设定卡（2026-11-05）：阅读模式点名字后出现在这里。
                与正文同屏，不跳页 —— 否则“查一下这个人是谁”要先离开这一章。 -->
-          <div v-if="cardNow" class="ce-side-block ce-card">
-            <div class="ce-side-title">
+          <div v-if="cardNow" class="ce-side-block ce-card py-2.5 px-3 border border-solid border-[color:var(--border)] rounded-sm">
+            <div class="ce-side-title font-semibold mb-1.5">
               <span class="pill">{{ cardNow.kind }}</span>
               {{ cardNow.label }}
               <span v-if="cardNow.alias" class="meta">（别名 {{ cardNow.alias }}）</span>
             </div>
-            <div v-for="(kv, i) in cardNow.lines" :key="i" class="ce-card-row">
+            <div v-for="(kv, i) in cardNow.lines" :key="i" class="ce-card-row text-[13px] leading-[1.65] mt-1">
               <b>{{ kv[0] }}</b><span>{{ kv[1] }}</span>
             </div>
             <div v-if="!cardNow.lines.length" class="meta">这张卡没有可展示的字段（设定集里只登记了名字）。</div>
-            <button class="mini ce-card-close" @click="cardSel = ''">关闭卡片</button>
+            <button class="mini ce-card-close mt-2" @click="cardSel = ''">关闭卡片</button>
           </div>
-          <div class="ce-side-block">
-            <div class="ce-side-title">这一层</div>
+          <div class="ce-side-block py-2.5 px-3 border border-solid border-[color:var(--border)] rounded-sm">
+            <div class="ce-side-title font-semibold mb-1.5">这一层</div>
             <div class="meta">{{ LAYER_LABEL[layer] }} · {{ LAYER_HINT[layer] }}</div>
             <div class="meta">字数 {{ words }}<span v-if="target[0]"> / 目标 {{ target[0] }}–{{ target[1] }}</span></div>
             <div v-if="mtimeText" class="meta">最后写入 {{ mtimeText }}</div>
-            <div v-if="currentLayer && layer !== currentLayer" class="ce-tip">
+            <div v-if="currentLayer && layer !== currentLayer" class="ce-tip mt-1.5 py-1.5 px-2 text-[13px] leading-[1.6] border-l-2 border-[color:var(--warn)] bg-[rgba(184,_134,_11,_0.08)]">
               当前稿是“{{ LAYER_LABEL[currentLayer] }}”。你正在改的是{{ LAYER_LABEL[layer] }}，
               批注功能对它关闭（会在“{{ LAYER_LABEL[currentLayer] }}”上改错段）。
             </div>
-            <div v-if="warn" class="ce-warn">{{ warn }}</div>
+            <div v-if="warn" class="ce-warn mt-1.5 py-1.5 px-2 text-[13px] leading-[1.6] border-l-2 border-[color:var(--warn)] bg-[rgba(184,_134,_11,_0.08)]">{{ warn }}</div>
           </div>
 
-          <div class="ce-side-block">
-            <div class="ce-side-title">段落批注</div>
+          <div class="ce-side-block py-2.5 px-3 border border-solid border-[color:var(--border)] rounded-sm">
+            <div class="ce-side-title font-semibold mb-1.5">段落批注</div>
             <template v-if="!canBatch">
               <div class="meta">切到“{{ LAYER_LABEL[currentLayer] }}”层才能批注。</div>
             </template>
@@ -1416,12 +1441,12 @@ onUnmounted(() => {
               <div class="meta" v-else>
                 已选第 <b>{{ selPara + 1 }}</b> 段（{{ paras[selPara] ? paras[selPara].chars : 0 }} 字）
               </div>
-              <div class="ce-quick">
-                <button v-for="q in QUICK_EDITS" :key="q.label" class="mini ce-quick-btn"
+              <div class="ce-quick flex flex-wrap gap-1 items-center mt-1 mx-0 mb-1.5">
+                <button v-for="q in QUICK_EDITS" :key="q.label" class="mini ce-quick-btn text-[12px] py-0.5 px-1.5"
                         :disabled="refining || selPara === null || (props.selfEngine && !quickFillOnly)"
                         :title="props.selfEngine ? SELF_HINT : (q.text + '（点一下就直接改，结果先给你看，采用才进正文）')"
                         @click="quickEdit(q)">{{ q.label }}</button>
-                <label class="ce-quick-toggle" title="勾上以后，点档位只把意见填进输入框，不提交（想改字时用）">
+                <label class="ce-quick-toggle inline-flex items-center gap-[3px] text-[12px] text-[color:var(--muted)] cursor-pointer" title="勾上以后，点档位只把意见填进输入框，不提交（想改字时用）">
                   <input type="checkbox" :checked="quickFillOnly"
                          @change="setQuickFillOnly($event.target.checked)" />
                   只填入
@@ -1430,16 +1455,16 @@ onUnmounted(() => {
                   ? "点档位只填进下面的框，改完自己点“让 AI 只改这一段”"
                   : "点一下就改这一段（先出候选，点“采用”才进正文）" }}</span>
               </div>
-              <textarea v-model="feedback" class="ce-feedback" :disabled="refining"
+              <textarea v-model="feedback" class="ce-feedback w-full h-24 mt-2 py-2 px-2.5 resize-y text-[13px] leading-[1.7] border border-solid border-[color:var(--border)] rounded-[6px] bg-[var(--field-inset)] text-[color:var(--ink)]" :disabled="refining"
                         placeholder="这一段要怎么改？例如：把结尾的总结句删掉，改成她没说出口的动作描写。"></textarea>
-              <button class="mini primary ce-batch-btn"
+              <button class="mini primary ce-batch-btn mt-2 w-full"
                       :disabled="refining || selPara === null || props.selfEngine"
                       :title="props.selfEngine ? '当前引擎是自任务（engine: self，不调模型），段落重写要用模型。切到 direct / DSH 再用。' : ''"
                       @click="submitRefine()">
                 {{ refining ? ("重写中… 已 " + fmtElapsed(refineElapsed)) : "让 AI 只改这一段" }}
               </button>
               <!-- 只为记下来、不交给模型（B5）：批注以前写完就没了 -->
-              <button class="mini ce-batch-btn" :disabled="refining || selPara === null || !feedback.trim()"
+              <button class="mini ce-batch-btn mt-2 w-full" :disabled="refining || selPara === null || !feedback.trim()"
                       title="只记下来：不调用模型、不改正文，稍后在这块列表里回看"
                       @click="saveAnnotation">只记下这条批注</button>
               <div v-if="refining" class="meta">只重写选中的那一段；生成的是**候选**，你点“采用”才写进正文。</div>
@@ -1447,11 +1472,11 @@ onUnmounted(() => {
                    2026-11-11 补第三个动作“回到上一版”：历史一直在存，入口原来在“精修”页签
                    —— 承诺与按钮分居两屏。现在整块的条件是 cand || histOpen：采用之后
                    候选没了，历史仍可展开（“后悔”最常发生在点完采用之后）。 -->
-              <div v-if="cand || histOpen" class="ce-cand">
-                <div class="ce-cand-head">
+              <div v-if="cand || histOpen" class="ce-cand flex flex-col gap-1 py-2.5 px-3 border border-solid border-[color:var(--border)] rounded-sm bg-[var(--card)] text-[13px] leading-[1.55] mt-2.5">
+                <div class="ce-cand-head flex items-center gap-2 flex-wrap mb-2">
                   <b v-if="cand">这一段：改前 / 改后</b>
                   <b v-else>这一段的历史</b>
-                  <span v-if="cand && activeRec && activeRec.ok === false" class="ce-cand-bad">
+                  <span v-if="cand && activeRec && activeRec.ok === false" class="ce-cand-bad text-[color:var(--bad)] text-[13px]">
                     还不能采用：{{ (activeRec.reasons || []).join("；") }}</span>
                   <span class="spacer"></span>
                   <button v-if="cand" class="mini" :disabled="candBusy" @click="loadCandidate"
@@ -1470,14 +1495,14 @@ onUnmounted(() => {
                 </div>
                 <!-- 多候选（2026-11-13，L2）：点一次出一条，最多留 3 条。多一条的代价是
                     你自己再点一次 —— 不搞“一次调用出两条”（那等于每次点击翻倍花钱）。 -->
-                <div v-if="cand && candList.length >= 1" class="ce-cand-pick">
-                  <span class="ce-ctx-k">候选</span>
+                <div v-if="cand && candList.length >= 1" class="ce-cand-pick flex flex-wrap gap-[5px] items-center mt-1.5 mx-0 mb-0.5">
+                  <span class="ce-ctx-k text-[12px] text-[color:var(--muted)]">候选</span>
                   <button v-for="(c, i) in candList" :key="c.cid || i"
-                          class="mini ce-cand-tab"
+                          class="mini ce-cand-tab text-[12px] py-px px-2"
                           :class="{ on: (pickCid || (cand.rec && cand.rec.cid)) === c.cid }"
                           :title="i === candList.length - 1 ? '最新这条（大多数时候就是刚生成的那条）' : '第 ' + (i + 1) + ' 条候选'"
                           @click="pickCid = c.cid">
-                    {{ i + 1 }}<span v-if="i === candList.length - 1" class="ce-cand-new">最新</span>
+                    {{ i + 1 }}<span v-if="i === candList.length - 1" class="ce-cand-new ml-1 text-[11px] text-[color:var(--muted)]">最新</span>
                   </button>
                   <!-- 一次调用就出多条（2026-11-14，P0-1）：切换没有任何花费，
                        不再要求作者“再点一次同一个档位”去换一条（那是把花钱当可控性）。 -->
@@ -1486,64 +1511,64 @@ onUnmounted(() => {
                 <!-- 模型先复述“它理解要改什么”（2026-11-17，P1-6）：以前作者只能对着 diff
                      猜模型有没有听懂意见。模型没写就**显式**标“未复述”——不许静默空白，
                      空白会让作者以为模型理解了。 -->
-                <div v-if="cand" class="ce-cand-intent">
-                  <span class="ce-ctx-k">模型的理解</span>
-                  <span v-if="activeRec && activeRec.intent" class="ce-intent-text">{{ activeRec.intent }}</span>
-                  <span v-else class="ce-intent-missing">未复述（模型没先说它打算改什么，只能对着下面的 diff 自己判断）</span>
+                <div v-if="cand" class="ce-cand-intent flex gap-2 items-baseline mt-1.5 text-[13px]">
+                  <span class="ce-ctx-k text-[12px] text-[color:var(--muted)]">模型的理解</span>
+                  <span v-if="activeRec && activeRec.intent" class="ce-intent-text leading-[1.6]">{{ activeRec.intent }}</span>
+                  <span v-else class="ce-intent-missing text-[color:var(--warn)]">未复述（模型没先说它打算改什么，只能对着下面的 diff 自己判断）</span>
                 </div>
-                <div v-if="cand" class="ce-ctx-row">
+                <div v-if="cand" class="ce-ctx-row flex flex-wrap gap-[5px] items-center mt-2 mx-0 mb-1">
                   <template v-if="ctxItems.length">
-                    <span class="ce-ctx-k">这次带了</span>
-                    <span v-for="c in ctxOn" :key="c.key" class="ce-ctx" :title="c.note">{{ c.label }}</span>
-                    <span v-for="c in ctxOff" :key="c.key" class="ce-ctx off" :title="c.note">没带{{ c.label }}</span>
-                    <span v-if="ctxNote" class="ce-ctx-note" :title="ctxNote">这次没带：{{ ctxNote }}</span>
+                    <span class="ce-ctx-k text-[12px] text-[color:var(--muted)]">这次带了</span>
+                    <span v-for="c in ctxOn" :key="c.key" class="ce-ctx text-[12px] py-0.5 px-2 rounded-[9px] cursor-help font-medium border border-solid border-[color:color-mix(in_srgb,_var(--accent)_55%,_var(--border))] bg-[color-mix(in_srgb,_var(--accent)_14%,_transparent)]" :title="c.note">{{ c.label }}</span>
+                    <span v-for="c in ctxOff" :key="c.key" class="ce-ctx off text-[12px] py-0.5 px-2 rounded-[9px] cursor-help font-medium border border-solid border-[color:color-mix(in_srgb,_var(--accent)_55%,_var(--border))] bg-[color-mix(in_srgb,_var(--accent)_14%,_transparent)]" :title="c.note">没带{{ c.label }}</span>
+                    <span v-if="ctxNote" class="ce-ctx-note basis-full text-[12px] text-[color:var(--muted)] mt-0.5 cursor-help" :title="ctxNote">这次没带：{{ ctxNote }}</span>
                   </template>
                   <span v-else class="meta">（这次没有上下文说明）</span>
                 </div>
-                <div v-if="cand" class="ce-diff">
-                  <div class="ce-diff-col">
-                    <div class="ce-diff-t">改前<span v-if="candDiff.before.some(s => s.del)" class="ce-diff-k">（划掉的是这段被删的字）</span></div>
+                <div v-if="cand" class="ce-diff grid grid-cols-2 gap-2.5">
+                  <div class="ce-diff-col border border-solid border-[color:var(--border)] rounded-[6px] py-2 px-2.5 bg-[var(--bg)]">
+                    <div class="ce-diff-t text-[12px] text-[color:var(--muted)] tracking-[0.08em]">改前<span v-if="candDiff.before.some(s => s.del)" class="ce-diff-k ml-1.5 tracking-normal text-[11px] opacity-80">（划掉的是这段被删的字）</span></div>
                     <p><span v-for="(s, i) in candDiff.before" :key="'b' + i"
-                             :class="{ 'ce-del': s.del }">{{ s.text }}</span></p>
+                             :class="s.del ? 'ce-del line-through [text-decoration-color:var(--bad)] bg-[color-mix(in_srgb,_var(--bad)_14%,_transparent)] rounded-[2px]' : ''">{{ s.text }}</span></p>
                   </div>
-                  <div class="ce-diff-col">
-                    <div class="ce-diff-t">改后<span v-if="candDiff.after.some(s => s.ins)" class="ce-diff-k">（标出来的是新加的字）</span></div>
+                  <div class="ce-diff-col border border-solid border-[color:var(--border)] rounded-[6px] py-2 px-2.5 bg-[var(--bg)]">
+                    <div class="ce-diff-t text-[12px] text-[color:var(--muted)] tracking-[0.08em]">改后<span v-if="candDiff.after.some(s => s.ins)" class="ce-diff-k ml-1.5 tracking-normal text-[11px] opacity-80">（标出来的是新加的字）</span></div>
                     <p><span v-for="(s, i) in candDiff.after" :key="'a' + i"
-                             :class="{ 'ce-ins': s.ins }">{{ s.text }}</span></p>
+                             :class="s.ins ? 'ce-ins bg-[color-mix(in_srgb,_var(--ok)_22%,_transparent)] rounded-[2px]' : ''">{{ s.text }}</span></p>
                   </div>
                 </div>
                 <div v-if="cand" class="meta">采用 = 换进正文（旧版进段落历史，用“回到上一版”就地退）；放弃 = 正文一个字不动。</div>
                 <!-- 冲突摊开、不覆盖（2026-11-15，Papilot ⑧）：候选出来之后这一段被改过。 -->
-                <div v-if="conflict" class="ce-conflict">
-                  <div class="ce-conflict-head">
+                <div v-if="conflict" class="ce-conflict mt-2 p-2 rounded-[6px] border border-solid border-[color:var(--warn)] bg-[color-mix(in_srgb,_var(--warn)_10%,_transparent)]">
+                  <div class="ce-conflict-head flex items-baseline gap-2 flex-wrap mb-1.5">
                     <b>这一段在你出候选之后变过</b>
-                    <span class="ce-conflict-note">没有覆盖 —— 直接采用会把你现在写的内容换掉</span>
+                    <span class="ce-conflict-note text-[13px] font-semibold text-[color:var(--ink-warn)]">没有覆盖 —— 直接采用会把你现在写的内容换掉</span>
                   </div>
-                  <div class="ce-diff">
-                    <div class="ce-diff-col">
-                      <div class="ce-diff-t">现在的正文</div>
+                  <div class="ce-diff grid grid-cols-2 gap-2.5">
+                    <div class="ce-diff-col border border-solid border-[color:var(--border)] rounded-[6px] py-2 px-2.5 bg-[var(--bg)]">
+                      <div class="ce-diff-t text-[12px] text-[color:var(--muted)] tracking-[0.08em]">现在的正文</div>
                       <p>{{ conflict.current }}</p>
                     </div>
-                    <div class="ce-diff-col">
-                      <div class="ce-diff-t">候选基于的正文</div>
+                    <div class="ce-diff-col border border-solid border-[color:var(--border)] rounded-[6px] py-2 px-2.5 bg-[var(--bg)]">
+                      <div class="ce-diff-t text-[12px] text-[color:var(--muted)] tracking-[0.08em]">候选基于的正文</div>
                       <p>{{ conflict.before }}</p>
                     </div>
                   </div>
-                  <div class="ce-conflict-acts">
+                  <div class="ce-conflict-acts flex gap-2 flex-wrap mt-1.5">
                     <button class="mini primary" :disabled="candBusy" @click="regenAfterConflict">按现在的正文重新出候选</button>
                     <button class="mini danger" :disabled="candBusy" @click="applyCandidate(true)">仍然采用（覆盖这段）</button>
                     <button class="mini" @click="conflict = null">先不决定</button>
                   </div>
                 </div>
-                <div v-if="histOpen" class="ce-hist">
+                <div v-if="histOpen" class="ce-hist mt-2.5 pt-2">
                   <div v-if="!paraHist.length" class="meta">
                     这一段还没有历史版本 —— 采用过、回退过才会留下。
                   </div>
-                  <div v-for="h in paraHist" :key="h.id" class="ce-hist-item">
+                  <div v-for="h in paraHist" :key="h.id" class="ce-hist-item flex items-center gap-2 flex-wrap py-[5px] px-0">
                     <span class="pill">h{{ h.id }}</span>
                     <span class="meta">{{ h.timestamp }}</span>
                     <span class="meta">{{ h.original_chars }} → {{ h.rewritten_chars }} 字</span>
-                    <span class="ce-hist-text" :title="h.original">{{ cut(h.original, 40) }}</span>
+                    <span class="ce-hist-text flex-1 min-w-[120px] text-[13px] text-[color:var(--muted)] overflow-hidden text-ellipsis whitespace-nowrap" :title="h.original">{{ cut(h.original, 40) }}</span>
                     <button class="mini" :disabled="histBusy"
                             :class="{ danger: histConfirm === h.id }"
                             :title="'恢复到 h' + h.id + ' 的改前版本；当前这段会先存成一条新历史'"
@@ -1556,10 +1581,10 @@ onUnmounted(() => {
             </template>
           </div>
 
-          <div class="ce-side-block">
-            <div class="ce-side-title">
+          <div class="ce-side-block py-2.5 px-3 border border-solid border-[color:var(--border)] rounded-sm">
+            <div class="ce-side-title font-semibold mb-1.5">
               记下的批注
-              <span class="meta" v-if="ann.total">（{{ ann.total }} 条<template v-if="ann.missing"> · <b class="ce-ann-bad">{{ ann.missing }} 条已失效</b></template><template v-if="ann.drifted"> · {{ ann.drifted }} 条位置变了</template>）</span>
+              <span class="meta" v-if="ann.total">（{{ ann.total }} 条<template v-if="ann.missing"> · <b class="ce-ann-bad text-[color:var(--bad)]">{{ ann.missing }} 条已失效</b></template><template v-if="ann.drifted"> · {{ ann.drifted }} 条位置变了</template>）</span>
             </div>
             <div v-if="ann.loading" class="meta">读取中…</div>
             <div v-else-if="ann.msg" class="meta">{{ ann.msg }}</div>
@@ -1569,35 +1594,34 @@ onUnmounted(() => {
             <div v-else class="ce-ann-wrap stack">
               <!-- 分组（2026-11-17，P1-9）：先看“还没改的”，已收口的折叠起来自己展开。 -->
               <template v-for="g in annGroups" :key="g.key">
-                <div class="ce-ann-group-t">
-                  {{ g.title }} <b class="ce-ann-group-n">{{ g.items.length }}</b> 条
-                  <button v-if="g.key === 'done'" class="mini ce-ann-group-btn"
+                <div class="ce-ann-group-t flex items-center gap-1.5 mt-1.5 text-[12px] text-[color:var(--muted)]">
+                  {{ g.title }} <b class="ce-ann-group-n text-[color:var(--ink,_inherit)]">{{ g.items.length }}</b> 条
+                  <button v-if="g.key === 'done'" class="mini ce-ann-group-btn py-0 px-1.5 text-[12px]"
                           @click="annDoneOpen = !annDoneOpen">
                     {{ annDoneOpen ? "收起" : "展开" }}
                   </button>
                   <span v-if="g.key === 'open' && !g.items.length" class="meta">（都收口了）</span>
                 </div>
-                <div v-if="g.key === 'open' || annDoneOpen" class="ce-ann-list">
-                  <div v-for="a in g.items" :key="a.id" class="ce-ann"
-                       :class="{ bad: a.status === 'missing', warn: a.drift && a.status !== 'missing',
-                                 done: a.status === 'resolved' }">
-                    <div class="ce-ann-head">
+                <div v-if="g.key === 'open' || annDoneOpen" class="ce-ann-list flex flex-col gap-1.5 mt-1">
+                  <div v-for="a in g.items" :key="a.id" class="ce-ann py-1.5 px-2 border border-solid border-[color:var(--border)] rounded-[7px] flex flex-col gap-1"
+                       :class="annClass(a)">
+                    <div class="ce-ann-head flex items-center gap-1.5 flex-wrap text-[12px]">
                       <!-- 一键跳到段落（P1-9）：以前只能自己滚到左边数第几段。 -->
-                      <button class="pill ce-ann-jump" :disabled="a.status === 'missing'"
+                      <button class="pill ce-ann-jump cursor-pointer font-[family-name:'Source_Han_Serif_SC',serif]" :disabled="a.status === 'missing'"
                               :title="a.status === 'missing' ? '引用的原句已改/已删，跳不过去'
                                                              : '跳到这一段（在正文里选中它）'"
                               @click="jumpToAnnotation(a)">第 {{ (a.para_index || 0) + 1 }} 段</button>
                       <span class="meta">{{ a.created_at }}</span>
-                      <span v-if="a.status === 'missing'" class="ce-ann-bad">引用的原句已改/已删</span>
-                      <span v-else-if="a.drift" class="ce-ann-warn">{{ a.why || "位置变了" }}</span>
+                      <span v-if="a.status === 'missing'" class="ce-ann-bad text-[color:var(--bad)]">引用的原句已改/已删</span>
+                      <span v-else-if="a.drift" class="ce-ann-warn text-[color:var(--warn)]">{{ a.why || "位置变了" }}</span>
                       <span v-if="a.status === 'resolved'" class="meta">· 已处理<template
                         v-if="a.resolved_by === 'apply'">（采用候选时收口）</template></span>
                     </div>
-                    <div class="ce-ann-note">{{ a.note }}</div>
-                    <div class="ce-ann-quote" v-if="a.current_text">
+                    <div class="ce-ann-note text-[13px] leading-[1.6]">{{ a.note }}</div>
+                    <div class="ce-ann-quote text-[12px] leading-[1.5] text-[color:var(--muted)]" v-if="a.current_text">
                       现在这一段：{{ a.current_text.slice(0, 60) }}…
                     </div>
-                    <div class="ce-ann-acts">
+                    <div class="ce-ann-acts flex items-center gap-1.5 flex-wrap mt-1">
                       <!-- 批注 → 改稿（2026-11-14，P0-2）：这条批注就是意见，只改它指的那一段；
                            生成的候选带 annotation_id，点批注能只看它引起的改动。 -->
                       <button v-if="a.status !== 'missing'" class="mini primary"
@@ -1625,17 +1649,17 @@ onUnmounted(() => {
             </div>
           </div>
 
-          <div class="ce-side-block">
-            <div class="ce-side-title">这一章的改动<span v-if="wlog.length" class="ce-wlog-num">{{ wlog.length }}</span></div>
+          <div class="ce-side-block py-2.5 px-3 border border-solid border-[color:var(--border)] rounded-sm">
+            <div class="ce-side-title font-semibold mb-1.5">这一章的改动<span v-if="wlog.length" class="ce-wlog-num ml-1.5 text-[12px] py-0 px-[5px] rounded-sm bg-[color-mix(in_srgb,_var(--accent)_18%,_transparent)] text-[color:var(--ink-accent)]">{{ wlog.length }}</span></div>
             <div v-if="!wlog.length" class="meta">
               还没有记录 —— 改过这一段（手改 / 采用候选 / 回退）之后这里会列出时间与来源。
             </div>
             <!-- 固定两行，字段位置不动（目检 2026-11-15 提的：来源短的那条会挤到第一行，
                  三条记录读起来不一致）。 -->
-            <div v-for="(e, i) in wlog" :key="i" class="ce-wlog">
+            <div v-for="(e, i) in wlog" :key="i" class="ce-wlog flex flex-col gap-0.5 py-1 px-0">
               <div class="ce-wlog-l1">
                 <span class="meta">{{ String(e.at || '').slice(5, 16) }}</span>
-                <span class="ce-wlog-note">{{ e.note || "改动" }}</span>
+                <span class="ce-wlog-note text-[13px] text-[color:var(--ink)]">{{ e.note || "改动" }}</span>
               </div>
               <div class="ce-wlog-l2">
                 <span v-if="e.paragraph !== null && e.paragraph !== undefined" class="meta">第 {{ e.paragraph + 1 }} 段</span>
@@ -1645,8 +1669,8 @@ onUnmounted(() => {
             <button class="mini" :disabled="wlogBusy" @click="loadWriteLog">刷新</button>
           </div>
 
-          <div class="ce-side-block">
-            <div class="ce-side-title">说明</div>
+          <div class="ce-side-block py-2.5 px-3 border border-solid border-[color:var(--border)] rounded-sm">
+            <div class="ce-side-title font-semibold mb-1.5">说明</div>
             <div class="meta">
               保存只写文件：不改阶段状态、不打分、不跑体检。旧稿会自动留底，用“章节 → 历史”可回退。
             </div>
@@ -1657,373 +1681,103 @@ onUnmounted(() => {
   </div>
 </template>
 
-<style scoped>
-.ce { position: relative; width: min(1280px, 96vw); height: min(88vh, 900px); display: flex; flex-direction: column; }
-/* 内联形态（审阅台中栏）：尺寸由父容器决定，不设遮罩 */
-.ce-embed { flex: 1; min-width: 0; min-height: 0; display: flex; }
-.ce-embedded { width: 100%; height: 100%; min-height: 0; }
-/* 内联进审阅台时，中栏本来就只有 1fr，再让侧卡占 300px 会把正文压到 400px 宽
-   （2026-11-05 截图目检：正文区不宽反而一堆辅助卡，正是“更难用”的来源）。
-   内联形态把侧卡收到 240、内边距收到 8px，正文多出约 100px。 */
+<style>
+/* ============================================================================
+   ChapterEditor 的样式（2026-11-29，F4 �� scoped CSS 迁到 Tailwind 工具类）
+   ----------------------------------------------------------------------------
+   363 行 / 158 条规则里，**139 条已迁到模板上的工具类**（旧类名全部保留，
+   它们是 e2e 的定位钩子）。这里只剩 **31 条无法用工具类表达**的规则，分四类：
+
+   ① 后代选择器（15 条）：`.ce-cand b` / `.ce-diff-col p` / `.ce-wlog-l1`
+      这类要按“子元素”定位，模板里对应的是裸标签或 v-for 生成的元素，
+      没有稳定的类名可挂。逐个子元素补类会把“父容器才知道的意图”写散。
+   ② 复合选择器（10 条）：`.ce-para.on` / `.ce-ctx.off` / `.ce-ann.bad`
+      —— 模板里这些类名是由状态拼出来的（`:class="it.status"` 等），
+      静态挂不上；它们的选择器优先级本来就够，留 CSS 比改成 JS 函数更稳。
+   ③ 伪类状态（8 条）：`:hover` / `:last-child` / `:disabled` / `:focus-visible`。
+      Tailwind 变体可以写（hover: / last: / disabled:），但本仓从未用过这个范式，
+      为一条规则引入新写法，风险大于收益。
+   ④ 媒体查询（1 条）：`.ce-diff` 在窄屏改单列 —— 工具类要写成
+      `max-[900px]:grid-cols-1`，同样属于新范式。
+
+   ⚠️ 为什么这里不是 `<style scoped>`：scoped 会给每条规则加 `[data-v-xxx]`
+   属性选择器，而 ① 类选择器里的裸标签（`b` / `p` / `button`）在 scoped 下
+   依然能命中，只是多一层属性过滤；去掉 scoped 后它们变成**全局规则**。
+   安全性由 `.ce-*` 前缀保证 —— 实测全仓只有本组件用 `ce-` 前缀的类名
+   （`grep -rl "ce-read|ce-textarea|ce-dispatch" console/src` 只命中本文件），
+   唯一的裸标签规则 `.ce-conflict-acts button` 也带前缀，不会外溢。
+
+   ⚠️ 迁出时丢掉的唯一一条：`code { font-size: 12px }`（模板里零引用）——
+   模板里没有任何 `<code>` 标签（实测 0 处），是历史遗留的死规则。
+   ============================================================================ */
+
 .ce-embedded .ce-body { padding: 8px 10px 10px; gap: 8px; }
 .ce-embedded .ce-side { width: 240px; gap: 8px; }
-/* 快捷改法在**内联侧栏**里只有 240px 宽：4 个按钮按 12px 字号会挤到第二行，
-   留一个孤零零的“往下续”很难看（2026-11-08 截图目检）。11px + 紧内边距一行放得下。 */
-.ce-quick { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin: 4px 0 6px; }
-.ce-quick-btn { font-size: 12px; padding: 2px 6px; }
-.ce-quick-toggle { display: inline-flex; align-items: center; gap: 3px; font-size: 12px; color: var(--muted); cursor: pointer; }
-.ce-layer-pills { display: inline-flex; gap: 6px; margin-left: 4px; flex-shrink: 0; }
-/* 派单确认覆盖层（2026-11-25）：盖住中栏，不盖整页 —— 它是“这一章的派单”，
-   不是全局操作；同时保留左右两栏可见，方便对照着看清单。 */
-.ce-dispatch-mask {
-  position: absolute; inset: 0; z-index: 45;
-  background: color-mix(in srgb, var(--ink) 24%, transparent);
-  display: flex; align-items: center; justify-content: center; padding: 16px;
-}
-.ce-dispatch {
-  width: min(560px, 100%); max-height: 100%; display: flex; flex-direction: column;
-  background: var(--card); border: 1px solid var(--border); border-radius: var(--r-lg);
-  box-shadow: var(--shadow);
-}
-.ce-dispatch-head {
-  display: flex; align-items: center; gap: 8px; padding: 10px 14px;
-  border-bottom: 1px solid var(--border); font-size: 13px;
-}
-.ce-dispatch-body { overflow-y: auto; padding: 12px 14px; display: flex; flex-direction: column; gap: 14px; }
-.ce-dispatch-k { font-size: 12px; color: var(--muted); margin-bottom: 6px; letter-spacing: 0.04em; }
-.ce-dispatch-row {
-  display: flex; gap: 8px; align-items: baseline; padding: 6px 0;
-  border-bottom: 1px dashed var(--border); font-size: 13px;
-}
-.ce-dispatch-no { flex: none; font-size: 12px; color: var(--warn); white-space: nowrap; }
-.ce-dispatch-note { color: var(--ink); line-height: 1.55; }
-.ce-dispatch-line { font-size: 13px; line-height: 1.7; color: var(--ink); }
 .ce-dispatch-line b { font-variant-numeric: tabular-nums; }
-.ce-dispatch-foot {
-  display: flex; align-items: center; gap: 8px; padding: 10px 14px;
-  border-top: 1px solid var(--border); flex-wrap: wrap;
-}
-.ce-dispatch-warn { flex: 1; min-width: 180px; font-size: 12px; color: var(--warn); line-height: 1.5; }
-.ce-queue-send { width: 100%; }
-.ce-queue-hint { font-size: 12px; color: var(--muted); line-height: 1.5; }
-
-/* 选区动作带：贴着选区浮出，用完即走。 */
-.ce-selbar {
-  position: fixed; z-index: 40; display: flex; align-items: center; gap: 6px;
-  padding: 6px 8px; border-radius: 10px;
-  background: var(--card); border: 1px solid var(--border); box-shadow: var(--shadow);
-  max-width: 360px;
-}
-.ce-selbar-no { font-size: 12px; color: var(--warn); white-space: nowrap; }
-.ce-selbar-in {
-  width: 200px; height: 26px; border-radius: 6px;
-  border: 1px solid var(--border); background: var(--field); color: var(--ink);
-  font-size: 13px; padding: 0 8px;
-}
 .ce-selbar-in:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .ce-selbar .btn { height: 26px; padding: 0 9px; font-size: 12px; }
-
-/* 待改清单细栏（2026-11-25）：内联进审阅台时才出现。
-   收起 28px、展开 260px，是 `.ce-body` 的**真实列**（不是浮层）——
-   浮层会盖住正文，而这里正文字宽只有 660，盖一半等于不能用。 */
-.ce-queue {
-  flex: none; display: flex; align-items: stretch;
-  border-left: 1px solid var(--border); min-width: 0;
-}
-.ce-queue-h {
-  flex: none; width: 28px; border: 0; background: var(--field-dim); color: var(--muted);
-  cursor: pointer; padding: 0; display: flex; align-items: center; justify-content: center;
-  border-radius: 0 8px 8px 0;
-}
 .ce-queue-h:hover { color: var(--accent); }
-.ce-queue-h-t { writing-mode: vertical-rl; font-size: 12px; letter-spacing: 0.08em; }
-.ce-queue-body {
-  width: 260px; min-width: 0; overflow-y: auto; padding: 10px 12px;
-  background: var(--field-dim); display: flex; flex-direction: column; gap: 8px;
-  border-radius: 0 8px 8px 0;
-}
-.ce-queue-title { font-size: 12px; color: var(--muted); }
-.ce-queue-item {
-  display: flex; flex-direction: column; gap: 3px; padding: 8px 9px;
-  border: 1px solid var(--border); border-radius: 8px; background: var(--card);
-  font-size: 13px; line-height: 1.55;
-}
 .ce-queue-item b { font-size: 12px; color: var(--warn); font-weight: 600; }
-.ce-queue-act { align-self: flex-start; height: 24px; padding: 0 8px; font-size: 12px; }
-.ce-queue-cands { display: flex; flex-direction: column; gap: 8px; }
-.ce-cand {
-  display: flex; flex-direction: column; gap: 4px; padding: 8px 9px;
-  border: 1px solid var(--border); border-radius: 8px; background: var(--card);
-  font-size: 13px; line-height: 1.55;
-}
 .ce-cand b { font-size: 12px; color: var(--ink-accent); font-weight: 600; }
-.ce-cand-note { font-size: 12px; color: var(--muted); }
-.ce-cand-after {
-  color: var(--ink); max-height: 96px; overflow: auto;
-  padding: 6px 7px; border-radius: 6px;
-  background: color-mix(in srgb, var(--ok) 8%, transparent);
-}
-.ce-cand-acts { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .ce-cand-acts .btn { height: 24px; padding: 0 9px; font-size: 12px; }
-.ce-cand-st { font-size: 12px; color: var(--muted); }
 .ce-cand.adopted { opacity: 0.6; }
-.ce-queue-foot { margin-top: auto; font-size: 12px; color: var(--muted); line-height: 1.6; }
-
-.ce-head-info,
-.ce-head-acts {
-  display: flex; align-items: center; gap: 8px;
-  flex-wrap: wrap; width: 100%; min-width: 0;
-}
-.ce-head-acts { padding-top: 6px; border-top: 1px solid var(--border); }
-.ce-head-info { row-gap: 6px; }
-.ce-pill { padding: 2px 8px; }
-/* 选中态与全局同一条语言（2026-11-25 作者定）：中性反色 = 你在这一层；
-   强调色填充只留给“现在就点这个”的主按钮，两者不再长得一样。 */
 .ce-pill.on { background: var(--ink); color: var(--bg); border-color: transparent; }
-.ce-pill-n { opacity: 0.75; margin-left: 4px; font-size: 12px; }
-.ce-wordbadge { margin-left: 10px; font-size: 13px; color: var(--muted, #888); white-space: nowrap; }
-.ce-wordbadge.low {
-  color: var(--warn, #b8860b); background: rgba(201, 162, 106, 0.18);
-  border: 1px solid var(--warn, #b8860b); border-radius: 999px;
-  padding: 1px 8px; font-weight: 600;
-}
-.ce-wordbadge.high { color: var(--warn, #b8860b); }
-.ce-wordbadge.ok { color: var(--ok, #2e8b57); }
-.ce-dirty { margin-left: 8px; font-size: 13px; color: var(--warn, #b8860b); }
 .ce-empty, .ce-err { padding: 24px; }
-.ce-err { color: var(--bad); }
-
-.ce-body { flex: 1; display: flex; min-height: 0; gap: 12px; padding: 10px 12px 12px; }
-.ce-main { flex: 1; min-width: 0; display: flex; }
-.ce-edit-wrap { flex: 1; display: flex; }
-/* 正文测量上限（B7，2026-11-06；L1-a2，2026-11-25 改为令牌）
-   原来写死 730px / 15px，靠“730÷15≈46 汉字”这条注释维持口径 —— 一旦改字号，
-   注释就变成谎话（实测 15px 下是 46 汉字/行，不是注释以外任何人以为的数）。
-   现在：行宽 = `--read-measure`（40em，随字号走），字号 = `--fs-read`（17px）。
-   40em 在 17px 下 = 680px，正好 40 个汉字 —— 作者 2026-11-25 定的口径，
-   与他在 Word 里改稿时把字调大是同一件事（他说“实际改稿时文字差不多也这么大”）。 */
-.ce-textarea {
-  flex: 1; width: 100%; max-width: var(--read-measure); margin: 0 auto; resize: none; padding: 14px 16px;
-  font-family: "Source Han Serif SC", "Noto Serif SC", "Songti SC", serif;
-  font-size: var(--fs-read); line-height: var(--lh-read);
-  border: 1px solid var(--border); border-radius: 8px;
-  background: var(--field-inset, #fff); color: var(--ink);
-}
-/* 阅读模式（2026-11-05）：与编辑态同一套排版，正文可点名字。
-   L1-a2：字号/行高/行宽一律走令牌，读与写两态用同一档 —— 否则“读着舒服、
-   一进编辑就变小”这种落差，正是改稿时最烦的那种不一致。 */
-.ce-read {
-  flex: 1; min-width: 0; overflow: auto; padding: 12px 16px;
-  max-width: var(--read-measure); margin: 0 auto;
-  border: 1px solid var(--border); border-radius: 8px;
-  background: var(--field-inset, #fff);
-  font-family: "Source Han Serif SC", "Noto Serif SC", "Songti SC", serif;
-  font-size: var(--fs-read); line-height: var(--lh-read); color: var(--ink);
-}
-/* 行内标记（2026-11-25，总账 F1/F2）
-   竖条与批注块都**不参与行内排版**：竖条绝对定位在左边距里，
-   关掉标记（.ce-pure）时行高行宽与纯净正文逐像素一致 —— 这是 F2 的验收线。
-   颜色用 --warn：批注是“待办”，不是错误；用红色会把作者的笔记读成报错。 */
-.ce-has-mark { position: relative; }
-.ce-mark-dot {
-  position: absolute; left: -11px; top: 0.35em;
-  width: 3px; height: 1.15em; border-radius: 2px;
-  background: var(--warn); cursor: pointer;
-  transition: width var(--motion-fast);
-}
 .ce-mark-dot:hover { width: 5px; }
-/* 两类标记必须能分辨（2026-11-29，F2 收口）：批注是作者的待办（琥珀），
-   判据是机器的提示（青）。同段两类都有时用**双色渐变**，一眼看出两种都在。
-   颜色只换色相，不动尺寸 —— F1/F2 的验收线是“行高行宽一个像素都不变”。
-   ⚠ 判据竖条不用 `background: var(--accent)` 实心（那会让“强调色用满 = 没有强调”，
-   test_ui_style_rules【2】会拦）：这里用柔色底 + 强调色描边，视觉照样分得开。 */
-.ce-mark-dot.mk-judge {
-  background: var(--accent-soft);
-  box-shadow: inset 2px 0 0 var(--accent);
-}
-.ce-mark-dot.mk-both {
-  background: linear-gradient(to bottom, var(--warn) 0 50%, var(--accent-soft) 50% 100%);
-}
-.ce-pure .ce-mark-dot,
-.ce-pure .ce-mark-note { display: none; }
-.ce-mark-note {
-  margin: -0.4em 0 1em; padding: 8px 10px;
-  border-left: 2px solid var(--warn);
-  background: color-mix(in srgb, var(--warn) 8%, transparent);
-  border-radius: 0 var(--r-sm) var(--r-sm) 0;
-  font-size: 13px; line-height: 1.6;
-}
-.ce-mark-item { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
-.ce-mark-para { font-size: 12px; color: var(--muted); }
-.ce-mark-text { flex: 1; min-width: 160px; color: var(--ink); }
-.ce-mark-act { height: 24px; padding: 0 8px; font-size: 12px; }
-/* 判据命中的那一行：青色左边线 + 规则名，和作者批注在同一块里也能分得开 */
-.ce-mark-judge {
-  margin-top: 6px; padding-top: 6px;
-  border-top: 1px dashed color-mix(in srgb, var(--accent) 35%, transparent);
-}
-.ce-mark-rule {
-  font-size: 12px; font-weight: 600; color: var(--accent);
-  white-space: nowrap;
-}
-.ce-mark-foot { margin-top: 6px; font-size: 12px; color: var(--muted); }
-.ce-mark-warn {
-  margin-bottom: 8px; padding: 6px 8px; border-radius: var(--r-sm);
-  border: 1px solid var(--warn);
-  background: color-mix(in srgb, var(--warn) 10%, transparent);
-  color: var(--ink);
-}
-.ce-read-hint { margin-bottom: 8px; }
-.ce-read-p { margin: 0 0 0.85em; text-indent: 2em; }
-/* 冲突块（Papilot ⑧）：用中性的警示色，不做成错误红 —— 这不是失败，是要你选 */
-.ce-conflict {
-  margin-top: 8px; padding: 8px; border-radius: 6px;
-  border: 1px solid var(--warn);
-  background: color-mix(in srgb, var(--warn) 10%, transparent);
-}
-.ce-conflict-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
 .ce-conflict-head b { color: var(--ink-warn); }
-.ce-conflict-note { font-size: 13px; font-weight: 600; color: var(--ink-warn); }
-.ce-conflict-acts { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
-/* 按钮别被窄栏切掉字（目检 2026-11-15）：宁可换行，不要截断 */
 .ce-conflict-acts button { white-space: nowrap; max-width: 100%; }
-.ce-read-h { text-indent: 0; font-weight: 700; font-size: 1.3em; margin: 0 0 1em; letter-spacing: 0.02em; }
-/* 设定名高亮（2026-11-08 改，0.9.1 验收第 15 条）。
-   原来给每个名字都加“虚线下划线 + 淡紫底”—— 一页正文里几十条横线，
-   读起来像校样符号，作者原话：“这种东西就不该在任何正经文本里出现，完全不符合书面用法”。
-   现在默认**与正文一模一样**（不画线、不改底色），只在鼠标移上去时才提示可点；
-   可点与否由光标 + 面板顶部的说明（共 N 个可点名）承担，不靠给正文画线。 */
-.ce-name {
-  cursor: pointer; text-indent: 0; border-radius: 2px;
-}
-.ce-name:hover {
-  background: rgba(155, 143, 196, 0.16);
-  box-shadow: inset 0 -1px 0 rgba(155, 143, 196, 0.55);
-}
-/* 改一段的候选对比（P1-5）：两栏并排，窄了就上下堆 */
-.ce-cand { border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; margin-top: 10px; }
-.ce-cand-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+.ce-name:hover { background: rgba(155, 143, 196, 0.16); box-shadow: inset 0 -1px 0 rgba(155, 143, 196, 0.55); }
 .ce-cand-head .spacer { flex: 1; }
-.ce-cand-bad { color: var(--bad, #c77); font-size: 13px; }
-.ce-diff { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-@media (max-width: 900px) { .ce-diff { grid-template-columns: 1fr; } }
-.ce-diff-col { border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; background: var(--bg); }
 .ce-diff-col p { margin: 6px 0 0; font-size: 13px; line-height: 1.75; white-space: pre-wrap; }
-.ce-diff-t { font-size: 12px; color: var(--muted); letter-spacing: 0.08em; }
-.ce-diff-k { margin-left: 6px; letter-spacing: 0; font-size: 11px; opacity: 0.8; }
-/* 字符级差异（2026-11-13）：改前划掉被删的字，改后给新加的字上底色。
-   用主题变量 + color-mix —— 暗色主题下硬编码色值会看不清（GUI 交互纪律③）。 */
-.ce-del { text-decoration: line-through; text-decoration-color: var(--bad);
-          background: color-mix(in srgb, var(--bad) 14%, transparent); border-radius: 2px; }
-.ce-ins { background: color-mix(in srgb, var(--ok) 22%, transparent); border-radius: 2px; }
-/* 上下文 chiclets（2026-11-13，L2）：说清这次改一段带了什么 —— 作者不用猜模型读了什么。
-   off = 这一项这次没有（缺文件），灰掉而不是假装带了。 */
-.ce-ctx-row { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; margin: 8px 0 4px; }
-.ce-ctx-k { font-size: 12px; color: var(--muted); }
-.ce-ctx {
-  font-size: 12px; padding: 2px 8px; border-radius: 9px; cursor: help; font-weight: 500;
-  border: 1px solid color-mix(in srgb, var(--accent) 55%, var(--border));
-  background: color-mix(in srgb, var(--accent) 14%, transparent);
-}
-.ce-ctx.off { border-style: dashed; border-color: var(--border); background: transparent;
-              color: var(--muted); font-weight: 400; margin-left: 8px; }
-.ce-ctx-note {
-  flex-basis: 100%; font-size: 12px; color: var(--muted); margin-top: 2px; cursor: help;
-}
-/* 候选选择器（2026-11-13）：一条一个按钮，最新那条带“最新”。 */
-.ce-cand-pick { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; margin: 6px 0 2px; }
-.ce-ann-acts { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
-.ce-cand-tab { font-size: 12px; padding: 1px 8px; }
+.ce-ctx.off { border-style: dashed; border-color: var(--border); background: transparent; color: var(--muted); font-weight: 400; margin-left: 8px; }
 .ce-cand-tab.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 18%, transparent); }
-.ce-cand-new { margin-left: 4px; font-size: 11px; color: var(--muted); }
-/* 段落历史（2026-11-11）：一行一版，就地回退。刻意不用表格 —— 侧栏很窄，表格会横滚。 */
-.ce-hist { margin-top: 10px; border-top: 1px dashed var(--border); padding-top: 8px; }
-.ce-hist-item {
-  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
-  padding: 5px 0; border-bottom: 1px solid var(--border);
-}
 .ce-hist-item:last-child { border-bottom: none; }
-.ce-hist-text {
-  flex: 1; min-width: 120px; font-size: 13px; color: var(--muted);
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
-.ce-card { border-color: rgba(155, 143, 196, 0.6); }
-.ce-card-row { font-size: 13px; line-height: 1.65; margin-top: 4px; }
 .ce-card-row b { display: inline-block; min-width: 34px; color: var(--muted); font-weight: 600; }
-.ce-card-close { margin-top: 8px; }
-.ce-paras {
-  flex: 1; overflow: auto; border: 1px solid var(--border); border-radius: 8px;
-  background: var(--field-inset, #fff);
-}
-.ce-para {
-  display: flex; gap: 10px; padding: 10px 12px; cursor: pointer;
-  border-bottom: 1px solid var(--border);
-}
 .ce-para:hover { background: rgba(107, 138, 253, 0.06); }
 .ce-para.on { background: rgba(107, 138, 253, 0.16); }
-.ce-para-no {
-  flex: none; width: 26px; text-align: right; font-size: 12px;
-  color: var(--muted, #888); padding-top: 3px;
-}
-.ce-para-text { flex: 1; font-size: 14px; line-height: 1.85; white-space: pre-wrap; }
-
-.ce-side { flex: none; width: 300px; overflow: auto; display: flex; flex-direction: column; gap: 12px; }
-.ce-side-block {
-  padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px;
-}
-.ce-wlog-num { margin-left: 6px; font-size: 12px; padding: 0 5px; border-radius: 8px;
-  background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--ink-accent); }
-.ce-wlog { display: flex; flex-direction: column; gap: 2px; padding: 4px 0;
-  border-bottom: 1px dashed var(--border); }
 .ce-wlog-l1, .ce-wlog-l2 { display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; }
 .ce-wlog:last-of-type { border-bottom: 0; }
-.ce-wlog-note { font-size: 13px; color: var(--ink); }
-.ce-side-title { font-weight: 600; margin-bottom: 6px; }
-.ce-tip {
-  margin-top: 6px; padding: 6px 8px; font-size: 13px; line-height: 1.6;
-  border-left: 2px solid var(--warn, #b8860b); background: rgba(184, 134, 11, 0.08);
-}
-.ce-warn {
-  margin-top: 6px; padding: 6px 8px; font-size: 13px; line-height: 1.6;
-  border-left: 2px solid var(--warn, #b8860b); background: rgba(184, 134, 11, 0.08);
-}
-.ce-feedback {
-  width: 100%; height: 96px; margin-top: 8px; padding: 8px 10px; resize: vertical;
-  font-size: 13px; line-height: 1.7;
-  border: 1px solid var(--border); border-radius: 6px;
-  background: var(--field-inset, #fff); color: var(--ink);
-}
-.ce-batch-btn { margin-top: 8px; width: 100%; }
-/* 记下的批注（B5）：失效的必须**看得见**（红），位置变了是提醒（黄）。 */
-.ce-ann-list { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; }
-/* 分组标题（2026-11-17，P1-9）：未收口在前，已收口折叠 —— 一眼能看出还剩几条要改。 */
-.ce-ann-group-t { display: flex; align-items: center; gap: 6px; margin-top: 6px;
-  font-size: 12px; color: var(--muted, #888); }
-.ce-ann-group-n { color: var(--ink, inherit); }
-.ce-ann-group-btn { padding: 0 6px; font-size: 12px; }
-.ce-ann-jump { border: 0; cursor: pointer; font-family: inherit; }
+
+/* 设定卡：边框色比普通侧栏卡更明显（原 .ce-card 规则）。
+   与 .ce-side-block 同挂一个元素时靠后声明覆盖边框色 —— 两个相同优先级的
+   border-[color] 工具类谁生效取决于 Tailwind 输出顺序，不可控，所以留 CSS。 */
+.ce-card { border-color: rgba(155, 143, 196, 0.6); }
 .ce-ann-jump:disabled { cursor: default; opacity: 0.6; }
-/* 模型对意见的理解（P1-6）：有就显示原话，没有就显式标“未复述”。 */
-.ce-cand-intent { display: flex; gap: 8px; align-items: baseline; margin-top: 6px; font-size: 13px; }
-.ce-intent-text { line-height: 1.6; }
-.ce-intent-missing { color: var(--warn, #b8860b); }
-.ce-ann {
-  padding: 6px 8px; border: 1px solid var(--border); border-radius: 7px;
-  display: flex; flex-direction: column; gap: 4px;
-}
 .ce-ann.bad { border-color: var(--bad); background: rgba(200, 60, 60, 0.06); }
-.ce-ann.warn { border-color: var(--warn, #b8860b); background: rgba(184, 134, 11, 0.06); }
+.ce-ann.warn { border-color: var(--warn); background: rgba(184, 134, 11, 0.06); }
 .ce-ann.done { opacity: 0.6; }
-.ce-ann-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 12px; }
-.ce-ann-note { font-size: 13px; line-height: 1.6; }
-.ce-ann-quote { font-size: 12px; line-height: 1.5; color: var(--muted, #888); }
-.ce-ann-bad { color: var(--bad); }
-.ce-ann-warn { color: var(--warn, #b8860b); }
-.ce-ann-alert { color: var(--bad); border-color: var(--bad); }
-.ce-ann-alert.warn { color: var(--warn, #b8860b); border-color: var(--warn, #b8860b); }
-.ce-ok {
-  margin-top: 8px; padding: 6px 8px; font-size: 13px;
-  border-left: 2px solid var(--ok, #2e8b57); background: rgba(46, 139, 87, 0.1);
-}
-code { font-size: 12px; }
+.ce-ann-alert.warn { color: var(--warn); border-color: var(--warn); }
+
+/* 三档尺寸互有覆盖关系（.ce 定尺寸、.ce-embed / .ce-embedded 各改一档），
+   迁成工具类会丢掉“谁覆盖谁”的顺序，所以留在 CSS 里 —— 这三条没有可复用的
+   工具类表达（w-full 与 w-[min(1280px,96vw)] 同时存在时，谁赢取决于声明顺序）。 */
+.ce { position: relative; width: min(1280px, 96vw); height: min(88vh, 900px); display: flex; flex-direction: column; }
+.ce-embed { flex: 1; min-width: 0; min-height: 0; display: flex; }
+.ce-embedded { width: 100%; height: 100%; min-height: 0; }
+
+
+/* ---------------------------------------------------------------
+   方向边框（2026-11-29，F4）：**必须留在 CSS 里**，不能用 Tailwind 工具类表达。
+   为什么（真机实测，不是推断）：
+     `border-b-[1px]` 只写 border-bottom-width；而 CSS 规定
+     border-style 为 none 时宽度不渲染 → 线不出现。
+     补 `border-dashed` / `border-solid` 后 style 有了，但**其他三边**的宽度
+     回落到 medium = 3px（实测 `3px / 3px / 1px / 3px`）。
+     补 `border-0` 归零更糟：`.border-0` 的输出顺序在 `border-b-[1px]` **之后**，
+     把所有方向（含想要的那条）都压成 0px（实测，两种 class 书写顺序都试过）。
+   → 结论：方向边框只能写成完整 CSS 声明，放这里。
+   --------------------------------------------------------------- */
+.ce-head-acts { border-top: 1px solid var(--border); }
+.ce-dispatch-head { border-bottom: 1px solid var(--border); }
+.ce-dispatch-row { border-bottom: 1px dashed var(--border); }
+.ce-dispatch-foot { border-top: 1px solid var(--border); }
+.ce-mark-judge { border-top: 1px dashed color-mix(in srgb, var(--accent) 35%, transparent); }
+.ce-para { border-bottom: 1px solid var(--border); }
+.ce-queue { border-left: 1px solid var(--border); }
+.ce-hist { border-top: 1px dashed var(--border); }
+.ce-hist-item { border-bottom: 1px solid var(--border); }
+.ce-wlog { border-bottom: 1px dashed var(--border); }
+
+/* 窄屏：改前/改后两栏并排会挤到看不见，改成上下堆。 */
+@media (max-width: 900px) { .ce-diff { grid-template-columns: 1fr; } }
 </style>
