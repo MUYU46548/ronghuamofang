@@ -13,6 +13,7 @@ const { decidePortTakeover, takeoverDetail, shouldKeepWaiting,
         decideStartupPort, isOursProcess } = require("./portTakeover");
 // 审批门一次性迁移（2026-11-24）：纯函数模块，node 可直测
 const { migrateRequireApproval } = require("./gateMigrate");
+const { planCaliberAlign, alignCaliberText } = require("./caliberMigrate");
 // 提示词升级判据（2026-11-28）：纯函数，node 可直测。见 main/promptRefresh.js 头注释。
 const promptRefreshMod = require("./promptRefresh");
 // 项目根显式解析（2026-10-04 Step 4c 根修）：纯函数模块，node 可直测
@@ -934,6 +935,47 @@ function migrateGate4(cfgDir) {
                 + "备份 system.yaml.bak-gate4）");
   } catch (e) {
     console.warn("[console] 审批门迁移跳过（不影响启动）:", e && e.message);
+  }
+}
+
+/** 把判定口径的 J01/J02 对齐到写作区间（只在口径**从未被作者改过**时动手）。
+ *
+ *  为什么需要（2026-11-29）：`nfctl check` 一直报“判定口径与写作区间同源”——
+ *  老工作区的 data/judge/caliber.json 是按 2026-10-29 的出厂值 5000/9000 生成的，
+ *  而今天的出厂值是 4000/7200。界面上的双向联动只在**有人动手改**时才触发，
+ *  作者从没改过字数，所以联动一次都没跑过，caliber 就永远停在旧出厂值。
+ *  caliber.upgrade() 救不了：它只补 producer/settled_by，不改数值。
+ *
+ *  安全边界：calibrated=true 或 history 非空（= 作者动过）→ 一个字都不动。
+ *  动之前留 .bak-caliber；失败不阻断启动。
+ */
+function migrateCaliber(docRoot) {
+  try {
+    const dir = path.join(docRoot, "data", "judge");
+    const p = path.join(dir, "caliber.json");
+    if (!fs.existsSync(p)) return;                     // 还没生成：首次判定时按出厂建
+    const cfgP = path.join(docRoot, SEED_CONFIG_DIR, "system.yaml");
+    if (!fs.existsSync(cfgP)) return;
+    const cfgsrc = fs.readFileSync(cfgP, "utf8");
+    // 只取 chapter.target_words（轻量，不整份 parse —— 保住注释与用户排版）
+    const m = cfgsrc.match(/^\s*target_words\s*:\s*\[([^\]]*)\]/m);
+    if (!m) return;
+    const tw = m[1].split(",").map((x) => parseInt(x.trim(), 10))
+      .filter((n) => Number.isFinite(n));
+    if (tw.length < 2) return;
+    const src = fs.readFileSync(p, "utf8");
+    let doc;
+    try { doc = JSON.parse(src); } catch (e) { return; }   // 读不出来就别碰
+    const plan = planCaliberAlign(doc, tw);
+    if (!plan) return;                                 // 没动过才有 plan
+    const r = alignCaliberText(src, plan);
+    if (!r.changed) return;
+    fs.writeFileSync(p + ".bak-caliber", src, "utf8");
+    fs.writeFileSync(p, r.text, "utf8");
+    console.log("[console] 判定口径：J01/J02 已对齐写作区间 "
+                + "(" + tw[0] + "-" + tw[1] + "，备份 caliber.json.bak-caliber)");
+  } catch (e) {
+    console.warn("[console] 判定口径对齐跳过（不影响启动）:", e && e.message);
   }
 }
 
@@ -2020,6 +2062,10 @@ app.whenReady().then(async () => {
   // （seedWorkspace 只补缺失文件），所以阶段 4 那道新门必须在这里单独迁一次 ——
   // 否则老用户永远看不到它，功能等于没做。放在 seedWorkspace 之后：首启时配置刚播下来。
   migrateGate4(path.join(getWorkspaceDir(), SEED_CONFIG_DIR));
+  // 判定口径对齐（2026-11-29）：与审批门同族 —— 工作区的 data/ 不会被升级覆盖，
+  // 旧出厂值 5000/9000 会一直留着，跟写作区间 4000-7200 对不上（同一章两个结论）。
+  // 只在口径从未被作者改过时动手（calibrated/history 是那道闸）。
+  migrateCaliber(getWorkspaceDir());
   // 2026-11-25：syncSkills() 已删（随包技能卡不再分发）
   const ws = getWorkspaceDir();
   const seedMarker = path.join(ws, ".seeded");
