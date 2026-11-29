@@ -512,6 +512,14 @@ onMounted(() => {
   loadPacing("current");
   loadDecompose();
 });
+
+/** 拆解候选的种类给出颜色（原来由 .k-dialogue/.k-action/.k-scene 承担）。 */
+function kindClass(kind) {
+  if (kind === "dialogue") return "text-[color:var(--warn)] border-[color:var(--warn)]";
+  if (kind === "action") return "text-[color:var(--ok)] border-[color:var(--ok)]";
+  if (kind === "scene") return "text-[color:var(--bad)] border-[color:var(--bad)]";
+  return "";
+}
 </script>
 
 <template>
@@ -535,7 +543,7 @@ onMounted(() => {
           默认<b>不注入</b>任何风格规格。选了才把对应文风块写进写作提示词
           —— 作者没选，系统不替你定腔调。
         </div>
-        <select v-model="styleRule.value" class="style-rule-select">
+        <select v-model="styleRule.value" class="style-rule-select mt-1.5 rounded-md border border-[color:var(--border)] bg-[color:var(--field)] px-2 py-1 text-[color:var(--ink)]">
           <option v-for="o in styleRule.options" :key="o.code" :value="o.code">
             {{ o.label }}</option>
         </select>
@@ -555,21 +563,21 @@ onMounted(() => {
           比给一整章更有效 —— 系统只抽 3 段当示例。粘贴后点“保存”即可，无需改配置。
         </div>
         <div class="meta ref-consent-line row-wrap">
-          <span v-if="refConsent.agreed" class="ref-ok">已同意样例稿使用声明</span>
-          <span v-else class="ref-warn">保存前需确认样稿使用声明（只放你有权使用的文本）</span>
-          <button class="mini ref-consent-btn" @click="refNoticeOpen = true">查看声明</button>
+          <span v-if="refConsent.agreed" class="ref-ok text-[color:var(--ok)]">已同意样例稿使用声明</span>
+          <span v-else class="ref-warn text-[color:var(--warn)]">保存前需确认样稿使用声明（只放你有权使用的文本）</span>
+          <button class="mini ref-consent-btn flex-none" @click="refNoticeOpen = true">查看声明</button>
         </div>
-        <textarea v-model="refText" class="style-ref-input" rows="12"
+        <textarea v-model="refText" class="style-ref-input my-2 mb-1.5 w-full resize-y rounded-[10px] border border-[color:var(--border)] bg-[color:var(--field)] px-3 py-2.5 font-[inherit] text-[13px] leading-[1.75] text-[color:var(--ink)] focus:border-[color:var(--accent)] focus:outline-none" rows="12"
                   placeholder="在这里粘贴正文（Ctrl+V）…"
                   @input="refDirty = true"></textarea>
-        <div class="meta ref-status" v-if="refState && refState.ok">
-          <span class="ref-path">{{ refState.path }}</span>
+        <div class="meta ref-status flex flex-wrap items-baseline gap-x-1.5 gap-y-1" v-if="refState && refState.ok">
+          <span class="ref-path font-mono text-xs text-[color:var(--muted)]">{{ refState.path }}</span>
           <span>· 有效正文 <b>{{ refState.prose_chars }}</b> 字（注入上限 {{ refState.limit }}）</span>
-          <span v-if="!refState.effective" class="ref-warn">· 不足 {{ refState.min_prose }} 字，暂不生效</span>
-          <span v-else class="ref-ok">· 已生效</span>
-          <span v-if="refState.truncated" class="ref-warn">
+          <span v-if="!refState.effective" class="ref-warn text-[color:var(--warn)]">· 不足 {{ refState.min_prose }} 字，暂不生效</span>
+          <span v-else class="ref-ok text-[color:var(--ok)]">· 已生效</span>
+          <span v-if="refState.truncated" class="ref-warn text-[color:var(--warn)]">
             · 超出上限 {{ refState.truncated }} 字，stage4 只注入前 {{ refState.limit }} 字</span>
-          <span v-if="refDirty" class="ref-warn">· 有未保存改动</span>
+          <span v-if="refDirty" class="ref-warn text-[color:var(--warn)]">· 有未保存改动</span>
         </div>
         <div class="meta ref-warn" v-else-if="refState && !refState.ok">
           读取失败：{{ refState.error }}
@@ -582,7 +590,7 @@ onMounted(() => {
           <h3>参考作品拆解</h3>
           <span class="spacer"></span>
           <span v-if="decConsent" class="meta">已同意声明</span>
-          <span v-else class="ref-warn">未同意声明，功能锁定</span>
+          <span v-else class="ref-warn text-[color:var(--warn)]">未同意声明，功能锁定</span>
         </div>
         <div class="meta">
           可选功能：分析一部<b>你有权使用</b>的作品，提取结构与节奏，喂给写作阶段当数值约束。
@@ -601,15 +609,15 @@ onMounted(() => {
           <div class="meta" v-if="decGuide.length" style="margin-top:8px;">
             <div v-for="(g, i) in decGuide" :key="i">· {{ g }}</div>
           </div>
-          <div v-if="decCands.length" class="dec-cands">
+          <div v-if="decCands.length" class="dec-cands mt-2.5 border-t border-dashed border-[color:var(--border)]">
             <div class="meta" style="margin:8px 0 6px;">
               候选 {{ decCands.length }} 条 · 已勾 <b>{{ pickedCount }}</b> 条
               —— <b>默认一条都不选</b>，勾了才会保存并随写作任务交给 DSH 去调模型
             </div>
-            <label v-for="c in decCands" :key="c.id" class="dec-cand">
+            <label v-for="c in decCands" :key="c.id" class="dec-cand flex items-start gap-2 rounded-md px-1 py-1.5 hover:bg-[color:var(--field-hover)]">
               <input type="checkbox" :checked="!!decPicked[c.id]" @change="togglePick(c.id)" />
-              <span class="dec-kind" :class="'k-' + c.kind">{{ c.kind }}</span>
-              <span class="dec-text">{{ c.text.slice(0, 90) }}{{ c.text.length > 90 ? "…" : "" }}</span>
+              <span class="dec-kind flex-none rounded border border-[color:var(--border)] bg-[color:var(--field)] px-1.5 py-px text-xs" :class="kindClass(c.kind)">{{ c.kind }}</span>
+              <span class="dec-text flex-1 text-[13px] leading-[1.6]">{{ c.text.slice(0, 90) }}{{ c.text.length > 90 ? "…" : "" }}</span>
               <span class="meta">{{ c.chars }} 字</span>
             </label>
             <div class="art-row" style="margin-top:8px;">
@@ -653,7 +661,7 @@ onMounted(() => {
             <option value="checked">checked</option>
             <option value="refined">refined</option>
           </select>
-          <label class="llm-toggle">
+          <label class="llm-toggle flex items-center gap-1 text-[13px] text-[color:var(--muted)]">
             <input type="checkbox" v-model="compareOn" /> 与范文对比风格偏差
           </label>
         </div>
@@ -663,7 +671,7 @@ onMounted(() => {
           <b>未配置时自动回退为分析项目章节</b>。
         </div>
 
-        <div v-if="note" class="note">{{ note }}</div>
+        <div v-if="note" class="note mt-2.5 rounded-lg bg-[rgba(155,143,196,0.12)] px-2.5 py-2 text-[13px] leading-[1.6] text-[color:var(--ink)]">{{ note }}</div>
         <div class="meta" style="margin-top: 6px;">
           范文在哪配：<b>本页下方“范文正文”</b>框直接粘贴并保存（不用改配置文件）。
           也支持从文件分析：选“指定文件”（.txt / .md / .docx）。
@@ -675,56 +683,56 @@ onMounted(() => {
       <template v-if="f && feat?.sufficient">
         <div class="card">
           <h4>概览 <span class="meta">— {{ feat.label }}（{{ feat.chars }} 字符）</span></h4>
-          <div class="stat-row">
-            <div class="cost-stat"><div class="stat-label">平均句长</div>
+          <div class="stat-row flex flex-wrap gap-3">
+            <div class="cost-stat min-w-[118px] flex-1 rounded-[10px] bg-[color:var(--bg)] px-3 py-2.5"><div class="stat-label">平均句长</div>
               <div class="stat-val">{{ num(sentLen.avg) }}</div>
-              <div class="stat-sub">σ={{ num(sentLen.std) }} · CV={{ num(sentLen.cv, 2) }}</div></div>
-            <div class="cost-stat"><div class="stat-label">节奏签名</div>
-              <div class="stat-val sm">{{ sentLen.signature || "-" }}</div>
-              <div class="stat-sub">长短交替 {{ num(sentLen.alternation, 2) }}</div></div>
-            <div class="cost-stat"><div class="stat-label">对话占比</div>
+              <div class="stat-sub text-xs text-[color:var(--muted)]">σ={{ num(sentLen.std) }} · CV={{ num(sentLen.cv, 2) }}</div></div>
+            <div class="cost-stat min-w-[118px] flex-1 rounded-[10px] bg-[color:var(--bg)] px-3 py-2.5"><div class="stat-label">节奏签名</div>
+              <div class="stat-val sm text-[15px]">{{ sentLen.signature || "-" }}</div>
+              <div class="stat-sub text-xs text-[color:var(--muted)]">长短交替 {{ num(sentLen.alternation, 2) }}</div></div>
+            <div class="cost-stat min-w-[118px] flex-1 rounded-[10px] bg-[color:var(--bg)] px-3 py-2.5"><div class="stat-label">对话占比</div>
               <div class="stat-val">{{ pct(f.dialogue_ratio) }}</div>
-              <div class="stat-sub">含无引号对白 {{ pct(f.speech?.spoken_ratio) }}</div></div>
-            <div class="cost-stat"><div class="stat-label">词汇丰富度</div>
+              <div class="stat-sub text-xs text-[color:var(--muted)]">含无引号对白 {{ pct(f.speech?.spoken_ratio) }}</div></div>
+            <div class="cost-stat min-w-[118px] flex-1 rounded-[10px] bg-[color:var(--bg)] px-3 py-2.5"><div class="stat-label">词汇丰富度</div>
               <div class="stat-val">{{ num(f.vocabulary?.mattr, 3) }}</div>
-              <div class="stat-sub">MATTR · TTR={{ num(f.vocabulary?.ttr, 3) }}</div></div>
-            <div class="cost-stat"><div class="stat-label">情感基调</div>
-              <div class="stat-val sm">{{ f.sentiment?.tone || "-" }}</div>
-              <div class="stat-sub">极性 {{ num(f.sentiment?.polarity, 2) }}</div></div>
+              <div class="stat-sub text-xs text-[color:var(--muted)]">MATTR · TTR={{ num(f.vocabulary?.ttr, 3) }}</div></div>
+            <div class="cost-stat min-w-[118px] flex-1 rounded-[10px] bg-[color:var(--bg)] px-3 py-2.5"><div class="stat-label">情感基调</div>
+              <div class="stat-val sm text-[15px]">{{ f.sentiment?.tone || "-" }}</div>
+              <div class="stat-sub text-xs text-[color:var(--muted)]">极性 {{ num(f.sentiment?.polarity, 2) }}</div></div>
           </div>
         </div>
 
-        <div class="grid-2col">
+        <div class="grid-2col grid gap-3 [grid-template-columns:repeat(auto-fit,minmax(320px,1fr))]">
           <div class="card">
             <h4>句长分布</h4>
-            <div class="kv"><span>最短 / 最长</span><b>{{ sentLen.min }} / {{ sentLen.max }} 字</b></div>
-            <div class="kv"><span>短句（&lt;15 字）占比</span><b>{{ pct(sentLen.short) }}</b></div>
-            <div class="meter"><div class="meter-in" :style="{ width: pct(sentLen.short) }"></div></div>
-            <div class="kv"><span>长句（&gt;40 字）占比</span><b>{{ pct(sentLen.long) }}</b></div>
-            <div class="meter"><div class="meter-in alt" :style="{ width: pct(sentLen.long) }"></div></div>
-            <div class="kv"><span>句子长短起伏（爆发度）</span><b>{{ num(sentLen.burstiness, 2) }}</b></div>
-            <div class="kv"><span>短句连发段数</span><b>{{ f.short_burst_count ?? "-" }}</b></div>
+            <div class="kv flex justify-between px-0 py-[3px] text-[13px] text-[color:var(--muted)]"><span>最短 / 最长</span><b>{{ sentLen.min }} / {{ sentLen.max }} 字</b></div>
+            <div class="kv flex justify-between px-0 py-[3px] text-[13px] text-[color:var(--muted)]"><span>短句（&lt;15 字）占比</span><b>{{ pct(sentLen.short) }}</b></div>
+            <div class="meter my-1 mb-2 h-[7px] overflow-hidden rounded bg-[color:var(--border)]"><div class="meter-in h-full rounded bg-[color:var(--accent)]" :style="{ width: pct(sentLen.short) }"></div></div>
+            <div class="kv flex justify-between px-0 py-[3px] text-[13px] text-[color:var(--muted)]"><span>长句（&gt;40 字）占比</span><b>{{ pct(sentLen.long) }}</b></div>
+            <div class="meter my-1 mb-2 h-[7px] overflow-hidden rounded bg-[color:var(--border)]"><div class="meter-in alt" :style="{ width: pct(sentLen.long) }"></div></div>
+            <div class="kv flex justify-between px-0 py-[3px] text-[13px] text-[color:var(--muted)]"><span>句子长短起伏（爆发度）</span><b>{{ num(sentLen.burstiness, 2) }}</b></div>
+            <div class="kv flex justify-between px-0 py-[3px] text-[13px] text-[color:var(--muted)]"><span>短句连发段数</span><b>{{ f.short_burst_count ?? "-" }}</b></div>
             <div class="meta">句数 {{ f.sentence_count }} · 段落 {{ f.paragraph_count }}</div>
           </div>
 
           <div class="card">
             <h4>连接词偏好</h4>
             <div v-if="!connectiveRows.length" class="empty">无数据</div>
-            <div v-for="r in connectiveRows" :key="r.name" class="bar-row row">
-              <span class="bar-label" :class="{ dom: r.dominant }">{{ r.name }}</span>
-              <div class="meter"><div class="meter-in" :style="{ width: r.w + '%' }"></div></div>
-              <span class="bar-val">{{ r.count }} 次 · {{ pct(r.ratio) }}</span>
+            <div v-for="r in connectiveRows" :key="r.name" class="bar-row row flex items-center gap-2">
+              <span class="bar-label w-[68px] text-[13px] text-[color:var(--muted)]" :class="{ dom: r.dominant }">{{ r.name }}</span>
+              <div class="meter my-1 mb-2 h-[7px] overflow-hidden rounded bg-[color:var(--border)]"><div class="meter-in h-full rounded bg-[color:var(--accent)]" :style="{ width: r.w + '%' }"></div></div>
+              <span class="bar-val w-24 text-right text-xs text-[color:var(--muted)]">{{ r.count }} 次 · {{ pct(r.ratio) }}</span>
             </div>
             <h4 style="margin-top:14px;">人称视角</h4>
-            <div v-for="r in personRows" :key="r.name" class="bar-row row">
-              <span class="bar-label" :class="{ dom: r.dominant }">{{ r.name }}</span>
-              <div class="meter"><div class="meter-in alt" :style="{ width: r.w + '%' }"></div></div>
-              <span class="bar-val">{{ r.count }} 次</span>
+            <div v-for="r in personRows" :key="r.name" class="bar-row row flex items-center gap-2">
+              <span class="bar-label w-[68px] text-[13px] text-[color:var(--muted)]" :class="{ dom: r.dominant }">{{ r.name }}</span>
+              <div class="meter my-1 mb-2 h-[7px] overflow-hidden rounded bg-[color:var(--border)]"><div class="meter-in alt" :style="{ width: r.w + '%' }"></div></div>
+              <span class="bar-val w-24 text-right text-xs text-[color:var(--muted)]">{{ r.count }} 次</span>
             </div>
           </div>
         </div>
 
-        <div class="grid-2col">
+        <div class="grid-2col grid gap-3 [grid-template-columns:repeat(auto-fit,minmax(320px,1fr))]">
           <div class="card">
             <h4>标点习惯</h4>
             <table class="cost-table">
@@ -735,34 +743,34 @@ onMounted(() => {
               </tbody>
             </table>
             <h4 style="margin-top:14px;">时间标记词</h4>
-            <div class="chips">
-              <span v-for="w in (f.temporal_markers?.top || [])" :key="w" class="chip">{{ w }}</span>
+            <div class="chips my-1 mb-1.5 flex flex-wrap gap-[5px]">
+              <span v-for="w in (f.temporal_markers?.top || [])" :key="w" class="chip rounded-full bg-[color:var(--accent-soft)] px-2 py-px text-[13px] text-[color:var(--ink)]">{{ w }}</span>
               <span v-if="!f.temporal_markers?.top?.length" class="meta">—</span>
             </div>
             <div class="meta">{{ f.temporal_markers?.count || 0 }} 次 · 密度
               {{ num(f.temporal_markers?.density_per_1k, 2) }}/千字</div>
             <h4 style="margin-top:14px;">语气词</h4>
-            <div class="chips">
-              <span v-for="w in (f.modality?.top || [])" :key="w" class="chip">{{ w }}</span>
+            <div class="chips my-1 mb-1.5 flex flex-wrap gap-[5px]">
+              <span v-for="w in (f.modality?.top || [])" :key="w" class="chip rounded-full bg-[color:var(--accent-soft)] px-2 py-px text-[13px] text-[color:var(--ink)]">{{ w }}</span>
               <span v-if="!f.modality?.top?.length" class="meta">—</span>
             </div>
           </div>
 
           <div class="card">
             <h4>高频表达与句式</h4>
-            <div class="chips">
-              <span v-for="w in (f.common_phrases || [])" :key="w" class="chip">{{ w }}</span>
+            <div class="chips my-1 mb-1.5 flex flex-wrap gap-[5px]">
+              <span v-for="w in (f.common_phrases || [])" :key="w" class="chip rounded-full bg-[color:var(--accent-soft)] px-2 py-px text-[13px] text-[color:var(--ink)]">{{ w }}</span>
               <span v-if="!f.common_phrases?.length" class="meta">—</span>
             </div>
-            <div class="kv" style="margin-top:10px;"><span>修辞密度（比喻 / 句）</span>
+            <div class="kv flex justify-between px-0 py-[3px] text-[13px] text-[color:var(--muted)]" style="margin-top:10px;"><span>修辞密度（比喻 / 句）</span>
               <b>{{ num(f.metaphor_density, 3) }}</b></div>
-            <div class="kv"><span>拟人密度（/ 句）</span><b>{{ num(f.personification_density, 3) }}</b></div>
-            <div class="kv"><span>关联词对密度（/ 句）</span><b>{{ num(f.correlative_density, 3) }}</b></div>
+            <div class="kv flex justify-between px-0 py-[3px] text-[13px] text-[color:var(--muted)]"><span>拟人密度（/ 句）</span><b>{{ num(f.personification_density, 3) }}</b></div>
+            <div class="kv flex justify-between px-0 py-[3px] text-[13px] text-[color:var(--muted)]"><span>关联词对密度（/ 句）</span><b>{{ num(f.correlative_density, 3) }}</b></div>
             <h4 style="margin-top:14px;">开头 / 结尾模式</h4>
-            <div class="kv"><span>以连接词开头</span><b>{{ pct(f.opening_patterns?.connective_start_ratio) }}</b></div>
-            <div class="kv"><span>以时间词开头</span><b>{{ pct(f.opening_patterns?.temporal_start_ratio) }}</b></div>
-            <div class="kv"><span>以对白开头</span><b>{{ pct(f.opening_patterns?.quote_start_ratio) }}</b></div>
-            <div class="kv"><span>句末语气词收尾</span><b>{{ pct(f.ending_patterns?.particle_end_ratio) }}</b></div>
+            <div class="kv flex justify-between px-0 py-[3px] text-[13px] text-[color:var(--muted)]"><span>以连接词开头</span><b>{{ pct(f.opening_patterns?.connective_start_ratio) }}</b></div>
+            <div class="kv flex justify-between px-0 py-[3px] text-[13px] text-[color:var(--muted)]"><span>以时间词开头</span><b>{{ pct(f.opening_patterns?.temporal_start_ratio) }}</b></div>
+            <div class="kv flex justify-between px-0 py-[3px] text-[13px] text-[color:var(--muted)]"><span>以对白开头</span><b>{{ pct(f.opening_patterns?.quote_start_ratio) }}</b></div>
+            <div class="kv flex justify-between px-0 py-[3px] text-[13px] text-[color:var(--muted)]"><span>句末语气词收尾</span><b>{{ pct(f.ending_patterns?.particle_end_ratio) }}</b></div>
             <div class="meta">逗号 {{ num(f.punctuation?.comma_per_sentence, 2) }}/句 ·
               问句 {{ pct(f.ending_patterns?.question_ratio) }} ·
               感叹 {{ pct(f.ending_patterns?.exclaim_ratio) }}</div>
@@ -779,13 +787,13 @@ onMounted(() => {
         </div>
         <div v-if="drift.skipped" class="empty">{{ drift.summary }}</div>
         <template v-else>
-          <div class="drift-summary" :class="{ bad: drift.drift_count > 0 }">{{ drift.summary }}</div>
+          <div class="drift-summary rounded-lg bg-[color-mix(in_srgb,var(--ok)_12%,transparent)] px-2.5 py-2 text-[13px] text-[color-mix(in_srgb,var(--ok)_72%,var(--ink))]" :class="{ bad: drift.drift_count > 0 }">{{ drift.summary }}</div>
           <table v-if="drift.drifts?.length" class="cost-table" style="margin-top:8px;">
             <thead><tr><th>维度</th><th>范文</th><th>本章</th><th>偏差</th></tr></thead>
             <tbody>
               <tr v-for="d in drift.drifts" :key="d.dimension">
                 <td>{{ d.dimension }}</td><td>{{ d.ref_text }}</td><td>{{ d.output_text }}</td>
-                <td :class="d.drift_pct > 0 ? 'bad-val' : 'ok-val'">
+                <td :class="d.drift_pct > 0 ? 'text-[color:var(--bad)]' : 'text-[color:var(--ok)]'">
                   {{ d.drift_pct > 0 ? "+" : "" }}{{ d.drift_pct }}%
                 </td>
               </tr>
@@ -828,25 +836,25 @@ onMounted(() => {
       <template v-else>
         <div class="card">
           <h4>字数分布</h4>
-          <div class="bars-plot">
-            <div class="bars">
-              <div v-for="b in pacingBars" :key="b.n" class="bar-col"
+          <div class="bars-plot relative pb-4">
+            <div class="bars flex h-[132px] items-end gap-0.5">
+              <div v-for="b in pacingBars" :key="b.n" class="bar-col flex h-full min-w-[6px] flex-1 flex-col items-center justify-end"
                    :title="`${b.title} · ${b.words} 字 · 对话 ${(b.dlg * 100).toFixed(1)}%`">
-                <div class="bar" :class="{ outlier: b.outlier }" :style="{ height: b.h + '%' }"></div>
+                <div class="bar w-full max-w-[34px] rounded-t bg-[color:var(--accent-soft)] transition-[height] duration-300" :class="{ outlier: b.outlier }" :style="{ height: b.h + '%' }"></div>
               </div>
             </div>
             <!-- 移动平均趋势线：与柱状图共用 0-100 百分比坐标系 -->
-            <svg v-if="pacingTrend.has" class="trend-svg" viewBox="0 0 100 100"
+            <svg v-if="pacingTrend.has" class="trend-svg pointer-events-none absolute inset-x-0 top-0 h-[132px] w-full" viewBox="0 0 100 100"
                  preserveAspectRatio="none" aria-hidden="true">
               <polyline :points="pacingTrend.points" fill="none" stroke="var(--accent)"
                         stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"
                         vector-effect="non-scaling-stroke" opacity="0.9" />
             </svg>
-            <div class="bars-x">
+            <div class="bars-x absolute inset-x-0 bottom-0 flex gap-0.5">
               <div v-for="b in pacingBars" :key="'x' + b.n" class="bar-x">{{ b.n }}</div>
             </div>
           </div>
-          <div class="legend">
+          <div class="legend mt-1.5 flex flex-wrap gap-3.5 text-[13px] text-[color:var(--muted)]">
             <span class="lg"><i class="swatch bar-sw"></i>每章字数</span>
             <span class="lg"><i class="swatch outlier-sw"></i>离群章（偏离均值 &gt;40%）</span>
             <span class="lg" v-if="pacingTrend.has">
@@ -855,7 +863,7 @@ onMounted(() => {
             </span>
           </div>
           <div class="meta" style="margin-top:10px;">
-            <span v-if="pacing.summary.outliers?.length" class="bad-val">
+            <span v-if="pacing.summary.outliers?.length" class="bad-val text-[color:var(--bad)]">
               离群章：{{ pacing.summary.outliers.map((o) => `#${o.index} ${o.delta_pct > 0 ? "+" : ""}${o.delta_pct}%`).join("、") }}
             </span>
             <span v-else>各章字数分布均匀 ✓</span>
@@ -874,7 +882,7 @@ onMounted(() => {
             <tbody>
               <tr v-for="c in pacing.chapters" :key="c.index">
                 <td>{{ c.index }}</td>
-                <td class="title-cell">{{ c.title }}</td>
+                <td class="title-cell max-w-[240px] overflow-hidden text-ellipsis whitespace-nowrap">{{ c.title }}</td>
                 <td>{{ c.word_count }}</td>
                 <td>{{ c.paragraphs }}</td>
                 <td>{{ c.avg_para_len }}</td>
@@ -905,7 +913,7 @@ onMounted(() => {
         <div v-else-if="!homo || !(homo.chapters || []).length" class="meta" style="padding:10px 0;">
           还没有报告 —— 跑过写作（阶段 4）之后每章自动生成。
         </div>
-        <table v-else class="cost-table homo-table">
+        <table v-else class="cost-table homo-table w-full border-collapse text-[13px]">
           <thead>
             <tr><th>章</th><th>字数</th><th>状态</th><th>命中项</th></tr>
           </thead>
@@ -930,20 +938,20 @@ onMounted(() => {
           <span class="meta">— {{ homoDetail.chars }} 字</span>
         </h4>
         <div v-if="!(homoDetail.findings || []).length" class="meta">
-          <span :class="homoDetail.enabled ? 'homo-ok' : 'meta'">
+          <span :class="homoDetail.enabled ? 'text-[color:var(--ok)]' : ''">
             {{ homoDetail.enabled ? "未发现同质化迹象" : "样本不足 600 字，比率型指标未计算" }}</span>
         </div>
-        <div v-for="f in homoDetail.findings" :key="f.code" class="homo-finding">
-          <div class="homo-f-head">
+        <div v-for="f in homoDetail.findings" :key="f.code" class="homo-finding border-b border-dashed border-[color:var(--border)] px-0 py-2 last:border-b-0">
+          <div class="homo-f-head flex flex-wrap items-baseline gap-2.5">
             <b>{{ HOMO_LABEL[f.code] || f.code }}</b>
-            <span class="bad-val">{{ f.detail }}</span>
+            <span class="bad-val text-[color:var(--bad)]">{{ f.detail }}</span>
           </div>
           <div class="meta">实测 {{ f.value }} · 阈值 {{ f.threshold }}</div>
         </div>
         <div class="meta" v-if="(homoDetail.skipped || []).length">
           跳过：{{ homoDetail.skipped.join("；") }}
         </div>
-        <div class="meta homo-metrics" v-if="homoDetail.metrics">
+        <div class="meta homo-metrics mt-2" v-if="homoDetail.metrics">
           指标原始值：
           <code v-for="(v, k) in homoDetail.metrics" :key="k">{{ k }}={{ v }}</code>
         </div>
@@ -952,19 +960,19 @@ onMounted(() => {
 
     <!-- 样例稿使用声明（2026-10-29）：与拆解声明同构。默认焦点在“我不同意”，
          关掉弹层 = 不保存 —— 绝不让一次误按回车等于替用户签字。 -->
-    <div v-if="refNoticeOpen" class="drawer-mask dec-mask" @click.self="refNoticeOpen = false"
+    <div v-if="refNoticeOpen" class="drawer-mask dec-mask z-40" @click.self="refNoticeOpen = false"
          @keydown.esc.stop.prevent="refNoticeOpen = false">
-      <div class="dialog dec-decl" role="dialog" aria-modal="true"
+      <div class="dialog dec-decl flex w-[min(620px,92vw)] max-h-[84vh] flex-col" role="dialog" aria-modal="true"
            aria-label="样例稿使用声明" ref="refNoticeEl">
         <div class="card-head">
           <h3>范文（样例稿）· 使用声明</h3>
           <span class="meta">首次保存需确认</span>
         </div>
-        <div class="dec-decl-body">
+        <div class="dec-decl-body max-h-[52vh] min-h-[160px] flex-1 overflow-y-auto rounded-[10px] border border-[color:var(--border)] bg-[color:var(--field-inset)] px-3.5 py-3 text-[13px] leading-[1.85]">
           <p v-for="(l, i) in REF_DECL_LINES" :key="i">{{ l }}</p>
         </div>
-        <div class="dialog-actions dec-decl-foot">
-          <span class="meta dec-decl-hint">关闭本框 = 不保存</span>
+        <div class="dialog-actions dec-decl-foot mt-3 items-center">
+          <span class="meta dec-decl-hint text-[13px]">关闭本框 = 不保存</span>
           <span class="spacer"></span>
           <button class="mini" autofocus @click="refNoticeOpen = false">我不同意</button>
           <button class="mini primary" @click="agreeSampleConsent">我同意并保存</button>
@@ -977,20 +985,20 @@ onMounted(() => {
          确认框、底部按钮也贴在视口边缘）。形态照抄本应用既有范式：
          drawer-mask（居中）→ dialog → card-head 标题 → 可滚动正文 → dialog-actions。
          交互纪律不变：**不同意是默认焦点**，关掉弹层 = 不启用（不会静默同意）。 -->
-    <div v-if="decDeclOpen" class="drawer-mask dec-mask" @click.self="decDeclOpen = false"
+    <div v-if="decDeclOpen" class="drawer-mask dec-mask z-40" @click.self="decDeclOpen = false"
          @keydown.esc.stop.prevent="decDeclOpen = false">
-      <div class="dialog dec-decl" role="dialog" aria-modal="true"
+      <div class="dialog dec-decl flex w-[min(620px,92vw)] max-h-[84vh] flex-col" role="dialog" aria-modal="true"
            aria-label="拆解功能版权与免责声明" ref="decDeclEl">
         <div class="card-head">
           <h3>拆解功能 · 版权与免责声明</h3>
           <span class="meta">首次使用需确认</span>
         </div>
-        <div class="dec-decl-body">
+        <div class="dec-decl-body max-h-[52vh] min-h-[160px] flex-1 overflow-y-auto rounded-[10px] border border-[color:var(--border)] bg-[color:var(--field-inset)] px-3.5 py-3 text-[13px] leading-[1.85]">
           <p v-for="(l, i) in DECL_LINES" :key="i">{{ l }}</p>
           <p class="meta">完整声明见项目文档 docs/拆解功能-版权与免责声明.md；本弹层是其摘要。</p>
         </div>
-        <div class="dialog-actions dec-decl-foot">
-          <span class="meta dec-decl-hint">关闭本框 = 不启用该功能</span>
+        <div class="dialog-actions dec-decl-foot mt-3 items-center">
+          <span class="meta dec-decl-hint text-[13px]">关闭本框 = 不启用该功能</span>
           <span class="spacer"></span>
           <button class="mini" autofocus @click="decDeclOpen = false">我不同意</button>
           <button class="mini primary" @click="agreeDecompose">我同意，继续</button>
@@ -999,139 +1007,4 @@ onMounted(() => {
     </div>
   </div>
 </template>
-
-<style scoped>
-/* 范文（样例稿）声明行（2026-10-29）：状态 + 查看声明按钮，不挤占输入区 */
-.style-rule-select { margin-top: 6px; background: var(--field); color: var(--ink); border: 1px solid var(--border); border-radius: 6px; padding: 4px 8px; }
-.ref-consent-btn { flex: none; }
-/* 参考作品拆解：候选列表 + 声明弹层 */
-.dec-cands { border-top: 1px dashed var(--border); margin-top: 10px; }
-.dec-cand { display: flex; gap: 8px; align-items: flex-start; padding: 6px 4px; border-radius: 6px; }
-.dec-cand:hover { background: var(--field-hover); }
-.dec-kind {
-  flex: none;
-  font-size: 12px;
-  padding: 1px 6px;
-  border-radius: 4px;
-  background: var(--field);
-  border: 1px solid var(--border);
-}
-.k-dialogue { color: var(--warn); border-color: var(--warn); }
-.k-action { color: var(--ok); border-color: var(--ok); }
-.k-scene { color: var(--bad); border-color: var(--bad); }
-.dec-text { flex: 1; font-size: 13px; line-height: 1.6; }
-/* 声明弹层（2026-10-20）：居中确认框，形态与免责声明弹窗一致。
-   要点：正文自带滚动区（长声明不把按钮顶出视口）、按钮永远可见。 */
-.dec-mask { z-index: 40; }
-.dec-decl {
-  width: min(620px, 92vw);
-  max-height: 84vh;
-  display: flex;
-  flex-direction: column;
-}
-.dec-decl .card-head { margin-bottom: 8px; }
-.dec-decl-body {
-  flex: 1;
-  min-height: 160px;
-  max-height: 52vh;
-  overflow-y: auto;
-  padding: 12px 14px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--field-inset, rgba(127, 127, 127, 0.06));
-  font-size: 13px;
-  line-height: 1.85;
-}
-.dec-decl-body p { margin: 0 0 9px; }
-.dec-decl-body p:last-child { margin-bottom: 0; }
-.dec-decl-foot { align-items: center; margin-top: 12px; }
-.dec-decl-hint { font-size: 13px; }
-
-/* 同质化检测：行可点，选中走 --field-on；状态色一律走主题变量（暗色下也要读得清） */
-.homo-table tbody tr { cursor: pointer; }
-.homo-table tbody tr:hover { background: var(--field-hover); }
-.homo-table tbody tr.homo-on { background: var(--field-on); }
-.homo-ok { color: var(--ok); }
-.homo-warn { color: var(--warn); }
-.homo-bad { color: var(--bad); }
-.homo-muted { opacity: 0.65; }
-.homo-finding { padding: 8px 0; border-bottom: 1px dashed var(--border); }
-.homo-finding:last-of-type { border-bottom: none; }
-.homo-f-head { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
-.homo-metrics { margin-top: 8px; }
-.homo-metrics code {
-  margin-right: 10px;
-  background: var(--field-code);
-  padding: 1px 5px;
-  border-radius: 4px;
-}
-
-/* 范文粘贴框：暗色主题下必须走 var(--field)，禁止硬编码白底 */
-.style-ref-input {
-  width: 100%;
-  margin: 8px 0 6px;
-  padding: 10px 12px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--field);
-  color: var(--ink);
-  font-size: 13px;
-  line-height: 1.75;
-  font-family: inherit;
-  resize: vertical;
-}
-.style-ref-input:focus { outline: none; border-color: var(--accent); }
-.ref-status { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: baseline; }
-.ref-path { font-family: ui-monospace, Consolas, monospace; font-size: 12px; color: var(--muted); }
-.ref-ok { color: var(--ok); }
-.ref-warn { color: var(--warn, #b45309); }
-.llm-toggle { display: flex; align-items: center; gap: 5px; font-size: 13px; color: var(--muted); }
-.stat-row { display: flex; gap: 12px; flex-wrap: wrap; }
-.cost-stat { flex: 1; min-width: 118px; background: var(--bg); border-radius: 10px; padding: 10px 12px; }
-.stat-val.sm { font-size: 15px; }
-.stat-sub { font-size: 12px; color: var(--muted); }
-.grid-2col { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 12px; }
-.kv { display: flex; justify-content: space-between; font-size: 13px; padding: 3px 0; color: var(--muted); }
-.kv b { color: var(--ink); font-weight: 600; }
-.meter { height: 7px; background: var(--border); border-radius: 4px; overflow: hidden; margin: 4px 0 8px; }
-.meter-in { height: 100%; background: var(--accent); border-radius: 4px; }
-.meter-in.alt { background: var(--accent-soft); }
-.bar-row .meter { flex: 1; margin: 4px 0; }
-.bar-label { width: 68px; font-size: 13px; color: var(--muted); }
-.bar-label.dom { color: var(--accent); font-weight: 700; }
-.bar-val { width: 96px; text-align: right; font-size: 12px; color: var(--muted); }
-.chips { display: flex; flex-wrap: wrap; gap: 5px; margin: 4px 0 6px; }
-.chip { background: var(--accent-soft); color: var(--ink); border-radius: 999px; padding: 2px 9px; font-size: 13px; }
-.drift-summary { font-size: 13px; padding: 8px 10px; border-radius: 8px; background: color-mix(in srgb, var(--ok) 12%, transparent);
-  color: color-mix(in srgb, var(--ok) 72%, var(--ink)); }
-.drift-summary.bad { background: color-mix(in srgb, var(--warn) 14%, transparent);
-  color: color-mix(in srgb, var(--warn) 72%, var(--ink)); }
-.bad-val { color: var(--bad); }
-.ok-val { color: var(--ok); }
-/* 柱状图 + 趋势线共用坐标系：.bars 与 .trend-svg 同高同起点（0-100% 一一对应） */
-.bars-plot { position: relative; padding-bottom: 16px; }
-.bars { display: flex; align-items: flex-end; gap: 2px; height: 132px; }
-.bar-col { flex: 1; min-width: 6px; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; }
-.bar { width: 100%; max-width: 34px; background: var(--accent-soft); border-radius: 4px 4px 0 0; transition: height .3s; }
-.bar.outlier { background: var(--bad); }
-.trend-svg { position: absolute; left: 0; right: 0; top: 0; height: 132px; width: 100%; pointer-events: none; }
-.bars-x { position: absolute; left: 0; right: 0; bottom: 0; display: flex; gap: 2px; }
-.bars-x .bar-x { flex: 1; min-width: 6px; text-align: center; font-size: 11px; color: var(--muted); }
-.legend { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 6px; font-size: 13px; color: var(--muted); }
-.legend .lg { display: inline-flex; align-items: center; gap: 5px; }
-.legend .swatch { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
-.swatch.bar-sw { background: var(--accent-soft); }
-.swatch.outlier-sw { background: var(--bad); }
-.swatch.trend-sw { background: var(--accent); height: 3px; border-radius: 2px; }
-.title-cell { max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.note {
-  margin-top: 10px;
-  padding: 8px 10px;
-  border-radius: 8px;
-  background: rgba(155, 143, 196, 0.12);
-  color: var(--ink);
-  font-size: 13px;
-  line-height: 1.6;
-}
-.title-cell { max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-</style>
+
