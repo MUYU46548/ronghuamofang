@@ -475,7 +475,22 @@ async function pollBatchProgress() {
 
 // ---------- 工具 ----------
 function sevClass(severity) {
-  return { error: "sev-error", warn: "sev-warn", info: "sev-info" }[severity] || "sev-info";
+  const map = {
+    error: "sev-error border-l-[color:var(--bad)] bg-[rgba(196,127,127,0.06)]",
+    warn: "sev-warn border-l-[color:var(--warn)] bg-[rgba(201,162,106,0.06)]",
+    info: "sev-info border-l-[color:var(--accent)] bg-[rgba(155,143,196,0.06)]",
+  };
+  return map[severity] || map.info;
+}
+
+/** 章职能核查的等级配色（原来是 .cf-strong/.cf-weak/.cf-na 三条规则）。 */
+function cfClass(level) {
+  const map = {
+    strong: "cf-strong text-[color:var(--bad)]",
+    weak: "cf-weak text-[color:var(--warn)]",
+    na: "cf-na text-[color:var(--muted)]",
+  };
+  return map[level] || map.na;
 }
 function sevIcon(severity) {
   return { error: "🔴", warn: "🟡", info: "🔵" }[severity] || "⚪";
@@ -590,11 +605,11 @@ onMounted(() => { loadProducts(); });
 </script>
 
 <template>
-  <div class="review-console">
+  <div class="review-console relative">
     <!-- 头部 -->
-    <div class="review-head">
-      <h3>审稿 → 修稿（一路走完）</h3>
-      <div class="head-actions">
+    <div class="review-head mb-3 flex items-center">
+      <h3 class="m-0 flex-1">审稿 → 修稿（一路走完）</h3>
+      <div class="head-actions flex gap-2">
         <!-- 这一页只有一个主操作：运行审查。其余一律次级，别再让“刷新”跟它长得一样。 -->
         <button class="mini primary" :disabled="loading || props.selfEngine"
                 :title="props.selfEngine ? '当前引擎是自任务（engine: self，不调模型），审查要用模型。切到 direct / DSH 再用，或在外部执行方里跑。' : ''"
@@ -608,24 +623,24 @@ onMounted(() => { loadProducts(); });
 
     <!-- 产物待批（2026-11-11 产物闸）：执行方写候选，作者在这里点批。
          放在"无报告提示"之前，因为它跟有没有审查报告无关 —— 只要有候选就该看得见。 -->
-    <section class="card product-gate">
-      <h4>
+    <section class="card product-gate mb-3.5">
+      <h4 class="m-0 mb-2.5 text-[14px]">
         等你点头的版本
         <span v-if="products.length" class="meta">（{{ products.length }}）</span>
       </h4>
       <!-- 没有候选时不讲解“怎么批”：空态 + 一段教程 = 认知冲突（2026-11-14）。-->
-      <div v-if="products.length" class="meta prod-note">
+      <div v-if="products.length" class="meta prod-note my-1 mb-2 leading-[1.7]">
         执行方写出来的东西先放在一边，<b>还没进你的稿子</b>。点“批准”下次运行才换进去；
         点“驳回”你的稿子一个字不动，那份东西留着，可以改完再批。
       </div>
-      <div v-if="prodMsg" class="meta prod-msg">{{ prodMsg }}</div>
+      <div v-if="prodMsg" class="meta prod-msg my-1 text-[color:var(--warn)]">{{ prodMsg }}</div>
       <div v-if="!products.length" class="meta">没有等你点头的版本。</div>
-      <div v-for="it in products" :key="prodKey(it)" class="prod-item">
-        <div class="prod-row">
+      <div v-for="it in products" :key="prodKey(it)" class="prod-item border-t border-[color:var(--border)]">
+        <div class="prod-row flex flex-wrap items-center gap-2 px-0 py-2">
           <span class="pill">{{ it.label || ("阶段 " + it.stage) }}</span>
-          <code class="prod-path">{{ it.rel }}</code>
-          <span class="prod-state" :class="'prod-st-' + it.state">{{ stateLabel(it.state) }}</span>
-          <span class="spacer"></span>
+          <code class="prod-path break-all text-[13px] text-[color:var(--muted)]">{{ it.rel }}</code>
+          <span class="prod-state text-[13px]" :class="'prod-st-' + it.state">{{ stateLabel(it.state) }}</span>
+          <span class="spacer flex-1"></span>
           <button class="mini" :disabled="prodViewBusy === prodKey(it)"
                   @click="togglePreview(it)">
             {{ prodView[prodKey(it)] ? "收起" : (prodViewBusy === prodKey(it) ? "读取中…" : "看一眼") }}
@@ -640,30 +655,30 @@ onMounted(() => { loadProducts(); });
           <button class="mini" :disabled="prodBusy === prodKey(it)"
                   @click="decideProduct(it, 'reject')">驳回</button>
         </div>
-        <div v-if="prodView[prodKey(it)]" class="prod-view">
+        <div v-if="prodView[prodKey(it)]" class="prod-view pb-2.5 pt-0">
           <div class="meta">{{ viewMeta(prodView[prodKey(it)]) }}</div>
-          <pre>{{ prodView[prodKey(it)].text }}</pre>
+          <pre class="mt-1.5 max-h-[320px] overflow-auto whitespace-pre-wrap break-words rounded-md border border-[color:var(--border)] bg-[color:var(--card)] px-3 py-2.5 text-[13px] leading-[1.7] text-[color:var(--ink)]">{{ prodView[prodKey(it)].text }}</pre>
         </div>
       </div>
     </section>
 
     <!-- 三份稿对照（2026-11-14）：零 token，只读盘。跟有没有审查报告无关，所以放在报告判断之前。 -->
-    <section class="card ts-card">
+    <section class="card ts-card mb-3.5">
       <div class="ts-head row-wrap">
-        <h4>三份稿对照<span class="meta">（原稿 → 检查稿 → 润色稿）</span></h4>
-        <span class="spacer"></span>
+        <h4 class="m-0 text-[14px]">三份稿对照<span class="meta ml-1.5">（原稿 → 检查稿 → 润色稿）</span></h4>
+        <span class="spacer flex-1"></span>
         <button class="mini" :disabled="tsBusy" @click="toggleThreeState">
           {{ tsOpen ? (tsBusy ? "对照中…" : "收起") : "看哪一段被删" }}
         </button>
         <button v-if="tsOpen" class="mini" :disabled="tsBusy" @click="loadThreeState">重算</button>
       </div>
-      <div class="meta ts-note">
+      <div class="meta ts-note my-1.5 leading-[1.7]">
         三份稿逐段对齐，看每一段是在检查那步没的、还是润色那步没的。
         只列事实，<b>不判定该不该删</b>。
       </div>
-      <div v-if="tsErr" class="meta ts-err">{{ tsErr }}</div>
+      <div v-if="tsErr" class="meta ts-err text-[color:var(--bad)]">{{ tsErr }}</div>
       <template v-if="tsOpen && ts && ts.exists">
-        <table class="det-table">
+        <table class="det-table w-full border-collapse text-[13px]">
           <thead>
             <tr><th>步骤</th><th>被删段落</th><th>被删字数</th><th>净变化</th></tr>
           </thead>
@@ -672,28 +687,28 @@ onMounted(() => { loadProducts(); });
               <td>{{ row.label }}</td>
               <td>{{ row.count }} 段</td>
               <td>{{ row.chars }} 字</td>
-              <td :class="{ 'cell-bad': row.net < 0 }">{{ row.net > 0 ? "+" + row.net : row.net }}</td>
+              <td :class="row.net < 0 ? 'cell-bad text-[color:var(--bad)]' : ''">{{ row.net > 0 ? "+" + row.net : row.net }}</td>
             </tr>
           </tbody>
         </table>
-        <div class="meta ts-note">
+        <div class="meta ts-note my-1.5 leading-[1.7]">
           怎么算的：一段被改写也会同时记成“删旧 + 增新”，
           所以<b>被删字数不少于净减少字数</b>，净变化看最后一列。
         </div>
-        <div v-for="c in ts.chapters" :key="c.chapter" class="ts-chapter">
-          <div class="ts-chapter-head">
+        <div v-for="c in ts.chapters" :key="c.chapter" class="ts-chapter mt-3.5">
+          <div class="ts-chapter-head mb-1.5 font-semibold">
             第 {{ c.chapter }} 章
-            <span class="meta">原稿 {{ c.layers.raw || 0 }} 段 · 检查稿 {{ c.layers.checked || 0 }} 段 · 润色稿 {{ c.layers.refined || 0 }} 段</span>
+            <span class="meta ml-2 font-normal">原稿 {{ c.layers.raw || 0 }} 段 · 检查稿 {{ c.layers.checked || 0 }} 段 · 润色稿 {{ c.layers.refined || 0 }} 段</span>
           </div>
-          <div v-for="p in c.pairs" :key="p.from + '-' + p.to" class="ts-pair">
-            <div v-if="p.removed.length" class="ts-pair-head">
+          <div v-for="p in c.pairs" :key="p.from + '-' + p.to" class="ts-pair mb-2.5">
+            <div v-if="p.removed.length" class="ts-pair-head my-1.5 text-[13px] text-[color:var(--muted)]">
               {{ p.from === "raw" ? "检查那一步删掉的" : "润色那一步删掉的" }}（{{ p.removed.length }} 段）
             </div>
             <div v-else class="meta">这一步没有整段删除。</div>
-            <div v-for="(x, i) in p.removed" :key="i" class="ts-para">
+            <div v-for="(x, i) in p.removed" :key="i" class="ts-para border-t border-dashed border-[color:var(--border)] px-0 pb-2 pt-1.5">
               <span class="pill">{{ (x.clues || []).map(clueLabel).join(" · ") }}</span>
               <span class="meta">{{ x.text.length }} 字</span>
-              <div class="ts-text">{{ x.text }}</div>
+              <div class="ts-text mt-1 max-h-[220px] overflow-auto whitespace-pre-wrap break-words text-[13px] leading-[1.75]">{{ x.text }}</div>
             </div>
           </div>
         </div>
@@ -702,35 +717,35 @@ onMounted(() => { loadProducts(); });
     </section>
 
     <!-- 读不通的句子（2026-11-14）：零 token，只读盘。跟有无审查报告无关。 -->
-    <section class="card ts-card">
+    <section class="card ts-card mb-3.5">
       <div class="ts-head row-wrap">
-        <h4>读不通的句子<span class="meta">（不花钱，只看句子结构）</span></h4>
-        <span class="spacer"></span>
+        <h4 class="m-0 text-[14px]">读不通的句子<span class="meta ml-1.5">（不花钱，只看句子结构）</span></h4>
+        <span class="spacer flex-1"></span>
         <button class="mini" :disabled="urBusy" @click="toggleUnreadable">
           {{ urOpen ? (urBusy ? "扫描中…" : "收起") : "扫一遍" }}
         </button>
       </div>
-      <div class="meta ts-note">
+      <div class="meta ts-note my-1.5 leading-[1.7]">
         找<b>没头没尾的句子</b>：单独成句的一个字、“包括 / 除了 / 对于……”后面没有主句的半句话。
         对白里的短句不算 —— 那是人物说话。
       </div>
-      <div v-if="urErr" class="meta ts-err">{{ urErr }}</div>
+      <div v-if="urErr" class="meta ts-err text-[color:var(--bad)]">{{ urErr }}</div>
       <template v-if="urOpen && ur">
-        <div class="meta ts-note">
+        <div class="meta ts-note my-1.5 leading-[1.7]">
           共 {{ ur.total }} 处。语义上讲不通的句子（要读懂上下文才知道缺什么）机器判不了，
           这里没报不等于读得通。
         </div>
-        <div v-for="c in ur.chapters" :key="c.chapter" class="ts-chapter">
-          <div class="ts-chapter-head">
+        <div v-for="c in ur.chapters" :key="c.chapter" class="ts-chapter mt-3.5">
+          <div class="ts-chapter-head mb-1.5 font-semibold">
             第 {{ c.chapter }} 章
-            <span class="meta">{{ c.layer || "-" }} · {{ c.chars || 0 }} 字 · {{ c.count || 0 }} 处</span>
+            <span class="meta ml-2 font-normal">{{ c.layer || "-" }} · {{ c.chars || 0 }} 字 · {{ c.count || 0 }} 处</span>
           </div>
           <div v-if="c.error" class="meta">{{ c.error }}</div>
           <div v-else-if="!c.hits.length" class="meta">没扫到。</div>
-          <div v-for="h in c.hits" :key="h.code" class="ts-pair">
-            <div class="ts-pair-head">{{ UR_LABEL[h.code] || h.label }}（{{ h.count }} 处）</div>
-            <div v-for="(s, i) in h.samples" :key="i" class="ts-para">
-              <div class="ts-text">{{ s }}</div>
+          <div v-for="h in c.hits" :key="h.code" class="ts-pair mb-2.5">
+            <div class="ts-pair-head my-1.5 text-[13px] text-[color:var(--muted)]">{{ UR_LABEL[h.code] || h.label }}（{{ h.count }} 处）</div>
+            <div v-for="(s, i) in h.samples" :key="i" class="ts-para border-t border-dashed border-[color:var(--border)] px-0 pb-2 pt-1.5">
+              <div class="ts-text mt-1 max-h-[220px] overflow-auto whitespace-pre-wrap break-words text-[13px] leading-[1.75]">{{ s }}</div>
             </div>
             <div class="meta">{{ h.hint }}</div>
           </div>
@@ -739,39 +754,39 @@ onMounted(() => { loadProducts(); });
     </section>
 
     <!-- 章职能核查（2026-11-14）：拿章大纲对正文，零 token、不给分。 -->
-    <section class="card ts-card">
+    <section class="card ts-card mb-3.5">
       <div class="ts-head row-wrap">
-        <h4>这章干成它该干的事了吗<span class="meta">（对照章大纲，不花钱）</span></h4>
-        <span class="spacer"></span>
+        <h4 class="m-0 text-[14px]">这章干成它该干的事了吗<span class="meta ml-1.5">（对照章大纲，不花钱）</span></h4>
+        <span class="spacer flex-1"></span>
         <button class="mini" :disabled="cfBusy" @click="toggleChapterFunction">
           {{ cfOpen ? (cfBusy ? "核查中…" : "收起") : "查一遍" }}
         </button>
       </div>
-      <div class="meta ts-note">
+      <div class="meta ts-note my-1.5 leading-[1.7]">
         拿章节大纲对正文：<b>涉及角色 / 场景</b>是硬要求；事件 / 钩子只比人名地名与编号 ——
         <b>没出现不等于没写</b>。不给分，只标“要你看一眼”的条目。
       </div>
-      <div v-if="cfErr" class="meta ts-err">{{ cfErr }}</div>
+      <div v-if="cfErr" class="meta ts-err text-[color:var(--bad)]">{{ cfErr }}</div>
       <template v-if="cfOpen && cf">
-        <div class="meta ts-note">
+        <div class="meta ts-note my-1.5 leading-[1.7]">
           共 {{ (cf.stats || {}).chapters || 0 }} 章（有正文 {{ (cf.stats || {}).with_body || 0 }} 章，
           需你过目 {{ (cf.stats || {}).need_attention || 0 }} 章）
         </div>
-        <div v-for="c in cf.chapters" :key="c.chapter" class="ts-chapter">
-          <div class="ts-chapter-head">
+        <div v-for="c in cf.chapters" :key="c.chapter" class="ts-chapter mt-3.5">
+          <div class="ts-chapter-head mb-1.5 font-semibold">
             第 {{ c.chapter }} 章 {{ c.title || "" }}
-            <span v-if="c.needs_attention && c.needs_attention.length" class="pill cf-warn">
+            <span v-if="c.needs_attention && c.needs_attention.length" class="pill cf-warn text-[color:var(--bad)]">
               {{ c.needs_attention.length }} 条待看
             </span>
-            <span v-else-if="c.body" class="meta">没发现问题</span>
-            <span v-else class="meta">没有正文，跳过了</span>
+            <span v-else-if="c.body" class="meta ml-2 font-normal">没发现问题</span>
+            <span v-else class="meta ml-2 font-normal">没有正文，跳过了</span>
           </div>
           <div v-if="c.notes && c.notes.length" class="meta">{{ c.notes.join("；") }}</div>
-          <div v-for="x in c.checks || []" :key="x.field" class="cf-row">
-            <span class="pill" :class="'cf-' + x.level">{{ x.field }}</span>
-            <span class="meta">{{ x.verdict }}</span>
+          <div v-for="x in c.checks || []" :key="x.field" class="cf-row flex items-baseline gap-2 px-0 py-[3px]">
+            <span class="pill" :class="cfClass(x.level)">{{ x.field }}</span>
+            <span class="meta flex-1 leading-[1.7]">{{ x.verdict }}</span>
           </div>
-          <div v-if="c.needs_attention && c.needs_attention.length" class="cf-attention">
+          <div v-if="c.needs_attention && c.needs_attention.length" class="cf-attention mt-1.5">
             <div v-for="(a, i) in c.needs_attention" :key="i">· {{ a }}</div>
           </div>
         </div>
@@ -785,7 +800,7 @@ onMounted(() => { loadProducts(); });
         要用它：设置 → 引擎与模型 切到 direct / DSH，或把阶段 5 的任务书交给外部执行方。
       </template>
       <template v-else>
-        <div class="empty-title">还没有审查报告</div>
+        <div class="empty-title mb-1.5 text-[14px] text-[color:var(--ink)]">还没有审查报告</div>
         <div class="meta">点右上角“运行审查”，模型会逐章读一遍、把问题列出来 —— 这一步要花 token。</div>
         <div class="meta">上面这几块检查不用等它，现在就能查，不花钱。</div>
       </template>
@@ -795,16 +810,16 @@ onMounted(() => { loadProducts(); });
     <div v-else>
       <!-- 确定性检查汇总 -->
       <section class="card">
-        <h4>确定性检查汇总</h4>
-        <table class="det-table">
+        <h4 class="m-0 mb-2.5 text-[14px]">确定性检查汇总</h4>
+        <table class="det-table w-full border-collapse text-[13px]">
           <thead>
             <tr><th>章</th><th>标题</th><th>字数</th><th>quality</th><th>文风</th></tr>
           </thead>
           <tbody>
             <tr v-for="(det, n) in report.deterministic" :key="n">
               <td>{{ n }}</td>
-              <td class="title-cell">{{ det.title || "?" }}</td>
-              <td :class="{ 'cell-bad': !det.word_ok }">{{ det.word_count }} {{ det.word_ok ? "✓" : "✗" }}</td>
+              <td class="title-cell max-w-[200px] overflow-hidden text-ellipsis whitespace-nowrap">{{ det.title || "?" }}</td>
+              <td :class="!det.word_ok ? 'cell-bad text-[color:var(--bad)]' : ''">{{ det.word_count }} {{ det.word_ok ? "✓" : "✗" }}</td>
               <td>{{ det.quality ?? "-" }}</td>
               <td>{{ det.style_issues?.length ? det.style_issues.length + " 项" : "✓" }}</td>
             </tr>
@@ -814,13 +829,13 @@ onMounted(() => { loadProducts(); });
 
       <!-- 操作栏 -->
       <section class="card">
-        <div class="decision-bar">
-          <div class="decision-stats">
-            <span class="stat-accept">接受 {{ acceptedCount }}</span>
-            <span class="stat-ignore">忽略 {{ ignoredCount }}</span>
-            <span class="stat-pending">待定 {{ pendingCount }}</span>
+        <div class="decision-bar flex flex-wrap items-center gap-4">
+          <div class="decision-stats flex flex-1 flex-wrap gap-3 text-[13px]">
+            <span class="stat-accept text-[color:var(--ok)]">接受 {{ acceptedCount }}</span>
+            <span class="stat-ignore text-[color:var(--muted)]">忽略 {{ ignoredCount }}</span>
+            <span class="stat-pending text-[color:var(--warn)]">待定 {{ pendingCount }}</span>
           </div>
-          <div class="decision-actions">
+          <div class="decision-actions flex gap-1.5">
             <button class="mini" @click="acceptAll">全接受</button>
             <button class="mini" @click="ignoreAll">全忽略</button>
             <button class="mini" @click="resetDecisions">重置</button>
@@ -829,28 +844,30 @@ onMounted(() => { loadProducts(); });
       </section>
 
       <!-- 章节审查发现 -->
-      <section v-for="c in chapters" :key="c.n" class="card chapter-card">
-        <div class="chapter-head" @click="toggleChapter(c.n)">
-          <span class="stage-no" :class="{ lit: c.findings?.length }">{{ c.n }}</span>
-          <span class="chapter-title">第 {{ c.n }} 章</span>
-          <span class="finding-count">{{ c.findings?.length || 0 }} 条</span>
-          <span class="spacer"></span>
-          <span class="expand-icon">{{ expandedChapters.has(c.n) ? "▼" : "▶" }}</span>
+      <section v-for="c in chapters" :key="c.n" class="card chapter-card overflow-hidden p-0">
+        <div class="chapter-head flex cursor-pointer select-none items-center gap-2.5 px-4 py-3 hover:bg-[rgba(155,143,196,0.06)]" @click="toggleChapter(c.n)">
+          <span class="stage-no grid h-7 w-7 place-items-center rounded-lg bg-[color:var(--accent-soft)] text-[13px] font-bold text-[color:var(--accent)]" :class="c.findings?.length
+                  ? 'lit bg-[color:var(--accent-soft)] text-[color:var(--accent)] shadow-[inset_0_0_0_1.5px_var(--accent)]'
+                  : ''">{{ c.n }}</span>
+          <span class="chapter-title font-medium">第 {{ c.n }} 章</span>
+          <span class="finding-count text-[13px] text-[color:var(--muted)]">{{ c.findings?.length || 0 }} 条</span>
+          <span class="spacer flex-1"></span>
+          <span class="expand-icon text-[11px] text-[color:var(--muted)]">{{ expandedChapters.has(c.n) ? "▼" : "▶" }}</span>
         </div>
 
-        <div v-if="expandedChapters.has(c.n)" class="chapter-body">
-          <div v-if="!c.findings?.length" class="no-issues">无问题 ✓</div>
-          <div v-for="f in c.findings" :key="f.id" class="finding-row" :class="sevClass(f.severity)">
-            <div class="finding-header">
-              <span class="sev-icon">{{ sevIcon(f.severity) }}</span>
-              <span class="finding-type">{{ typeLabel(f.type) }}</span>
-              <span class="finding-id">{{ f.id }}</span>
+        <div v-if="expandedChapters.has(c.n)" class="chapter-body border-t border-[color:var(--border)] px-4 py-3">
+          <div v-if="!c.findings?.length" class="no-issues px-0 py-2 text-[13px] text-[color:var(--ok)]">无问题 ✓</div>
+          <div v-for="f in c.findings" :key="f.id" class="finding-row mb-2 rounded-lg border-l-[3px] border-l-transparent px-3 py-2.5" :class="sevClass(f.severity)">
+            <div class="finding-header mb-1 flex items-center gap-2">
+              <span class="sev-icon text-[13px]">{{ sevIcon(f.severity) }}</span>
+              <span class="finding-type text-[13px] font-medium text-[color:var(--ink)]">{{ typeLabel(f.type) }}</span>
+              <span class="finding-id ml-auto text-xs text-[color:var(--muted)]">{{ f.id }}</span>
             </div>
-            <div class="finding-detail">{{ f.detail }}</div>
-            <div v-if="f.suggested_action" class="finding-suggestion">
+            <div class="finding-detail mb-1 text-[13px] leading-[1.6]">{{ f.detail }}</div>
+            <div v-if="f.suggested_action" class="finding-suggestion mb-2 text-[13px] text-[color:var(--muted)]">
               建议：{{ f.suggested_action }}
             </div>
-            <div class="finding-actions">
+            <div class="finding-actions flex flex-wrap items-center gap-1.5">
               <button
                 class="mini"
                 :class="{ primary: decisions[`${c.n}_${f.id}`]?.action === 'accept' }"
@@ -873,28 +890,28 @@ onMounted(() => { loadProducts(); });
               <input
                 v-if="decisions[`${c.n}_${f.id}`]?.action === 'accept'"
                 v-model="decisions[`${c.n}_${f.id}`].feedback"
-                class="feedback-input"
+                class="feedback-input min-w-[150px] flex-1 rounded-md border border-[color:var(--border)] bg-[color:var(--bg)] px-2 py-[5px] text-[13px] text-[color:var(--ink)]"
                 placeholder="补充意见（可选）"
               />
             </div>
             <!-- 评论列表 + 输入框（P1-3：写在框里的是草稿，点“发送”才进对话） -->
             <div v-if="f.comments?.length || commenting[`${c.n}_${f.id}`] || commentDraftPending(c.n, f.id)"
-                 class="comment-section">
-              <div v-for="(cm, ci) in (f.comments || [])" :key="ci" class="comment-item">
-                <span class="comment-user">{{ cm.user }}</span>
-                <span class="comment-time">{{ cm.time }}</span>
-                <div class="comment-text">{{ cm.text }}</div>
+                 class="comment-section mt-3 rounded-lg border border-[color:var(--border)] bg-[color:var(--bg)] px-3 py-2">
+              <div v-for="(cm, ci) in (f.comments || [])" :key="ci" class="comment-item border-b border-[color:var(--border)] px-0 py-1.5 text-[13px] last:border-b-0">
+                <span class="comment-user mr-2 font-semibold text-[color:var(--accent)]">{{ cm.user }}</span>
+                <span class="comment-time text-xs text-[color:var(--muted)]">{{ cm.time }}</span>
+                <div class="comment-text mt-1 text-[color:var(--ink)]">{{ cm.text }}</div>
               </div>
               <!-- 收起状态但有草稿：明说“没发出去”，别让人以为说过了 -->
               <div v-if="!commenting[`${c.n}_${f.id}`] && commentDraftPending(c.n, f.id)"
-                   class="comment-draft-hint">
-                <span class="pill draft">有草稿，还没发送</span>
+                   class="comment-draft-hint mt-2 flex flex-wrap items-center gap-2">
+                <span class="pill draft border border-[color:var(--warn)] bg-[color-mix(in_srgb,var(--warn)_24%,var(--field))] font-semibold text-[color:var(--ink-warn)]">有草稿，还没发送</span>
                 <button class="mini" @click="toggleComment(c.n, f.id)">继续写</button>
               </div>
-              <div v-if="commenting[`${c.n}_${f.id}`]" class="comment-input-row">
+              <div v-if="commenting[`${c.n}_${f.id}`]" class="comment-input-row mt-2 flex gap-2">
                 <input
                   v-model="commentText[`${c.n}_${f.id}`]"
-                  class="comment-input"
+                  class="comment-input flex-1 rounded-md border border-[color:var(--border)] bg-[color:var(--card)] px-2.5 py-1.5 text-[13px] text-[color:var(--ink)] focus:border-[color:var(--accent)] focus:outline-none"
                   placeholder="写评论（先存草稿，点“发送”才进对话）"
                   @input="keepCommentDraft(c.n, f.id)"
                   @keyup.enter="submitComment(c.n, f.id)"
@@ -908,18 +925,18 @@ onMounted(() => { loadProducts(); });
       </section>
 
       <!-- 实时进度条 -->
-      <section v-if="batchProgress && batchProgress.status === 'running'" class="card progress-card">
-        <div class="progress-info">
-          <span class="progress-msg">{{ batchProgress.message }}</span>
-          <span class="progress-pct">{{ progressPct }}%</span>
+      <section v-if="batchProgress && batchProgress.status === 'running'" class="card progress-card px-4 py-3">
+        <div class="progress-info mb-2 flex items-center justify-between text-[13px]">
+          <span class="progress-msg text-[color:var(--ink)]">{{ batchProgress.message }}</span>
+          <span class="progress-pct font-semibold text-[color:var(--accent)]">{{ progressPct }}%</span>
         </div>
-        <div class="progress-bar">
-          <div class="progress-fill" :style="{ width: progressPct + '%' }"></div>
+        <div class="progress-bar h-1.5 overflow-hidden rounded-[3px] bg-[color:var(--border)]">
+          <div class="progress-fill h-full rounded-[3px] bg-[color:var(--accent)] transition-[width] duration-300 ease-out" :style="{ width: progressPct + '%' }"></div>
         </div>
       </section>
 
       <!-- 底部操作 -->
-      <section class="card bottom-actions">
+      <section class="card bottom-actions flex items-center gap-2.5">
         <button class="mini primary" :disabled="saving || !hasDecision" @click="saveDecisions()">
           {{ saving ? "保存中…" : "保存决策" }}
         </button>
@@ -931,7 +948,7 @@ onMounted(() => { loadProducts(); });
         >
           {{ running ? "精修中…" : "运行批量精修" }}
         </button>
-        <span class="hint">
+        <span class="hint text-[13px] text-[color:var(--muted)]">
           决策已保存（下次打开这份报告还在）<template v-if="decisionsDirty"> ·
             <b>有改动未保存，运行精修时会自动先保存</b></template>
         </span>
@@ -939,374 +956,14 @@ onMounted(() => { loadProducts(); });
     </div>
 
     <!-- Toast -->
-    <div v-if="toast" class="toast">{{ toast }}</div>
+    <div v-if="toast" class="toast fixed bottom-5 right-5 z-[100] rounded-[10px] bg-[color:var(--ink)] px-4 py-2.5 text-[13px] text-white" style="animation: fadeIn 0.2s">{{ toast }}</div>
   </div>
 </template>
 
-<style scoped>
-/* 产物待批（2026-11-11）：一行一个候选，路径要能读全（不许截断成看不出来源）。 */
-.product-gate { margin-bottom: 14px; }
-.prod-note { line-height: 1.7; margin: 4px 0 8px; }
-.prod-msg { color: var(--warn, #b8860b); margin: 4px 0; }
-.prod-row {
-  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
-  padding: 8px 0; border-top: 1px solid var(--border);
-}
-.prod-row .spacer { flex: 1; }
-.prod-item { border-top: 1px solid var(--border); }
-.prod-item .prod-row { border-top: none; }
-.prod-view { padding: 0 0 10px; }
-.prod-view pre {
-  max-height: 320px; overflow: auto; white-space: pre-wrap; word-break: break-word;
-  margin: 6px 0 0; padding: 10px 12px; font-size: 13px; line-height: 1.7;
-  background: var(--card); border: 1px solid var(--border); border-radius: 6px;
-  color: var(--ink);
-}
-.prod-path { font-size: 13px; color: var(--muted); word-break: break-all; }
-.prod-state { font-size: 13px; }
-.prod-st-pending { color: var(--accent); }
-.prod-st-stale { color: var(--warn, #b8860b); }
-.prod-st-approved { color: var(--ok, #2e8b57); }
-.prod-st-rejected { color: var(--bad); }
-
-.review-console {
-  position: relative;
-}
-.review-head {
-  display: flex;
-  align-items: center;
-  margin-bottom: 12px;
-}
-.review-head h3 {
-  margin: 0;
-  flex: 1;
-}
-.head-actions {
-  display: flex;
-  gap: 8px;
-}
-
-.card h4 {
-  margin: 0 0 10px;
-  font-size: 14px;
-}
-/* 三份稿对照（2026-11-14）：段落原文要能读完，长段限高可滚。 */
-.ts-card { margin-bottom: 14px; }
-.ts-head h4 { margin: 0; }
-.ts-head .meta { margin-left: 6px; }
-.ts-head .spacer { flex: 1; }
-.ts-note { line-height: 1.7; margin: 6px 0; }
-.ts-err { color: var(--bad); }
-.ts-chapter { margin-top: 14px; }
-.ts-chapter-head { font-weight: 600; margin-bottom: 6px; }
-.ts-chapter-head .meta { font-weight: 400; margin-left: 8px; }
-.ts-pair { margin-bottom: 10px; }
-.ts-pair-head { font-size: 13px; color: var(--muted); margin: 6px 0; }
-.ts-para { padding: 6px 0 8px; border-top: 1px dashed var(--border); }
-.ts-text {
-  margin-top: 4px; font-size: 13px; line-height: 1.75; white-space: pre-wrap;
-  word-break: break-word; max-height: 220px; overflow: auto;
-}
-
-/* 空状态（2026-11-14）：一行灰字说不清“接下来点哪”，给标题 + 明确的下一步。 */
-.empty-title { font-size: 14px; color: var(--ink); margin-bottom: 6px; }
-
-/* 章职能核查（2026-11-14）：一行一个字段，强判据用警示色标出来。 */
-.cf-row { display: flex; align-items: baseline; gap: 8px; padding: 3px 0; }
-.cf-row .meta { flex: 1; line-height: 1.7; }
-.cf-strong { color: var(--bad); }
-.cf-weak { color: var(--warn, #b8860b); }
-.cf-na { color: var(--muted); }
-.cf-warn { color: var(--bad); }
-.cf-attention {
-  margin-top: 6px; padding: 6px 10px; border-radius: 6px; font-size: 13px; line-height: 1.7;
-  border-left: 3px solid var(--warn, #b8860b); background: var(--field-dim);
-}
-
-.det-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 13px;
-}
-.det-table th, .det-table td {
-  padding: 6px 10px;
-  text-align: left;
-  border-bottom: 1px solid var(--border);
-}
-.det-table th {
-  color: var(--muted);
-  font-weight: 500;
-}
-.title-cell {
-  max-width: 200px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.cell-bad {
-  color: var(--bad);
-}
-
-.decision-bar {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-}
-.decision-stats {
-  display: flex;
-  gap: 12px;
-  font-size: 13px;
-}
-.stat-accept { color: var(--ok); }
-.stat-ignore { color: var(--muted); }
-.stat-pending { color: var(--warn); }
-.decision-actions {
-  display: flex;
-  gap: 6px;
-}
-
-.chapter-card {
-  padding: 0;
-  overflow: hidden;
-}
-.chapter-head {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 12px 16px;
-  cursor: pointer;
-  user-select: none;
-}
-.chapter-head:hover {
-  background: rgba(155, 143, 196, 0.06);
-}
-.stage-no {
-  width: 28px;
-  height: 28px;
-  border-radius: 8px;
-  background: var(--accent-soft);
-  /* 2026-11-28（F5）：原来底色是 --accent-soft、字色却是 #fff —— 浅底白字，
-     亮色主题下几乎看不见（对比度 1.x:1）。浅底就要配同族深字。 */
-  color: var(--accent);
-  display: grid;
-  place-items: center;
-  font-weight: 700;
-  font-size: 13px;
-}
-.stage-no.lit {
-  /* 有问题的章：实心强调色太重（它只是状态指示，不是点它就能干活的按钮）。
-     用浅底 + 强调色描边，既"亮起来"又不抢主按钮。 */
-  background: var(--accent-soft);
-  color: var(--accent);
-  box-shadow: inset 0 0 0 1.5px var(--accent);
-}
-.chapter-title {
-  font-weight: 500;
-}
-.finding-count {
-  font-size: 13px;
-  color: var(--muted);
-}
-.expand-icon {
-  color: var(--muted);
-  font-size: 11px;
-}
-
-.chapter-body {
-  padding: 12px 16px;
-  border-top: 1px solid var(--border);
-}
-.no-issues {
-  color: var(--ok);
-  font-size: 13px;
-  padding: 8px 0;
-}
-
-.finding-row {
-  padding: 10px 12px;
-  border-radius: 8px;
-  margin-bottom: 8px;
-  border-left: 3px solid transparent;
-}
-.finding-row.sev-error {
-  border-left-color: var(--bad);
-  background: rgba(196, 127, 127, 0.06);
-}
-.finding-row.sev-warn {
-  border-left-color: var(--warn);
-  background: rgba(201, 162, 106, 0.06);
-}
-.finding-row.sev-info {
-  border-left-color: var(--accent);
-  background: rgba(155, 143, 196, 0.06);
-}
-
-.finding-header {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 4px;
-}
-.sev-icon {
-  font-size: 13px;
-}
-.finding-type {
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--ink);
-}
-.finding-id {
-  font-size: 12px;
-  color: var(--muted);
-  margin-left: auto;
-}
-.finding-detail {
-  font-size: 13px;
-  line-height: 1.6;
-  margin-bottom: 4px;
-}
-.finding-suggestion {
-  font-size: 13px;
-  color: var(--muted);
-  margin-bottom: 8px;
-}
-.finding-actions {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-.feedback-input {
-  flex: 1;
-  min-width: 150px;
-  padding: 5px 8px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  font-size: 13px;
-  background: var(--bg);
-  color: var(--ink);
-}
-
-.bottom-actions {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-.hint {
-  font-size: 13px;
-  color: var(--muted);
-}
-
-/* 批量精修进度条 */
-.progress-card {
-  padding: 12px 16px;
-}
-.progress-info {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 8px;
-  font-size: 13px;
-}
-.progress-msg {
-  color: var(--ink);
-}
-.progress-pct {
-  color: var(--accent);
-  font-weight: 600;
-}
-.progress-bar {
-  height: 6px;
-  background: var(--border);
-  border-radius: 3px;
-  overflow: hidden;
-}
-.progress-fill {
-  height: 100%;
-  background: var(--accent);
-  border-radius: 3px;
-  transition: width 0.3s ease;
-}
-
-.toast {
-  position: fixed;
-  bottom: 20px;
-  right: 20px;
-  background: var(--ink);
-  color: #fff;
-  padding: 10px 16px;
-  border-radius: 10px;
-  font-size: 13px;
-  z-index: 100;
-  animation: fadeIn 0.2s;
-}
+<style>
+/* Tailwind 没有 fadeIn 动画，toast 要用（全局也没有）。保留这 4 行是必要例外。 */
 @keyframes fadeIn {
   from { opacity: 0; transform: translateY(8px); }
   to { opacity: 1; transform: translateY(0); }
-}
-
-.comment-section {
-  margin-top: 12px;
-  padding: 8px 12px;
-  background: var(--bg);
-  border-radius: 8px;
-  border: 1px solid var(--border);
-}
-
-.comment-item {
-  padding: 6px 0;
-  border-bottom: 1px solid var(--border);
-  font-size: 13px;
-}
-.comment-item:last-child {
-  border-bottom: none;
-}
-
-.comment-user {
-  font-weight: 600;
-  color: var(--accent);
-  margin-right: 8px;
-}
-.comment-time {
-  color: var(--muted);
-  font-size: 12px;
-}
-.comment-text {
-  margin-top: 4px;
-  color: var(--ink);
-}
-
-.comment-input-row {
-  display: flex;
-  gap: 8px;
-  margin-top: 8px;
-}
-.comment-input {
-  flex: 1;
-  padding: 6px 10px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  font-size: 13px;
-  background: var(--card);
-  color: var(--ink);
-}
-.comment-input:focus {
-  outline: none;
-  border-color: var(--accent);
-}
-/* 草稿提示（P1-3）：收起时也必须看得出“写了但还没发出去” */
-.comment-draft-hint {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 8px;
-  flex-wrap: wrap;
-}
-/* 状态比辅助说明显眼一档（浅灰底那一档在浅色主题下太弱） */
-.pill.draft {
-  color: var(--ink-warn);
-  background: color-mix(in srgb, var(--warn) 24%, var(--field));
-  border: 1px solid var(--warn);
-  font-weight: 600;
 }
 </style>
