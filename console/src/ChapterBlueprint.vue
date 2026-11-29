@@ -1,39 +1,41 @@
 <template>
   <!-- 章节蓝图编辑器：结构化编辑单章大纲 -->
-  <div class="bp-layout">
+  <div class="bp-layout flex min-h-[60vh] gap-3.5">
     <!-- 左侧章节列表 -->
-    <div class="bp-sidebar">
-      <div class="bp-list-head">
+    <div class="bp-sidebar flex w-[220px] shrink-0 flex-col rounded-md border border-[color:var(--border)] bg-[color:var(--field-dim)]">
+      <div class="bp-list-head flex items-center justify-between border-b border-[color:var(--border)] px-2.5 py-2 text-[13px] text-[color:var(--muted-foreground)]">
         <span>章节列表</span>
         <button class="mini" @click="loadList">刷新</button>
       </div>
-      <div class="bp-chapter-list">
-        <div v-if="!chapters.length" class="bp-empty">暂无章节大纲</div>
+      <div class="bp-chapter-list max-h-[65vh] flex-1 overflow-y-auto p-1">
+        <div v-if="!chapters.length" class="bp-empty px-2 py-5 text-center text-[13px] text-[color:var(--muted-foreground)]">暂无章节大纲</div>
         <div
           v-for="c in chapters"
           :key="c.n"
-          class="bp-chapter-item"
-          :class="{ active: currentN === c.n, dirty: dirty[c.n] }"
+          class="bp-chapter-item flex cursor-pointer items-center gap-1.5 rounded px-2 py-1.5 text-[13px] transition-[background-color] duration-150 hover:bg-[color:var(--field)]"
+          :class="currentN === c.n
+                    ? 'active bg-[rgba(124,92,200,0.2)] border-l-2 border-l-[color:var(--accent)]'
+                    : ''"
           @click="selectChapter(c.n)"
         >
-          <span class="bp-no">{{ String(c.n).padStart(2, '0') }}</span>
-          <span class="bp-ch-title">{{ c.title || '未命名' }}</span>
-          <span v-if="dirty[c.n]" class="bp-dirty-mark">●</span>
+          <span class="bp-no min-w-[22px] font-mono font-semibold text-[color:var(--muted-foreground)]">{{ String(c.n).padStart(2, '0') }}</span>
+          <span class="bp-ch-title flex-1 overflow-hidden text-ellipsis whitespace-nowrap">{{ c.title || '未命名' }}</span>
+          <span v-if="dirty[c.n]" class="bp-dirty-mark text-[11px] text-[color:var(--warn)]">●</span>
         </div>
       </div>
     </div>
 
     <!-- 右侧编辑器 -->
-    <div class="bp-main">
-      <div v-if="!current" class="bp-empty-large">点击左侧章节开始编辑</div>
+    <div class="bp-main min-w-0 flex-1">
+      <div v-if="!current" class="bp-empty-large px-5 py-[60px] text-center text-[14px] text-[color:var(--muted-foreground)]">点击左侧章节开始编辑</div>
 
       <div v-else class="bp-editor">
         <!-- 工具栏 -->
-        <div class="bp-toolbar">
-          <h3>第 {{ currentN }} 章</h3>
+        <div class="bp-toolbar mb-2.5 flex items-center justify-between border-b border-[color:var(--border)] pb-2">
+          <h3 class="m-0 text-[15px]">第 {{ currentN }} 章</h3>
           <div class="bp-actions row">
-            <label class="bp-toggle">
-              <input type="checkbox" v-model="rawMode" />
+            <label class="bp-toggle flex cursor-pointer items-center gap-1 text-[13px] text-[color:var(--muted-foreground)]">
+              <input class="m-0" type="checkbox" v-model="rawMode" />
               <span>原始 Markdown</span>
             </label>
             <button
@@ -70,23 +72,23 @@
         />
 
         <!-- 原始模式 -->
-        <div v-if="rawMode" class="bp-raw-editor">
+        <div v-if="rawMode" class="bp-raw-editor h-[60vh]">
           <textarea
             v-model="rawContent"
-            class="bp-raw-area"
+            class="bp-raw-area box-border h-full w-full resize-none rounded border border-[color:var(--border)] bg-[rgba(0,0,0,0.2)] p-2.5 font-mono text-[13px] leading-[1.6] text-[color:var(--ink)]"
             spellcheck="false"
             @input="markDirty"
           ></textarea>
         </div>
 
         <!-- 结构化编辑器 -->
-        <div v-else class="bp-form">
+        <div v-else class="bp-form flex flex-col gap-3.5">
           <!-- 章节名 -->
           <div class="bp-field stack">
-            <label>章节名</label>
+            <label class="text-[13px] font-medium text-[color:var(--muted-foreground)]">章节名</label>
             <input
               v-model="form.title"
-              class="bp-input"
+              class="bp-input box-border w-full rounded border border-[color:var(--border)] bg-[color:var(--field)] px-2 py-1.5 text-[13px] text-[color:var(--ink)] focus:border-[color:var(--accent)] focus:shadow-[0_0_0_1px_var(--accent-soft)] focus:outline-none"
               placeholder="如：观测站的星光"
               @input="markDirty"
             />
@@ -94,13 +96,13 @@
 
           <!-- 核心事件 -->
           <div class="bp-field stack">
-            <label>核心事件 <span class="bp-hint">（至少 1 条）</span></label>
+            <label class="text-[13px] font-medium text-[color:var(--muted-foreground)]">核心事件 <span class="bp-hint text-xs font-normal opacity-60">（至少 1 条）</span></label>
             <div class="bp-events stack">
-              <div v-for="(ev, i) in form.events" :key="i" class="bp-event-row row-tight">
-                <span class="bp-event-no">{{ i + 1 }}.</span>
+              <div v-for="(ev, i) in form.events" :key="i" class="bp-event-row row-tight flex-1">
+                <span class="bp-event-no min-w-[18px] text-[13px] text-[color:var(--muted-foreground)]">{{ i + 1 }}.</span>
                 <input
                   v-model="form.events[i]"
-                  class="bp-input"
+                  class="bp-input box-border w-full rounded border border-[color:var(--border)] bg-[color:var(--field)] px-2 py-1.5 text-[13px] text-[color:var(--ink)] focus:border-[color:var(--accent)] focus:shadow-[0_0_0_1px_var(--accent-soft)] focus:outline-none"
                   placeholder="本章关键事件..."
                   @input="markDirty"
                 />
@@ -112,22 +114,22 @@
 
           <!-- 涉及角色 -->
           <div class="bp-field stack">
-            <label>涉及角色 <span class="bp-hint">（至少 1 个）</span></label>
-            <div class="bp-roles">
-              <span v-for="(r, i) in form.roles" :key="i" class="bp-role-tag">
+            <label class="text-[13px] font-medium text-[color:var(--muted-foreground)]">涉及角色 <span class="bp-hint text-xs font-normal opacity-60">（至少 1 个）</span></label>
+            <div class="bp-roles flex min-h-[34px] flex-wrap gap-1 rounded border border-[color:var(--border)] bg-[color:var(--field-dim)] p-1.5">
+              <span v-for="(r, i) in form.roles" :key="i" class="bp-role-tag inline-flex items-center gap-[3px] rounded-xl border border-[rgba(124,92,200,0.5)] bg-[rgba(124,92,200,0.2)] px-2 py-0.5 text-[13px]">
                 {{ r }}
-                <button class="bp-tag-remove" @click="removeRole(i)">×</button>
+                <button class="bp-tag-remove cursor-pointer border-0 bg-transparent p-0 text-[14px] leading-none text-[color:var(--muted-foreground)] hover:text-[color:var(--bad)]" @click="removeRole(i)">×</button>
               </span>
               <input
                 v-model="roleInput"
-                class="bp-role-input"
+                class="bp-role-input min-w-[80px] flex-1 border-0 bg-transparent px-1 py-0.5 text-[13px] text-[color:var(--ink)] outline-none"
                 placeholder="输入角色名，回车添加..."
                 @keydown.enter.prevent="addRole"
                 @keydown.,.prevent="addRole"
               />
             </div>
-            <div v-if="charSuggestions.length" class="bp-suggestions">
-              <span class="bp-sugg-label">设定集角色：</span>
+            <div v-if="charSuggestions.length" class="bp-suggestions flex flex-wrap items-center gap-1">
+              <span class="bp-sugg-label text-xs text-[color:var(--muted-foreground)]">设定集角色：</span>
               <button
                 v-for="c in charSuggestions"
                 :key="c"
@@ -139,8 +141,8 @@
 
           <!-- 功能 -->
           <div class="bp-field stack">
-            <label>功能</label>
-            <select v-model="form.function" class="bp-select" @change="markDirty">
+            <label class="text-[13px] font-medium text-[color:var(--muted-foreground)]">功能</label>
+            <select v-model="form.function" class="bp-select rounded border border-[color:var(--border)] bg-[color:var(--field)] px-2 py-1.5 text-[13px] text-[color:var(--ink)]" @change="markDirty">
               <option value="">（选择本章功能）</option>
               <option v-for="f in FUNC_CHOICES" :key="f" :value="f">{{ f }}</option>
             </select>
@@ -148,20 +150,20 @@
 
           <!-- 衔接 -->
           <div class="bp-field stack">
-            <label>承接</label>
+            <label class="text-[13px] font-medium text-[color:var(--muted-foreground)]">承接</label>
             <input
               v-model="form.carryover"
-              class="bp-input"
+              class="bp-input box-border w-full rounded border border-[color:var(--border)] bg-[color:var(--field)] px-2 py-1.5 text-[13px] text-[color:var(--ink)] focus:border-[color:var(--accent)] focus:shadow-[0_0_0_1px_var(--accent-soft)] focus:outline-none"
               placeholder="承接上一章的什么结尾..."
               @input="markDirty"
             />
           </div>
 
           <div class="bp-field stack">
-            <label>钩子</label>
+            <label class="text-[13px] font-medium text-[color:var(--muted-foreground)]">钩子</label>
             <input
               v-model="form.hook"
-              class="bp-input"
+              class="bp-input box-border w-full rounded border border-[color:var(--border)] bg-[color:var(--field)] px-2 py-1.5 text-[13px] text-[color:var(--ink)] focus:border-[color:var(--accent)] focus:shadow-[0_0_0_1px_var(--accent-soft)] focus:outline-none"
               placeholder="为下一章埋下什么钩子..."
               @input="markDirty"
             />
@@ -181,7 +183,7 @@
     <!-- 讨论意见输入（P0-1 简报投递）：内联弹层，不用 window.prompt（Electron 禁用） -->
     <div v-if="discussOpen" class="drawer-mask" @click.self="discussOpen = false">
       <div class="dialog">
-        <h3>讨论第 {{ currentN }} 章</h3>
+        <h3 class="m-0 text-[15px]">讨论第 {{ currentN }} 章</h3>
         <div class="meta">
           打包本章讨论任务书到剪贴板（含章大纲 + 相关角色设定 + 上一章末尾 +
           本章初稿 + 滚动摘要 + 提交方式与禁止项），粘贴给你的 Agent 即可开聊。
@@ -562,231 +564,4 @@ watch(rawMode, (v) => {
   }
 });
 </script>
-
-<style scoped>
-.bp-layout {
-  display: flex;
-  gap: 14px;
-  min-height: 60vh;
-}
-
-/* ---- 左侧 ---- */
-.bp-sidebar {
-  width: 220px;
-  flex-shrink: 0;
-  border: 1px solid var(--border, #3a3a4a);
-  border-radius: 6px;
-  background: var(--field-dim);
-  display: flex;
-  flex-direction: column;
-}
-.bp-list-head {
-  padding: 8px 10px;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  border-bottom: 1px solid var(--border, #3a3a4a);
-  font-size: 13px;
-  color: var(--muted-foreground, #aaa);
-}
-.bp-chapter-list {
-  flex: 1;
-  overflow-y: auto;
-  max-height: 65vh;
-  padding: 4px;
-}
-.bp-chapter-item {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 8px;
-  border-radius: 4px;
-  cursor: pointer;
-  font-size: 13px;
-  transition: background 0.15s;
-}
-.bp-chapter-item:hover {
-  background: var(--field);
-}
-.bp-chapter-item.active {
-  background: rgba(124, 92, 200, 0.2);
-  border-left: 2px solid var(--accent);
-}
-.bp-no {
-  font-family: monospace;
-  font-weight: 600;
-  color: var(--muted-foreground, #999);
-  min-width: 22px;
-}
-.bp-ch-title {
-  flex: 1;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.bp-dirty-mark {
-  color: var(--warn);
-  font-size: 11px;
-}
-
-/* ---- 右侧 ---- */
-.bp-main {
-  flex: 1;
-  min-width: 0;
-}
-.bp-toolbar {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 10px;
-  padding-bottom: 8px;
-  border-bottom: 1px solid var(--border, #3a3a4a);
-}
-.bp-toolbar h3 {
-  margin: 0;
-  font-size: 15px;
-}
-.bp-toggle {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 13px;
-  cursor: pointer;
-  color: var(--muted-foreground, #aaa);
-}
-.bp-toggle input { margin: 0; }
-
-/* ---- 表单 ---- */
-.bp-form {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-.bp-field label {
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--muted-foreground, #bbb);
-}
-.bp-hint {
-  font-weight: normal;
-  opacity: 0.6;
-  font-size: 12px;
-}
-.bp-input {
-  background: var(--field);
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  padding: 6px 8px;
-  color: var(--ink);
-  font-size: 13px;
-  width: 100%;
-  box-sizing: border-box;
-}
-.bp-input:focus {
-  outline: none;
-  border-color: var(--accent);
-  box-shadow: 0 0 0 1px var(--accent-soft);
-}
-.bp-select {
-  background: var(--field);
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  padding: 6px 8px;
-  color: var(--ink);
-  font-size: 13px;
-}
-
-/* 事件列表 */
-.bp-event-no {
-  min-width: 18px;
-  font-size: 13px;
-  color: var(--muted-foreground, #999);
-}
-.bp-event-row .bp-input {
-  flex: 1;
-}
-
-/* 角色标签 */
-.bp-roles {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  padding: 6px;
-  background: var(--field-dim);
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  min-height: 34px;
-}
-.bp-role-tag {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  padding: 2px 8px;
-  background: rgba(124, 92, 200, 0.2);
-  border: 1px solid rgba(124, 92, 200, 0.5);
-  border-radius: 12px;
-  font-size: 13px;
-}
-.bp-tag-remove {
-  background: none;
-  border: none;
-  color: var(--muted-foreground, #aaa);
-  cursor: pointer;
-  padding: 0;
-  font-size: 14px;
-  line-height: 1;
-}
-.bp-tag-remove:hover { color: var(--bad); }
-.bp-role-input {
-  flex: 1;
-  min-width: 80px;
-  background: transparent;
-  border: none;
-  color: var(--ink);
-  font-size: 13px;
-  padding: 2px 4px;
-  outline: none;
-}
-
-.bp-suggestions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  align-items: center;
-}
-.bp-sugg-label {
-  font-size: 12px;
-  color: var(--muted-foreground, #999);
-}
-
-/* 原始编辑器 */
-.bp-raw-editor {
-  height: 60vh;
-}
-.bp-raw-area {
-  width: 100%;
-  height: 100%;
-  background: rgba(0,0,0,0.2);
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  padding: 10px;
-  color: var(--ink);
-  font-family: 'Cascadia Code', 'Fira Code', 'Consolas', monospace;
-  font-size: 13px;
-  resize: none;
-  box-sizing: border-box;
-  line-height: 1.6;
-}
-
-/* 空状态 */
-.bp-empty, .bp-empty-large {
-  text-align: center;
-  color: var(--muted-foreground, #888);
-  font-size: 13px;
-  padding: 20px 8px;
-}
-.bp-empty-large {
-  font-size: 14px;
-  padding: 60px 20px;
-}
-</style>
+
