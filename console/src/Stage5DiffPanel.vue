@@ -108,13 +108,13 @@ function hostAccepted(layoutItem) {
 function pageClass(entry) {
   const i = liveIndexFor(entry.item);
   const host = entry.item == null ? null : byId.value[hostId(entry.item)];
-  return {
-    chg: entry.item != null,
-    folded: Boolean(host && host.folded_into),
-    "is-cur": i >= 0 && i === idx.value,
-    ok: Boolean(host && host.accepted === true),
-    bad: Boolean(host && host.accepted === false),
-  };
+  const cls = [];
+  if (entry.item != null) cls.push("chg cursor-pointer [text-indent:0] pl-1.5 bg-[color-mix(in_srgb,var(--accent)_12%,transparent)] border-l-[3px] border-l-[color:var(--accent)]");
+  if (host && host.folded_into) cls.push("folded bg-[color-mix(in_srgb,var(--warn)_12%,transparent)] border-l-[color:var(--warn)]");
+  if (i >= 0 && i === idx.value) cls.push("is-cur shadow-[0_0_0_1px_var(--card),0_0_0_3px_var(--accent)]");
+  if (host && host.accepted === true) cls.push("ok bg-[color-mix(in_srgb,var(--ok)_15%,transparent)] border-l-[color:var(--ok)]");
+  if (host && host.accepted === false) cls.push("bad bg-[color-mix(in_srgb,var(--bad)_13%,transparent)] border-l-[color:var(--bad)]");
+  return cls.join(" ");
 }
 
 function say(msg) {
@@ -270,11 +270,11 @@ function kindLabel(k) {
 }
 
 function chipClass(it, i) {
-  return {
-    on: i === idx.value,
-    ok: it.accepted === true,
-    bad: it.accepted === false,
-  };
+  const cls = [];
+  if (i === idx.value) cls.push("on shadow-[0_0_0_1px_var(--card),0_0_0_3px_var(--accent)]");
+  if (it.accepted === true) cls.push("ok bg-[color-mix(in_srgb,var(--ok)_20%,var(--field))] text-[color:var(--ink-ok)] border-[color:var(--ok)]");
+  if (it.accepted === false) cls.push("bad bg-[color-mix(in_srgb,var(--bad)_20%,var(--field))] text-[color:var(--ink-bad)] border-[color:var(--bad)]");
+  return cls.join(" ");
 }
 
 onMounted(load);
@@ -294,18 +294,18 @@ onMounted(load);
       没定完，流水线不会往下走。
     </p>
 
-    <div v-if="err" class="err">{{ err }}</div>
+    <div v-if="err" class="err my-1.5 text-[color:var(--bad)]">{{ err }}</div>
     <div v-if="hint" class="meta">{{ hint }}</div>
 
     <div v-if="!rows.length" class="meta">没有待裁定的改稿（跑了阶段 5 且未关闭裁定闸时才出现）。</div>
 
-    <div v-else class="split">
+    <div v-else class="split grid gap-3 [grid-template-columns:190px_1fr] max-[760px]:[grid-template-columns:1fr]">
       <div class="list stack">
         <button
           v-for="r in rows"
           :key="r.chapter"
-          class="row"
-          :class="{ on: current && current.chapter === r.chapter }"
+          class="row flex items-center justify-start gap-1.5 text-left"
+          :class="(current && current.chapter === r.chapter) ? 'border-[color:var(--accent)]' : ''"
           @click="open(r.chapter)"
         >
           <span>第 {{ r.chapter }} 章</span>
@@ -315,14 +315,14 @@ onMounted(load);
         </button>
       </div>
 
-      <div v-if="current" class="detail">
-        <div class="detail-head">
+      <div v-if="current" class="detail min-w-0">
+        <div class="detail-head mb-2 flex items-center gap-1.5">
           <strong>第 {{ current.chapter }} 章</strong>
           <span class="meta">· {{ current.status }} · raw {{ current.raw_sha }}</span>
           <span class="spacer"></span>
-          <span class="view-toggle">
-            <button class="mini" :class="{ on: view === 'step' }" @click="view = 'step'">逐处看</button>
-            <button class="mini" :class="{ on: view === 'page' }" @click="showInPage">整页看（版面）</button>
+          <span class="view-toggle flex gap-1">
+            <button class="mini" :class="view === 'step' ? 'border-[color:var(--accent)] text-[color:var(--ink-accent)]' : ''" @click="view = 'step'">逐处看</button>
+            <button class="mini" :class="view === 'page' ? 'border-[color:var(--accent)] text-[color:var(--ink-accent)]' : ''" @click="showInPage">整页看（版面）</button>
           </span>
           <button
             class="mini primary"
@@ -337,67 +337,67 @@ onMounted(load);
         <div v-if="!total" class="meta">模型没有改动这一章，合成结果与原文一致。</div>
 
         <template v-else>
-          <p v-if="foldedAll" class="meta folded-note">
+          <p v-if="foldedAll" class="meta folded-note mb-1.5 mt-0">
             另有 {{ foldedAll }} 处只是标点/空白的调整，已并入最近一处的决定（不单独占一格）。
           </p>
           <template v-if="view === 'step'">
           <!-- 步进条：一次只看一处，上一处 / 下一处 + 计数 -->
-          <div class="step-bar">
+          <div class="step-bar mb-2 flex flex-wrap items-center gap-1.5">
             <button class="mini" :disabled="busy || idx <= 0" @click="step(-1)">‹ 上一处</button>
-            <span class="counter">第 {{ idx + 1 }} / {{ total }} 处</span>
+            <span class="counter min-w-[86px] text-center text-[13px] tabular-nums text-[color:var(--ink)]">第 {{ idx + 1 }} / {{ total }} 处</span>
             <button class="mini" :disabled="busy || idx >= total - 1" @click="step(1)">下一处 ›</button>
             <span class="spacer"></span>
             <span class="meta">已定 {{ decided }} / {{ total }}</span>
             <button v-if="remaining" class="mini" :disabled="busy" @click="jumpToUndecided">跳到没定的</button>
-            <span v-else class="pill ok done-pill">全部定完，可以合成</span>
+            <span v-else class="pill ok done-pill border border-[color:var(--ok)] bg-[color-mix(in_srgb,var(--ok)_28%,var(--field))] font-semibold text-[color:var(--ink-ok)]">全部定完，可以合成</span>
           </div>
 
           <!-- 一处一格：颜色 + 勾/叉，点哪格看哪处（长章不必靠盲翻；不靠颜色也分得清） -->
-          <div class="chips">
+          <div class="chips mb-2.5 flex flex-wrap gap-[3px]">
             <button
               v-for="(it, i) in live"
               :key="it.id"
-              class="chip"
+              class="chip min-w-[27px] cursor-pointer rounded border border-[color:var(--border)] bg-transparent px-1.5 py-0.5 text-[13px] tabular-nums text-[color:var(--muted)] hover:border-[color:var(--accent)] hover:text-[color:var(--ink-accent)]"
               :class="chipClass(it, i)"
               :title="`第 ${it.id} 处 · ${kindLabel(it.kind)}`"
               @click="idx = i"
             >
-              <span v-if="it.accepted === true" class="chip-mark">✓</span>
-              <span v-else-if="it.accepted === false" class="chip-mark">✕</span>{{ it.id }}
+              <span v-if="it.accepted === true" class="chip-mark mr-px text-[11px]">✓</span>
+              <span v-else-if="it.accepted === false" class="chip-mark mr-px text-[11px]">✕</span>{{ it.id }}
             </button>
           </div>
 
-          <div v-if="item" class="item">
-            <div class="item-head">
-              <span class="tag">{{ kindLabel(item.kind) }}</span>
+          <div v-if="item" class="item mb-2.5 rounded-md border border-[color:var(--border)] p-2">
+            <div class="item-head mb-1.5 flex items-center gap-1.5">
+              <span class="tag rounded border border-[color:var(--border)] bg-[color:var(--card)] px-1.5 py-px text-[13px]">{{ kindLabel(item.kind) }}</span>
               <span class="meta">第 {{ item.id }} 处</span>
               <span class="spacer"></span>
               <span v-if="item.accepted === true" class="pill ok">采用改法</span>
               <span v-else-if="item.accepted === false" class="pill bad">保留原文</span>
               <span v-else class="pill warn">还没定</span>
             </div>
-            <div v-if="item.old" class="old">
-              <div class="blk-label">原文</div>
+            <div v-if="item.old" class="old mb-1 border-l-[3px] border-l-[color:var(--bad)] px-2 py-1">
+              <div class="blk-label mb-0.5 text-xs text-[color:var(--muted)]">原文</div>
               <pre>{{ item.old }}</pre>
             </div>
-            <div v-if="item.new" class="new">
-              <div class="blk-label">改后</div>
+            <div v-if="item.new" class="new border-l-[3px] border-l-[color:var(--ok)] px-2 py-1">
+              <div class="blk-label mb-0.5 text-xs text-[color:var(--muted)]">改后</div>
               <pre>{{ item.new }}</pre>
             </div>
-            <div class="actions">
-              <button class="mini ok-btn" :disabled="busy" @click="decide(item, true)">采用模型改法</button>
-              <button class="mini bad-btn" :disabled="busy" @click="decide(item, false)">保留原文</button>
+            <div class="actions mt-1.5 flex flex-wrap items-center gap-1.5">
+              <button class="mini ok-btn font-semibold text-[color:var(--ink-ok)]" :disabled="busy" @click="decide(item, true)">采用模型改法</button>
+              <button class="mini bad-btn font-semibold text-[color:var(--ink-bad)]" :disabled="busy" @click="decide(item, false)">保留原文</button>
               <button class="mini" @click="showInPage">在版面里看这一处</button>
               <span class="meta">定完这一处，自动跳到下一处没定的</span>
             </div>
-            <details v-if="foldedHere.length" class="folds">
+            <details v-if="foldedHere.length" class="folds mt-2 border-t border-dashed border-[color:var(--border)] pt-1.5">
               <summary>
                 这一处顺带改了 {{ foldedHere.length }} 处标点/空白（跟着这一处走，不单独占一格）
               </summary>
-              <div v-for="f in foldedHere" :key="f.id" class="fold">
-                <div v-if="f.old" class="blk-label">附：这一处的原文</div>
+              <div v-for="f in foldedHere" :key="f.id" class="fold mb-0 mt-1.5 rounded border-l-2 border-l-[color:var(--border)] bg-[color-mix(in_srgb,var(--border)_16%,transparent)] px-2 py-1">
+                <div v-if="f.old" class="blk-label mb-0.5 text-xs text-[color:var(--muted)]">附：这一处的原文</div>
                 <pre v-if="f.old">{{ f.old }}</pre>
-                <div v-if="f.new" class="blk-label">附：这一处的改后</div>
+                <div v-if="f.new" class="blk-label mb-0.5 text-xs text-[color:var(--muted)]">附：这一处的改后</div>
                 <pre v-if="f.new">{{ f.new }}</pre>
               </div>
             </details>
@@ -408,47 +408,47 @@ onMounted(load);
           <div v-else class="page-view">
             <p v-if="!layout" class="meta">读不到两稿（缺 raw 或暂存稿），版面排不出来。</p>
             <template v-else>
-              <p class="meta page-note">
+              <p class="meta page-note mb-2 mt-0">
                 左是原稿、右是模型的改后稿，按成书的版面排。带底色的是改动处，两栏同一处标同一个号；
                 点改动的那一段就定位到那一处，鼠标移上去可以直接点“采用 / 保留”。
                 两栏各自滚动、各按自己的段落顺序排 —— 新增/删除只在一边有，所以同一个号不一定在同一水平线上。
               </p>
-              <div class="page-cols">
-                <div class="page-col">
-                  <div class="page-col-head">原稿</div>
+              <div class="page-cols grid gap-2.5 [grid-template-columns:1fr_1fr] max-[900px]:[grid-template-columns:1fr]">
+                <div class="page-col max-h-[480px] min-w-0 overflow-auto rounded-md border border-[color:var(--border)] bg-[color:var(--field-inset)] px-2.5 py-2">
+                  <div class="page-col-head sticky top-0 z-[1] bg-inherit pb-1.5 pt-0 text-[13px] text-[color:var(--muted)]">原稿</div>
                   <div
                     v-for="(e, i) in layout.raw"
                     :key="'r' + i"
-                    class="s5p"
+                    class="s5p group mb-[0.6em] mt-0 rounded px-1 py-0.5 font-serif text-[length:var(--fs-body)] leading-[1.9] [text-indent:2em]"
                     :class="pageClass(e)"
                     :data-item="e.item"
                     @click="pickFromPage(e.item)"
                   >
-                    <span v-if="e.item != null" class="s5p-tag">第 {{ hostId(e.item) }} 处</span>
+                    <span v-if="e.item != null" class="s5p-tag mr-1.5 text-xs text-[color:var(--ink-accent)]">第 {{ hostId(e.item) }} 处</span>
                     <span v-if="hostAccepted(e.item) === true" class="s5p-state ok">✓ 已采用</span>
                     <span v-else-if="hostAccepted(e.item) === false" class="s5p-state bad">✕ 保留原文</span>
                     <span class="s5p-text">{{ e.text }}</span>
-                    <span v-if="e.item != null" class="s5p-act">
+                    <span v-if="e.item != null" class="s5p-act ml-1.5 inline-flex gap-1 opacity-0 transition-opacity duration-100 focus-within:opacity-100 group-hover:opacity-100">
                       <button class="mini" :disabled="busy" @click.stop="decide(byId[hostId(e.item)], true)">采用</button>
                       <button class="mini" :disabled="busy" @click.stop="decide(byId[hostId(e.item)], false)">保留</button>
                     </span>
                   </div>
                 </div>
-                <div class="page-col">
-                  <div class="page-col-head">改后</div>
+                <div class="page-col max-h-[480px] min-w-0 overflow-auto rounded-md border border-[color:var(--border)] bg-[color:var(--field-inset)] px-2.5 py-2">
+                  <div class="page-col-head sticky top-0 z-[1] bg-inherit pb-1.5 pt-0 text-[13px] text-[color:var(--muted)]">改后</div>
                   <div
                     v-for="(e, i) in layout.proposed"
                     :key="'p' + i"
-                    class="s5p"
+                    class="s5p group mb-[0.6em] mt-0 rounded px-1 py-0.5 font-serif text-[length:var(--fs-body)] leading-[1.9] [text-indent:2em]"
                     :class="pageClass(e)"
                     :data-item="e.item"
                     @click="pickFromPage(e.item)"
                   >
-                    <span v-if="e.item != null" class="s5p-tag">第 {{ hostId(e.item) }} 处</span>
+                    <span v-if="e.item != null" class="s5p-tag mr-1.5 text-xs text-[color:var(--ink-accent)]">第 {{ hostId(e.item) }} 处</span>
                     <span v-if="hostAccepted(e.item) === true" class="s5p-state ok">✓ 已采用</span>
                     <span v-else-if="hostAccepted(e.item) === false" class="s5p-state bad">✕ 保留原文</span>
                     <span class="s5p-text">{{ e.text }}</span>
-                    <span v-if="e.item != null" class="s5p-act">
+                    <span v-if="e.item != null" class="s5p-act ml-1.5 inline-flex gap-1 opacity-0 transition-opacity duration-100 focus-within:opacity-100 group-hover:opacity-100">
                       <button class="mini" :disabled="busy" @click.stop="decide(byId[hostId(e.item)], true)">采用</button>
                       <button class="mini" :disabled="busy" @click.stop="decide(byId[hostId(e.item)], false)">保留</button>
                     </span>
@@ -462,105 +462,4 @@ onMounted(load);
     </div>
   </div>
 </template>
-
-<style scoped>
-.split { display: grid; grid-template-columns: 190px 1fr; gap: 12px; }
-.row { display: flex; align-items: center; gap: 6px; justify-content: flex-start; text-align: left; }
-.row.on { border-color: var(--accent); }
-.detail { min-width: 0; }
-.detail-head { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
-.step-bar { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; flex-wrap: wrap; }
-.counter {
-  font-variant-numeric: tabular-nums; font-size: 13px; color: var(--ink);
-  min-width: 86px; text-align: center;
-}
-.chips { display: flex; flex-wrap: wrap; gap: 3px; margin-bottom: 10px; }
-.chip {
-  min-width: 27px; padding: 2px 6px; font-size: 13px; border-radius: 4px; cursor: pointer;
-  background: transparent; color: var(--muted); border: 1px solid var(--border);
-  font-variant-numeric: tabular-nums;
-}
-.chip:hover { border-color: var(--accent); color: var(--ink-accent); }
-.chip.ok {
-  background: color-mix(in srgb, var(--ok) 20%, var(--field));
-  color: var(--ink-ok); border-color: var(--ok);
-}
-.chip.bad {
-  background: color-mix(in srgb, var(--bad) 20%, var(--field));
-  color: var(--ink-bad); border-color: var(--bad);
-}
-.chip-mark { font-size: 11px; margin-right: 1px; }
-/* 选中环画在格子外圈、与填色之间留一道底色，选中态不盖掉“采用/保留”的绿红 */
-.chip.on { box-shadow: 0 0 0 1px var(--card), 0 0 0 3px var(--accent); }
-.done-pill {
-  font-weight: 600; color: var(--ink-ok);
-  background: color-mix(in srgb, var(--ok) 28%, var(--field));
-  border: 1px solid var(--ok);
-}
-.item { border: 1px solid var(--border); border-radius: 6px; padding: 8px; margin-bottom: 10px; }
-.item-head { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
-.tag { font-size: 13px; padding: 1px 6px; border-radius: 4px; background: var(--card); border: 1px solid var(--border); }
-.blk-label { font-size: 12px; color: var(--muted); margin-bottom: 2px; }
-.old { border-left: 3px solid var(--bad); padding: 4px 8px; margin-bottom: 4px; }
-.new { border-left: 3px solid var(--ok); padding: 4px 8px; }
-pre { white-space: pre-wrap; margin: 4px 0; font-family: inherit; }
-.actions { display: flex; align-items: center; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
-.err { color: var(--bad); margin: 6px 0; }
-.folded-note { margin: 0 0 6px; }
-.folds { margin-top: 8px; border-top: 1px dashed var(--border); padding-top: 6px; }
-.folds summary { cursor: pointer; font-size: 13px; color: var(--muted); }
-.folds summary:hover { color: var(--ink-accent); }
-.fold { margin: 6px 0 0; padding: 4px 8px; border-left: 2px solid var(--border);
-        border-radius: 4px; background: color-mix(in srgb, var(--border) 16%, transparent); }
-.fold pre { font-size: 13px; color: var(--muted); }
-/* 采用/保留这两个按钮是这一屏的主要动作，用深一档的墨色，不用浅绿浅红（对比度不够） */
-.ok-btn { color: var(--ink-ok); font-weight: 600; }
-.bad-btn { color: var(--ink-bad); font-weight: 600; }
-/* 视图开关：逐处看（默认）/ 整页看（版面） */
-.view-toggle { display: flex; gap: 4px; }
-.view-toggle .on { border-color: var(--accent); color: var(--ink-accent); }
-/* 整页看（P2-1）：按成书版面排两稿，改动段带底色 + 编号，段落上直接能定 */
-.page-note { margin: 0 0 8px; }
-.page-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.page-col {
-  min-width: 0; max-height: 480px; overflow: auto;
-  border: 1px solid var(--border); border-radius: 6px;
-  padding: 8px 10px; background: var(--field-inset, var(--card));
-}
-.page-col-head {
-  position: sticky; top: 0; z-index: 1; font-size: 13px; color: var(--muted);
-  padding: 0 0 6px; background: inherit;
-}
-/* 正文用衬线（与阅读态同一套），缩进两字 —— 看上去是“稿子”，不是 diff */
-.s5p {
-  font-family: "Source Han Serif SC", "Noto Serif SC", "Songti SC", serif;
-  font-size: var(--fs-body); line-height: 1.9; text-indent: 2em;
-  margin: 0 0 0.6em; padding: 2px 4px; border-radius: 4px;
-}
-.s5p.chg {
-  cursor: pointer; text-indent: 0; padding-left: 6px;
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
-  border-left: 3px solid var(--accent);
-}
-.s5p.chg:hover { background: color-mix(in srgb, var(--accent) 20%, transparent); }
-.s5p.folded {
-  background: color-mix(in srgb, var(--warn) 12%, transparent);
-  border-left-color: var(--warn);
-}
-.s5p.ok { background: color-mix(in srgb, var(--ok) 15%, transparent); border-left-color: var(--ok); }
-.s5p.bad { background: color-mix(in srgb, var(--bad) 13%, transparent); border-left-color: var(--bad); }
-.s5p.is-cur { box-shadow: 0 0 0 1px var(--card), 0 0 0 3px var(--accent); }
-.s5p-tag { font-size: 12px; color: var(--ink-accent); margin-right: 6px; }
-/* 已定状态不能只靠底色区分（目检 2026-11-15 提的）：给一个字的结论 */
-.s5p-state { font-size: 12px; padding: 0 5px; border-radius: 4px; margin-right: 6px; font-weight: 600; }
-.s5p-state.ok { color: var(--ink-ok); background: color-mix(in srgb, var(--ok) 24%, var(--field)); }
-.s5p-state.bad { color: var(--ink-bad); background: color-mix(in srgb, var(--bad) 22%, var(--field)); }
-/* 段落上的两个按钮默认不露脸：整页模式下满屏按钮会把“读稿”变成“点按钮”。
-   悬停或当前这一处时才出现（键盘仍可 Tab 到）。 */
-.s5p-act { display: inline-flex; gap: 4px; margin-left: 6px; opacity: 0; transition: opacity .12s; }
-.s5p.chg:hover .s5p-act,
-.s5p.is-cur .s5p-act,
-.s5p-act:focus-within { opacity: 1; }
-@media (max-width: 900px) { .page-cols { grid-template-columns: 1fr; } }
-@media (max-width: 760px) { .split { grid-template-columns: 1fr; } }
-</style>
+

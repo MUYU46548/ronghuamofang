@@ -112,7 +112,7 @@ function fmtTime(iso) {
 </script>
 
 <template>
-  <div v-if="open" class="drawer-mask disclaimer-mask z-[60]" :class="forced ? 'bg-[rgba(40,44,58,0.55)]' : ''"
+  <div v-if="open" class="drawer-mask disclaimer-mask z-[60]" :class="forced ? 'forced bg-[rgba(40,44,58,0.55)]' : ''"
        @keydown="onKeydownTab">
     <div class="dialog disclaimer-dlg flex w-[min(640px,92vw)] max-h-[86vh] flex-col" ref="dlgEl" role="dialog"
          aria-modal="true" aria-label="免责与知情声明">
@@ -121,7 +121,7 @@ function fmtTime(iso) {
         <span v-if="!forced" class="meta">v{{ DISCLAIMER_VERSION }}</span>
       </div>
 
-      <div class="disclaimer-body min-h-[200px] max-h-[56vh] flex-1 overflow-y-auto rounded-[10px] border border-[color:var(--border)] bg-[color:var(--field-inset)] px-1.5 py-0.5" ref="bodyEl" @scroll="checkScroll">
+      <div class="disclaimer-body max-h-[56vh] min-h-[160px] flex-1 shrink overflow-y-auto rounded-[10px] border border-[color:var(--border)] bg-[color:var(--field-inset)] px-1.5 py-0.5" ref="bodyEl" @scroll="checkScroll">
         <template v-if="sections.length">
           <template v-for="(s, i) in sections" :key="i">
             <h4 class="mb-1 mt-3 text-[length:var(--fs-ui)] first:mt-1">{{ s.title }}</h4>
@@ -144,7 +144,7 @@ function fmtTime(iso) {
       <!-- 首启强制模式 -->
       <template v-if="forced">
         <template v-if="!detailView">
-          <div class="disclaimer-ack mt-2.5 flex items-center gap-2.5">
+          <div class="disclaimer-ack mt-2.5 flex shrink-0 flex-wrap items-center gap-2.5">
             <label class="disclaimer-check flex cursor-pointer items-center gap-1.5 text-[13px]">
               <input type="checkbox" v-model="agreed" :disabled="!scrolledToEnd" />
               我已阅读并同意以上全部内容

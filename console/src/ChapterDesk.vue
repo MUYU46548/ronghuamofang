@@ -165,9 +165,9 @@ function qualityOf(no) {
 // 章状态点（照 SP-1026 的三色点）：绿=润色稿在、橙=只有检查稿、灰=只有原稿
 function dotClass(c) {
   const f = c.files || {};
-  if (f.refined) return "dot-done";
-  if (f.checked) return "dot-warn";
-  return "dot-todo";
+  if (f.refined) return "bg-[color:var(--ok)]";
+  if (f.checked) return "bg-[color:var(--warn)]";
+  return "bg-[color:var(--border)]";
 }
 function dotTitle(c) {
   const f = c.files || {};
@@ -177,10 +177,10 @@ function dotTitle(c) {
 }
 
 function qualityClass(q) {
-  if (q == null) return "st-pending";
-  if (q >= 7) return "st-done";
-  if (q >= 4) return "st-warn";
-  return "st-failed";
+  if (q == null) return "text-[color:var(--muted)]";
+  if (q >= 7) return "text-[color:var(--ok)]";
+  if (q >= 4) return "text-[color:var(--warn)]";
+  return "text-[color:var(--bad)]";
 }
 
 async function loadOutline() {
@@ -289,34 +289,34 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="desk" ref="deskEl">
+  <div class="desk flex h-[calc(100vh-210px)] min-h-[420px] gap-3 text-[13px]" ref="deskEl">
     <!-- 左：章列表（可收起，见下方 `.desk-rail`） -->
-    <aside v-if="leftOpen" class="desk-left">
-      <div class="desk-left-head">
+    <aside v-if="leftOpen" class="desk-left flex min-h-0 w-[200px] flex-none flex-col">
+      <div class="desk-left-head mb-1.5 flex items-baseline gap-2">
         <b>章节</b>
         <span class="meta">{{ chapterOptions.length }} 章</span>
       </div>
-      <div class="desk-chap-list">
-        <button v-for="c in chapterOptions" :key="c.n" class="desk-chap"
-                :class="{ on: c.n === n }" @click="requestChapter(c.n)">
-          <span class="desk-chap-dot" :class="dotClass(c)" :title="dotTitle(c)"></span>
-          <span class="desk-chap-no">{{ c.n }}</span>
-          <span class="desk-chap-name">第 {{ c.n }} 章</span>
+      <div class="desk-chap-list flex-1 overflow-auto rounded-lg border border-[color:var(--border)]">
+        <button v-for="c in chapterOptions" :key="c.n" class="desk-chap flex w-full cursor-pointer items-center gap-2 border-0 border-b border-[color:var(--border)] bg-transparent px-2.5 py-1.5 text-left text-[13px] text-[color:var(--ink)] hover:bg-[rgba(107,138,253,0.08)]"
+                :class="c.n === n ? 'bg-[rgba(107,138,253,0.16)] font-semibold' : ''" @click="requestChapter(c.n)">
+          <span class="desk-chap-dot h-[7px] w-[7px] flex-none rounded-full bg-[color:var(--border)]" :class="dotClass(c)" :title="dotTitle(c)"></span>
+          <span class="desk-chap-no w-[22px] flex-none text-right text-xs text-[color:var(--muted)]">{{ c.n }}</span>
+          <span class="desk-chap-name flex-1">第 {{ c.n }} 章</span>
           <span v-if="qualityOf(c.n) != null" class="pill" :class="qualityClass(qualityOf(c.n))">
             {{ qualityOf(c.n) }}
           </span>
         </button>
-        <div v-if="!chapterOptions.length" class="meta desk-empty">
+        <div v-if="!chapterOptions.length" class="meta desk-empty p-2.5 leading-[1.7]">
           还没有章节。先在“流水线”跑阶段 4，或者去“章节”点一下“重新探测”。
         </div>
       </div>
     </aside>
 
     <!-- 中：正文 + 批注（复用章节编辑器，内联形态） -->
-    <section class="desk-mid">
+    <section class="desk-mid flex min-w-0 flex-1 flex-col">
       <template v-if="chapterOptions.length">
-        <div class="desk-mid-head">
-          <button class="mini desk-toggle" :title="leftOpen ? '收起章列表，正文更宽' : '展开章列表'"
+        <div class="desk-mid-head mb-1.5 flex flex-wrap items-center gap-2">
+          <button class="mini desk-toggle flex-none" :title="leftOpen ? '收起章列表，正文更宽' : '展开章列表'"
                   @click="toggleLeft">{{ leftOpen ? "⇤ 章列表" : "⇥ 章列表" }}</button>
           <button class="mini" :disabled="!canPrev" @click="go(-1)">← 上一章</button>
           <b>第 {{ n }} 章</b>
@@ -326,12 +326,12 @@ onMounted(() => {
           <!-- 这行提示原来常驻，把“依据栏”按钮挤到了第二行（2026-11-25 截图目检）。
                它说的事已经有兜底：有未保存改动时，`.desk-unsaved` 会拦住切章并给三个出口；
                编辑器头部也有“未保存”标记。常驻一句反而占掉一行高度，删掉。 -->
-          <button class="mini desk-toggle" :title="rightShown ? '收起写作依据栏，正文更宽' : '展开写作依据栏（大纲 / 出场 / 七维）'"
+          <button class="mini desk-toggle flex-none" :title="rightShown ? '收起写作依据栏，正文更宽' : '展开写作依据栏（大纲 / 出场 / 七维）'"
                   @click="toggleRight">{{ rightShown ? "依据栏 ⇥" : "⇤ 依据栏" }}</button>
         </div>
-        <div class="desk-mid-body">
+        <div class="desk-mid-body flex min-h-0 flex-1">
           <!-- 未保存拦截条：切章/翻章前出现，三个按钮就是全部出口 -->
-          <div v-if="pendingSwitch != null" class="desk-unsaved">
+          <div v-if="pendingSwitch != null" class="desk-unsaved mb-1.5 flex flex-wrap items-center gap-2 rounded-lg border border-[color:var(--warn)] bg-[rgba(184,134,11,0.08)] px-2.5 py-1.5 text-[13px]">
             <b>这一章有未保存的改动</b>
             <span class="meta">切到第 {{ pendingSwitch }} 章前先决定怎么处理</span>
             <span class="spacer"></span>
@@ -345,7 +345,7 @@ onMounted(() => {
       </template>
       <!-- 没有章节时不渲染编辑器：否则它会对不存在的章反复报 404，
            让人以为编辑器坏了（实际是这本还没写到那一步）。 -->
-      <div v-else class="desk-empty-mid">
+      <div v-else class="desk-empty-mid m-auto max-w-[420px] rounded-[10px] border border-dashed border-[color:var(--border)] px-5 py-[18px] leading-[1.9]">
         <b>还没有可以审阅的章节</b>
         <div class="meta">
           先在“流水线”跑阶段 4（逐章写作），或者到“章节 → 列表”用“导入 Word 稿”
@@ -358,43 +358,43 @@ onMounted(() => {
     </section>
 
     <!-- 右：写作依据（大纲 + 七维评审）。可收起：窗口不宽时它会把正文挤到 27 字/行。 -->
-    <aside v-if="rightShown" class="desk-right">
-      <div class="desk-block">
-        <div class="desk-block-title">
+    <aside v-if="rightShown" class="desk-right flex w-[250px] flex-none flex-col gap-2.5 overflow-auto">
+      <div class="desk-block rounded-lg border border-[color:var(--border)] px-3 py-2.5">
+        <div class="desk-block-title mb-1.5 flex items-center gap-1.5 font-semibold">
           本章出场
           <span class="meta">{{ chapterCards.length }} 个角色</span>
         </div>
-        <div v-if="!chapterCards.length" class="meta desk-dims-note">
+        <div v-if="!chapterCards.length" class="meta desk-dims-note mt-2 leading-[1.6]">
           这一章还没有出场统计（<code>appearances.json</code> 由阶段 4 每章完成后更新）。
         </div>
         <div v-else class="desk-cards stack">
-          <div v-for="c in chapterCards" :key="c.name" class="desk-card">
-            <span class="desk-card-dot" :class="'lv-' + c.level"></span>
-            <span class="desk-card-name">{{ c.name }}</span>
-            <span class="desk-card-meta">{{ c.kind }} · 出场 {{ c.hits }} 次</span>
+          <div v-for="c in chapterCards" :key="c.name" class="desk-card flex items-baseline gap-2 text-[13px]">
+            <span class="desk-card-dot h-1.5 w-1.5 flex-none rounded-full bg-[color:var(--muted)]" :class="c.level === 'major' ? 'bg-[color:var(--accent)]' : (c.level === 'minor' ? 'bg-[color:var(--warn)]' : 'bg-[color:var(--muted)]')"></span>
+            <span class="desk-card-name flex-1">{{ c.name }}</span>
+            <span class="desk-card-meta flex-none text-xs text-[color:var(--muted)]">{{ c.kind }} · 出场 {{ c.hits }} 次</span>
           </div>
         </div>
       </div>
 
-      <div class="desk-block">
-        <div class="desk-block-title">
+      <div class="desk-block rounded-lg border border-[color:var(--border)] px-3 py-2.5">
+        <div class="desk-block-title mb-1.5 flex items-center gap-1.5 font-semibold">
           这一章带了哪些资料
           <span class="meta" v-if="ctxSummary">用到 {{ ctxSummary.recalled }} 条 · 未回收伏笔 {{ ctxSummary.open_foreshadows }}</span>
         </div>
         <div v-if="ctx.loading" class="meta">读取中…</div>
         <div v-else-if="!ctx.data" class="meta">{{ ctx.error }}</div>
         <template v-else-if="ctxSummary">
-          <div class="desk-ctx-grid">
-            <div class="desk-ctx-item">
+          <div class="desk-ctx-grid grid gap-2 [grid-template-columns:repeat(auto-fit,minmax(96px,1fr))]">
+            <div class="desk-ctx-item flex min-w-0 flex-col gap-px rounded-[7px] border border-[color:var(--border)] bg-[color-mix(in_srgb,var(--accent)_8%,transparent)] px-2 py-1.5">
               <b>{{ ctxSummary.recalled }}</b><span>用到的设定卡</span>
               <em>{{ dimText(ctxSummary.by_dim) }}</em>
             </div>
-            <div class="desk-ctx-item">
+            <div class="desk-ctx-item flex min-w-0 flex-col gap-px rounded-[7px] border border-[color:var(--border)] bg-[color-mix(in_srgb,var(--accent)_8%,transparent)] px-2 py-1.5">
               <b>{{ ctxSummary.open_foreshadows }}</b><span>未回收伏笔</span>
               <em v-if="ctxSummary.stale_foreshadows">{{ ctxSummary.stale_foreshadows }} 条过期没回收</em>
               <em v-else>没有过期的</em>
             </div>
-            <div class="desk-ctx-item">
+            <div class="desk-ctx-item flex min-w-0 flex-col gap-px rounded-[7px] border border-[color:var(--border)] bg-[color-mix(in_srgb,var(--accent)_8%,transparent)] px-2 py-1.5">
               <b>{{ ctxSummary.chars }}</b><span>上下文字数</span>
               <em v-if="ctxSummary.budget">
                 前情摘要 {{ ctxSummary.allocated ? ctxSummary.allocated.rolling : 0 }}/{{ ctxSummary.budget.rolling_chars }} 字
@@ -402,56 +402,56 @@ onMounted(() => {
               </em>
             </div>
           </div>
-          <div v-if="ctxSummary.candidates" class="meta desk-dims-note">
+          <div v-if="ctxSummary.candidates" class="meta desk-dims-note mt-2 leading-[1.6]">
             找到 {{ ctxSummary.candidates }} 条，超出字数上限没放进来 {{ ctxSummary.dropped }} 条；
             前情摘要用了 {{ ctxSummary.rolling_chapters }} 章<template v-if="ctxSummary.rolling_omitted">（另有 {{ ctxSummary.rolling_omitted }} 章被裁）</template>。
           </div>
           <button class="mini" @click="ctxOpen = !ctxOpen">
             {{ ctxOpen ? "收起明细" : "看注入了哪几条" }}
           </button>
-          <div v-if="ctxOpen" class="desk-ctx-list">
-            <div v-for="(c, i) in ctx.data.recalled" :key="i" class="desk-ctx-row">
+          <div v-if="ctxOpen" class="desk-ctx-list mt-1.5 flex flex-col gap-[5px]">
+            <div v-for="(c, i) in ctx.data.recalled" :key="i" class="desk-ctx-row text-[13px] leading-[1.6]">
               <span class="pill">{{ { foreshadow: '伏笔', character: '角色', state: '状态', relation: '关系' }[c.dim] || c.dim }}</span>
-              <span class="desk-ctx-text">{{ c.text }}</span>
+              <span class="desk-ctx-text [overflow-wrap:anywhere]">{{ c.text }}</span>
               <span class="meta">{{ c.why }}</span>
             </div>
             <div v-if="!ctx.data.recalled || !ctx.data.recalled.length" class="meta">
               这一章没有检索到相关历史 —— 不是漏了：找到的内容都和本章大纲关系不够近。
             </div>
           </div>
-          <div v-if="ctx.data.hint" class="meta desk-dims-note">{{ ctx.data.hint }}</div>
+          <div v-if="ctx.data.hint" class="meta desk-dims-note mt-2 leading-[1.6]">{{ ctx.data.hint }}</div>
         </template>
       </div>
 
-      <div class="desk-block">
-        <div class="desk-block-title">这一章本来要写成什么</div>
+      <div class="desk-block rounded-lg border border-[color:var(--border)] px-3 py-2.5">
+        <div class="desk-block-title mb-1.5 flex items-center gap-1.5 font-semibold">这一章本来要写成什么</div>
         <div v-if="outline.loading" class="meta">读取中…</div>
-        <div v-else-if="outline.content" class="desk-outline">{{ outline.content }}</div>
+        <div v-else-if="outline.content" class="desk-outline max-h-[300px] overflow-auto whitespace-pre-wrap break-words text-[13px] leading-[1.75]">{{ outline.content }}</div>
         <div v-else class="meta">{{ outline.error }}</div>
       </div>
 
-      <div class="desk-block">
-        <div class="desk-block-title">
+      <div class="desk-block rounded-lg border border-[color:var(--border)] px-3 py-2.5">
+        <div class="desk-block-title mb-1.5 flex items-center gap-1.5 font-semibold">
           七维评审
           <span v-if="ledger.data && ledger.data.complete === false" class="pill st-warn">不完整</span>
         </div>
         <div v-if="ledger.loading" class="meta">读取中…</div>
         <template v-else-if="ledger.data">
           <div class="desk-dims stack">
-            <div v-for="d in scoredDims" :key="d.code" class="desk-dim">
-              <span class="desk-dim-label">{{ d.label }}</span>
-              <span v-if="d.score != null" class="desk-dim-score" :class="qualityClass(d.score)">{{ d.score }}</span>
+            <div v-for="d in scoredDims" :key="d.code" class="desk-dim flex items-baseline gap-2 text-[13px]">
+              <span class="desk-dim-label flex-1">{{ d.label }}</span>
+              <span v-if="d.score != null" class="desk-dim-score w-[34px] flex-none text-right tabular-nums" :class="qualityClass(d.score)">{{ d.score }}</span>
               <span v-else class="desk-dim-score na">未举证</span>
             </div>
           </div>
           <div v-if="aestheticItems.length" class="desk-dims desk-dims-aes stack">
-            <div v-for="d in aestheticItems" :key="d.code" class="desk-dim">
-              <span class="desk-dim-label">{{ d.label }}</span>
-              <span v-if="d.score != null" class="desk-dim-score" :class="qualityClass(d.score)">{{ d.score }}</span>
+            <div v-for="d in aestheticItems" :key="d.code" class="desk-dim flex items-baseline gap-2 text-[13px]">
+              <span class="desk-dim-label flex-1">{{ d.label }}</span>
+              <span v-if="d.score != null" class="desk-dim-score w-[34px] flex-none text-right tabular-nums" :class="qualityClass(d.score)">{{ d.score }}</span>
               <span v-else class="desk-dim-score na">未举证</span>
             </div>
           </div>
-          <div class="meta desk-dims-note">
+          <div class="meta desk-dims-note mt-2 leading-[1.6]">
             “未举证”= 模型给的引句在本章原文里找不到，这一维**不计分**（不是扣分）。
           </div>
         </template>
@@ -460,89 +460,3 @@ onMounted(() => {
     </aside>
   </div>
 </template>
-
-<style scoped>
-.desk { display: flex; gap: 12px; height: calc(100vh - 210px); min-height: 420px; font-size: 13px; }
-/* 三栏要能在 1440 宽（最常见的笔记本）同时站住 —— 2026-11-25 实测：
-   原来 左 220 / 右 280 + 阈值 1220，1440 下审阅台只有 1134，右栏被自动收起，
-   于是“改稿平台”看上去只剩两栏，正文两侧还是大片空白。
-   收窄两侧：左 200 / 右 250 / 栏距 12 → 正文拿到约 660px（≈39 汉字），
-   右栏（依据/七维）能在 1440 下常驻。 */
-.desk-left { flex: none; width: 200px; display: flex; flex-direction: column; min-height: 0; }
-.desk-left-head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 6px; }
-.desk-chap-list { flex: 1; overflow: auto; border: 1px solid var(--border); border-radius: 8px; }
-.desk-chap {
-  display: flex; align-items: center; gap: 8px; width: 100%;
-  padding: 6px 10px; text-align: left; cursor: pointer;
-  background: transparent; border: 0; border-bottom: 1px solid var(--border);
-  color: var(--ink); font-size: 13px;
-}
-.desk-chap:hover { background: rgba(107, 138, 253, 0.08); }
-.desk-chap.on { background: rgba(107, 138, 253, 0.16); font-weight: 600; }
-.desk-chap-no { flex: none; width: 22px; text-align: right; color: var(--muted, #888); font-size: 12px; }
-/* 章状态点（照 SP-1026 的三色点）：一眼看出这章写到哪一层 */
-.desk-chap-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--border); }
-.desk-chap-dot.dot-done { background: var(--ok, #2e8b57); }
-.desk-chap-dot.dot-warn { background: var(--warn, #b8860b); }
-.desk-chap-dot.dot-todo { background: var(--border); }
-/* 本章出场卡：名 + 类型 + 本章次数 */
-.desk-card { display: flex; align-items: baseline; gap: 8px; font-size: 13px; }
-.desk-card-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--muted, #888); }
-.desk-card-dot.lv-major { background: var(--accent); }
-.desk-card-dot.lv-minor { background: var(--warn, #b8860b); }
-.desk-card-name { flex: 1; }
-.desk-card-meta { flex: none; color: var(--muted, #888); font-size: 12px; }
-.desk-chap-name { flex: 1; }
-.desk-empty { padding: 10px; line-height: 1.7; }
-
-.desk-mid { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.desk-unsaved {
-  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
-  margin-bottom: 6px; padding: 6px 10px;
-  border: 1px solid var(--warn, #b8860b); border-radius: 8px;
-  background: rgba(184, 134, 11, 0.08); font-size: 13px;
-}
-.desk-mid-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; flex-wrap: wrap; }
-.desk-toggle { flex: none; }
-.desk-mid-body { flex: 1; min-height: 0; display: flex; }
-.desk-empty-mid {
-  margin: auto; max-width: 420px; padding: 18px 20px; line-height: 1.9;
-  border: 1px dashed var(--border); border-radius: 10px;
-}
-
-.desk-right { flex: none; width: 250px; overflow: auto; display: flex; flex-direction: column; gap: 10px; }
-.desk-block { padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; }
-.desk-block-title { font-weight: 600; margin-bottom: 6px; display: flex; align-items: center; gap: 6px; }
-.desk-outline {
-  max-height: 300px; overflow: auto; font-size: 13px; line-height: 1.75;
-  white-space: pre-wrap; word-break: break-word;
-}
-.desk-dims-aes { margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--border); }
-.desk-dim { display: flex; align-items: baseline; gap: 8px; font-size: 13px; }
-.desk-dim-label { flex: 1; }
-.desk-dim-score { flex: none; width: 34px; text-align: right; font-variant-numeric: tabular-nums; }
-.desk-dim-score.na { width: 56px; color: var(--muted, #888); }
-.desk-dims-note { margin-top: 8px; line-height: 1.6; }
-/* 上下文包（2026-11-05）：三个读数一行摆开，明细默认收起 —— 右栏本来就窄，
-   一上来堆十几条召回会把它撑成第二页正文。 */
-/* 三读数在 250px 宽的右栏里放不下三个 —— 原来写死 repeat(3,1fr)，
-   每格只剩 ~70px，标签全被挤成三行（截图里就是那副样子）。
-   改成 auto-fit：宽了就三列，窄了自动两列。 */
-.desk-ctx-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 8px; }
-.desk-ctx-item {
-  min-width: 0; padding: 6px 8px; border-radius: 7px;
-  background: color-mix(in srgb, var(--accent) 8%, transparent); border: 1px solid var(--border);
-  display: flex; flex-direction: column; gap: 1px;
-}
-.desk-ctx-item b { font-size: 18px; line-height: 1.2; }
-.desk-ctx-item span { font-size: 12px; color: var(--muted); }
-.desk-ctx-item em { font-style: normal; font-size: 11px; color: var(--muted); overflow-wrap: anywhere; }
-.desk-ctx-list { margin-top: 6px; display: flex; flex-direction: column; gap: 5px; }
-.desk-ctx-row { font-size: 13px; line-height: 1.6; }
-.desk-ctx-row .pill { margin-right: 5px; }
-.desk-ctx-text { overflow-wrap: anywhere; }
-.st-done { color: var(--ok, #2e8b57); }
-.st-warn { color: var(--warn, #b8860b); }
-.st-failed { color: var(--bad); }
-.st-pending { color: var(--muted, #888); }
-</style>

@@ -278,8 +278,8 @@ function truncate(text, max = 60) {
 
 function formatDiffOp(op) {
   if (op.op === "=") return op.text;
-  if (op.op === "add") return `<span class="diff-add">[+${escapeHtml(op.text)}+]</span>`;
-  if (op.op === "del") return `<span class="diff-del">[-${escapeHtml(op.text)}-]</span>`;
+  if (op.op === "add") return `<span class="diff-add bg-[rgba(127,196,127,0.2)] px-0.5 text-[color:var(--ok)]">[+${escapeHtml(op.text)}+]</span>`;
+  if (op.op === "del") return `<span class="diff-del bg-[rgba(196,127,127,0.2)] px-0.5 text-[color:var(--bad)] line-through">[-${escapeHtml(op.text)}-]</span>`;
   return "";
 }
 
@@ -288,9 +288,9 @@ function escapeHtml(t) {
 }
 
 function driftClass(val) {
-  if (val > 0.3) return "drift-high";
-  if (val > 0.15) return "drift-med";
-  return "drift-low";
+  if (val > 0.3) return "border border-[rgba(196,127,127,0.3)] bg-[rgba(196,127,127,0.1)]";
+  if (val > 0.15) return "bg-[rgba(201,162,106,0.1)]";
+  return "bg-[rgba(127,196,127,0.08)]";
 }
 
 function driftLabel(val) {
@@ -398,17 +398,24 @@ defineExpose({ loadParagraphs });
 onMounted(() => {
   if (chapterN.value) loadParagraphs(chapterN.value);
 });
+
+/** 任务结果状态给出底色与文字色（原来由 .job-result.ok/.running/.failed 承担）。 */
+function jobClass(st) {
+  if (st === "ok") return "bg-[rgba(127,196,127,0.1)] text-[color:var(--ok)]";
+  if (st === "running") return "bg-[rgba(155,143,196,0.1)] text-[color:var(--accent)]";
+  return "bg-[rgba(196,127,127,0.1)] text-[color:var(--bad)]";
+}
 </script>
 
 <template>
-  <div class="para-refine">
-    <div class="para-head">
+  <div class="para-refine relative" data-panel="para-refine">
+    <div class="para-head mb-4">
       <h3>段落级精修工作台</h3>
-      <div class="head-hint">选择段落 → 填写意见 → <b>直接改正文</b>（点下去就直接改这一段的正文，改前自动备份，
+      <div class="head-hint text-[13px] text-[color:var(--muted)]">选择段落 → 填写意见 → <b>直接改正文</b>（点下去就直接改这一段的正文，改前自动备份，
         可在下面看历史回退）。想先看候选再决定，“章节”页签的段落批注走的是“先出候选、点采用才进正文”。</div>
     </div>
 
-    <div class="para-controls">
+    <div class="para-controls mb-3 flex items-center gap-2">
       <label>章节号：</label>
       <input
         type="number"
@@ -416,7 +423,7 @@ onMounted(() => {
         :value="chapterN || ''"
         @keydown.enter="loadParagraphs($event.target.valueAsNumber)"
         placeholder="章节号"
-        class="para-input"
+        class="para-input w-[100px] rounded-md border border-[color:var(--border)] px-2.5 py-1.5 text-[13px]"
       />
       <button class="mini" :disabled="loading" @click="loadParagraphs($event.target.previousElementSibling.previousElementSibling.valueAsNumber)">
         {{ loading ? "加载中..." : "加载段落" }}
@@ -437,7 +444,7 @@ onMounted(() => {
     </div>
 
     <!-- self 模式前置说明（2026-11-11）：以前这个页签的按钮点了才报错，与章节编辑器不一致。 -->
-    <div v-if="selfEngine" class="self-hint">
+    <div v-if="selfEngine" class="self-hint my-2 mb-3 rounded-lg border border-[color:var(--border)] bg-[color:var(--bg)] px-3 py-2 text-[13px] leading-[1.7] text-[color:var(--ink)]">
       ◻ <b>自任务模式：只出任务书，不调模型</b> —— 本页的“直接改正文 / 只看不改 / 批量直接改正文”
       都要调模型，所以按钮不可用。要在这里改字，先到“设置 → 引擎与模型”选一个会真正改正文的运行方式；
       或改用“章节编辑器”里的段落批注（那边在自任务模式下会出任务书，写完你点采用才写进正文）。
@@ -447,14 +454,14 @@ onMounted(() => {
       输入章节号并点击"加载段落"开始
     </div>
 
-    <div v-if="paragraphs.length > 0" class="para-body">
+    <div v-if="paragraphs.length > 0" class="para-body flex min-h-[450px] gap-3">
       <!-- 全文视图：选中文本自动识别段落 -->
-      <div v-if="viewMode === 'full'" class="para-fulltext-wrap">
-        <div class="para-fulltext-head">
+      <div v-if="viewMode === 'full'" class="para-fulltext-wrap flex flex-1 flex-col gap-2">
+        <div class="para-fulltext-head flex items-center gap-2.5 text-[13px] font-semibold text-[color:var(--ink)]">
           <span>第 {{ chapterN }} 章 · 全文视图</span>
-          <span class="head-hint">选中文本 → 自动识别段落 → 点击浮动按钮选中</span>
-          <div class="batch-bar" v-if="multiSelectedParas.length > 0">
-            <span class="batch-count">已选 {{ multiSelectedParas.length }} 段</span>
+          <span class="head-hint text-[13px] text-[color:var(--muted)]">选中文本 → 自动识别段落 → 点击浮动按钮选中</span>
+          <div class="batch-bar ml-auto flex items-center gap-1.5 text-[13px]" v-if="multiSelectedParas.length > 0">
+            <span class="batch-count font-semibold text-[color:var(--accent)]">已选 {{ multiSelectedParas.length }} 段</span>
             <button class="mini" @click="clearMultiSelect">清空</button>
             <button class="mini primary" :disabled="running || !feedback.trim() || selfEngine"
                     :title="selfEngine ? SELF_HINT : '勾选的每一段都直接改正文并立刻生效（逐段备份，可在段落历史回退）'"
@@ -464,71 +471,70 @@ onMounted(() => {
           </div>
         </div>
         <div
-          class="para-fulltext"
+          class="para-fulltext relative max-h-[500px] select-text overflow-y-auto rounded-lg border border-[color:var(--border)] bg-[color:var(--bg)] p-3 text-[13px] leading-[1.8]"
           @mouseup="handleTextSelection($event)"
           @mouseleave="hideFloatBtnDelayed"
         >
           <p
             v-for="p in paragraphs"
             :key="p.index"
-            class="full-para"
-            :class="{
-              selected: selectedPara === p.index,
-              'multi-selected': multiSelectedParas.includes(p.index),
-            }"
+            class="full-para mb-2.5 flex items-start gap-1.5 rounded-md border border-transparent px-2 py-1.5 transition-[background-color,border-color] duration-150 hover:border-[rgba(155,143,196,0.15)] hover:bg-[rgba(155,143,196,0.04)]"
+            :class="multiSelectedParas.includes(p.index)
+              ? 'border-[color:var(--ok)] bg-[rgba(127,196,127,0.1)]'
+              : (selectedPara === p.index ? 'border-[color:var(--accent)] bg-[rgba(155,143,196,0.12)]' : '')"
           >
             <input
               type="checkbox"
-              class="para-check"
+              class="para-check mt-[3px] flex-none cursor-pointer"
               :checked="multiSelectedParas.includes(p.index)"
               @change="toggleMultiSelect(p.index)"
               title="勾选后一次改多段（每段都直接写进正文、各自备份）"
             />
-            <span class="para-index-tag">#{{ p.index }}</span>
-            <span class="para-content">{{ p.text }}</span>
+            <span class="para-index-tag flex-[0_0_28px] text-xs font-bold text-[color:var(--accent)]">#{{ p.index }}</span>
+            <span class="para-content flex-1 whitespace-pre-wrap">{{ p.text }}</span>
           </p>
 
           <!-- 浮动按钮：选中文本时出现 -->
           <button
             v-if="showFloatBtn"
-            class="float-select-btn"
+            class="float-select-btn absolute z-20 flex max-w-[200px] cursor-pointer flex-col gap-0.5 rounded-lg border-0 bg-[color:var(--accent)] px-3 py-1.5 text-[13px] font-semibold text-white shadow-[0_2px_12px_rgba(0,0,0,0.2)] transition-opacity duration-150 hover:bg-[color:var(--accent-soft)]"
             :style="{ left: floatBtnPos.x + 'px', top: floatBtnPos.y + 'px' }"
             @click="selectViaText(selectionParaIdx)"
             @mouseleave="hideFloatBtnDelayed"
           >
             ✏ 精修选中文段
-            <span class="float-snippet" v-if="selectedTextSnippet">“{{ selectedTextSnippet }}”</span>
+            <span class="float-snippet max-w-[180px] overflow-hidden text-ellipsis whitespace-nowrap text-[11px] font-normal opacity-90" v-if="selectedTextSnippet">“{{ selectedTextSnippet }}”</span>
           </button>
         </div>
       </div>
 
       <!-- 列表视图 -->
-      <div v-else class="para-list">
-        <div class="para-list-head">
+      <div v-else class="para-list max-h-[500px] flex-[0_0_320px] overflow-y-auto rounded-lg border border-[color:var(--border)]">
+        <div class="para-list-head sticky top-0 z-[1] border-b border-[color:var(--border)] bg-[color:var(--card)] px-3 py-2 text-[13px] text-[color:var(--muted)]">
           <span>第 {{ chapterN }} 章 · {{ paragraphs.length }} 段</span>
         </div>
         <div
           v-for="p in paragraphs"
           :key="p.index"
-          class="para-item"
-          :class="{ selected: selectedPara === p.index }"
+          class="para-item flex cursor-pointer items-center gap-1.5 border-b border-[rgba(127,127,127,0.08)] px-2.5 py-1.5 text-[13px] hover:bg-[rgba(155,143,196,0.06)]"
+          :class="selectedPara === p.index ? 'border-l-[3px] border-l-[color:var(--accent)] bg-[rgba(155,143,196,0.12)]' : ''"
           @click="selectPara(p.index)"
         >
-          <span class="para-index">#{{ p.index }}</span>
-          <span class="para-text-preview">{{ truncate(p.text, 80) }}</span>
-          <span class="para-chars">{{ p.chars }} 字</span>
+          <span class="para-index flex-[0_0_28px] font-bold text-[color:var(--accent)]">#{{ p.index }}</span>
+          <span class="para-text-preview flex-1 overflow-hidden text-ellipsis whitespace-nowrap text-[color:var(--ink)]">{{ truncate(p.text, 80) }}</span>
+          <span class="para-chars flex-[0_0_40px] text-right text-xs text-[color:var(--muted)]">{{ p.chars }} 字</span>
         </div>
       </div>
 
-      <div class="para-editor">
-        <div v-if="selectedPara === null" class="editor-empty">
+      <div class="para-editor max-h-[600px] flex-1 overflow-y-auto rounded-lg border border-[color:var(--border)] bg-[color:var(--card)] px-4 py-3.5">
+        <div v-if="selectedPara === null" class="editor-empty px-0 py-10 text-center text-[13px] text-[color:var(--muted)]">
           点击左侧段落选择要重写的段落
         </div>
         <div v-else class="editor-content">
-          <div class="editor-section">
-            <div class="editor-section-head">
+          <div class="editor-section mb-3.5">
+            <div class="editor-section-head mb-1.5 flex items-center text-[13px] font-semibold text-[color:var(--accent)]">
               <span>目标段落 #{{ selectedPara }}（{{ paragraphs[selectedPara]?.chars }} 字）</span>
-              <div class="section-actions">
+              <div class="section-actions ml-auto flex gap-1.5">
                 <button class="mini primary" @click="startManual"
                         title="直接改这一段并保存 —— 不用许愿让模型重写">自己改</button>
                 <button class="mini" @click="loadDiff">查看 diff</button>
@@ -536,30 +542,30 @@ onMounted(() => {
                 <button class="mini" @click="checkStyleDrift">风格</button>
               </div>
             </div>
-            <div v-if="!manualEdit" class="editor-para-text">{{ paragraphs[selectedPara]?.text }}</div>
+            <div v-if="!manualEdit" class="editor-para-text max-h-[120px] overflow-y-auto whitespace-pre-wrap rounded-md border border-[color:var(--border)] bg-[color:var(--bg)] px-3 py-2.5 text-[13px] leading-[1.7]">{{ paragraphs[selectedPara]?.text }}</div>
             <div v-else>
-              <textarea v-model="manualText" class="editor-textarea" rows="8"></textarea>
-              <div class="editor-actions">
+              <textarea v-model="manualText" class="editor-textarea w-full resize-y rounded-md border border-[color:var(--border)] bg-[color:var(--bg)] px-2.5 py-2 text-[13px] text-[color:var(--ink)] focus:border-[color:var(--accent)] focus:outline-none" rows="8"></textarea>
+              <div class="editor-actions mb-2.5 flex gap-2">
                 <button class="mini primary" :disabled="manualSaving" @click="saveManual">
                   {{ manualSaving ? "保存中…" : "保存这一段" }}
                 </button>
                 <button class="mini" :disabled="manualSaving" @click="manualEdit = false">取消</button>
-                <span class="head-hint">保存会先备份整章，旧内容也进段落历史（可回退）</span>
+                <span class="head-hint text-[13px] text-[color:var(--muted)]">保存会先备份整章，旧内容也进段落历史（可回退）</span>
               </div>
             </div>
           </div>
 
-          <div class="editor-section">
-            <label class="editor-label">修改意见</label>
+          <div class="editor-section mb-3.5">
+            <label class="editor-label mb-1.5 block text-[13px] font-medium text-[color:var(--muted)]">修改意见</label>
             <textarea
               v-model="feedback"
-              class="editor-textarea"
+              class="editor-textarea w-full resize-y rounded-md border border-[color:var(--border)] bg-[color:var(--bg)] px-2.5 py-2 text-[13px] text-[color:var(--ink)] focus:border-[color:var(--accent)] focus:outline-none"
               placeholder="如：把这段改成白描风格，减少心理描写，用动作替代内心独白"
               rows="3"
             ></textarea>
           </div>
 
-          <div class="editor-actions">
+          <div class="editor-actions mb-2.5 flex gap-2">
             <button class="mini primary" :disabled="running || !feedback.trim() || selfEngine"
                     :title="selfEngine ? SELF_HINT : '点下去模型就改这一段并立刻写进正文（改前自动备份，可在段落历史里回退）'"
                     @click="runRefine">
@@ -572,49 +578,50 @@ onMounted(() => {
             </button>
           </div>
 
-          <div v-if="styleDrift" :class="['drift-alert', driftClass(styleDrift.paragraph?.drift?.overall_drift || 0)]">
-            <div class="drift-head">
+          <div v-if="styleDrift" class="drift-alert mb-2.5 rounded-md px-3 py-2 text-[13px]"
+               :class="driftClass(styleDrift.paragraph?.drift?.overall_drift || 0)">
+            <div class="drift-head font-semibold">
               风格偏差：{{ (styleDrift.paragraph?.drift?.overall_drift || 0).toFixed(3) }}
               {{ driftLabel(styleDrift.paragraph?.drift?.overall_drift || 0) }}
-              <span v-if="styleDrift.paragraph?.drift?.is_significant" class="drift-warn">⚠ 建议检查</span>
+              <span v-if="styleDrift.paragraph?.drift?.is_significant" class="drift-warn ml-2 text-[color:var(--bad)]">⚠ 建议检查</span>
             </div>
-            <div v-if="styleDrift.paragraph?.drift?.high_drift_dimensions?.length" class="drift-dims">
+            <div v-if="styleDrift.paragraph?.drift?.high_drift_dimensions?.length" class="drift-dims mt-0.5 text-[color:var(--muted)]">
               高偏差：{{ styleDrift.paragraph.drift.high_drift_dimensions.join(', ') }}
             </div>
           </div>
 
-          <div v-if="showDiff && diffData" class="diff-panel">
-            <div class="diff-head">
+          <div v-if="showDiff && diffData" class="diff-panel mb-2.5 rounded-md border border-[color:var(--border)] bg-[color:var(--bg)] px-3 py-2.5">
+            <div class="diff-head mb-1.5 flex items-center gap-2 text-[13px] font-semibold">
               <span>段落 diff</span>
-              <span class="diff-summary" v-if="diffData.summary">
+              <span class="diff-summary font-normal text-[color:var(--muted)]" v-if="diffData.summary">
                 变化率 {{ (diffData.summary.change_ratio * 100).toFixed(1) }}%
-                <span v-if="diffData.summary.is_major_change" class="diff-major">⚠ 重大变化</span>
+                <span v-if="diffData.summary.is_major_change" class="diff-major font-semibold text-[color:var(--bad)]">⚠ 重大变化</span>
               </span>
               <button class="mini" @click="showDiff = false">关闭</button>
             </div>
-            <div class="diff-content" v-html="diffData.diff?.map(formatDiffOp).join('')"></div>
+            <div class="diff-content whitespace-pre-wrap break-all text-[13px] leading-[1.8]" v-html="diffData.diff?.map(formatDiffOp).join('')"></div>
           </div>
 
-          <div v-if="showHistory" class="history-panel">
-            <div class="history-head">
+          <div v-if="showHistory" class="history-panel mb-2.5 rounded-md border border-[color:var(--border)] bg-[color:var(--bg)] px-3 py-2.5">
+            <div class="history-head mb-2 flex items-center gap-2 text-[13px] font-semibold">
               <span>改写历史 ({{ paraHistory.length }})</span>
               <button class="mini" @click="showHistory = false">关闭</button>
             </div>
-            <div v-if="paraHistory.length === 0" class="history-empty">暂无历史</div>
-            <div v-for="h in paraHistory" :key="h.id" class="history-item">
-              <div class="history-meta">
-                <span class="history-id">h{{ h.id }}</span>
-                <span class="history-time">{{ h.timestamp }}</span>
-                <span class="history-chars">{{ h.original_chars }}->{{ h.rewritten_chars }} 字</span>
+            <div v-if="paraHistory.length === 0" class="history-empty p-2.5 text-center text-[13px] text-[color:var(--muted)]">暂无历史</div>
+            <div v-for="h in paraHistory" :key="h.id" class="history-item mb-1.5 rounded-md border border-[color:var(--border)] bg-[color:var(--card)] p-2">
+              <div class="history-meta mb-1 flex items-center gap-2 text-xs">
+                <span class="history-id font-bold text-[color:var(--accent)]">h{{ h.id }}</span>
+                <span class="history-time text-[color:var(--muted)]">{{ h.timestamp }}</span>
+                <span class="history-chars ml-auto text-[color:var(--muted)]">{{ h.original_chars }}->{{ h.rewritten_chars }} 字</span>
                 <button class="mini" @click="restoreFromHistory(h.id)">回退到此</button>
               </div>
-              <div class="history-original">原：{{ truncate(h.original, 80) }}</div>
-              <div class="history-rewritten">改：{{ truncate(h.rewritten, 80) }}</div>
-              <div class="history-fb">意见：{{ h.feedback }}</div>
+              <div class="history-original text-[13px] text-[color:var(--muted)]">原：{{ truncate(h.original, 80) }}</div>
+              <div class="history-rewritten text-[13px] text-[color:var(--ink)]">改：{{ truncate(h.rewritten, 80) }}</div>
+              <div class="history-fb mt-0.5 text-xs text-[color:var(--muted)]">意见：{{ h.feedback }}</div>
             </div>
           </div>
 
-          <div v-if="jobResult" class="job-result" :class="jobResult.state">
+          <div v-if="jobResult" class="job-result rounded-md px-3 py-2 text-[13px]" :class="jobClass(jobResult.state)">
             <span v-if="jobResult.state === 'ok'">完成</span>
             <span v-else-if="jobResult.state === 'running'">运行中</span>
             <span v-else>{{ jobResult.result || jobResult.error || jobResult.state }}</span>
@@ -623,104 +630,7 @@ onMounted(() => {
       </div>
     </div>
 
-    <div v-if="toast" class="toast">{{ toast }}</div>
+    <div v-if="toast" class="toast fixed bottom-5 right-5 z-[100] rounded-[10px] bg-[color:var(--ink)] px-4 py-2.5 text-[13px] text-white">{{ toast }}</div>
   </div>
 </template>
-
-<style scoped>
-.para-refine { position: relative; }
-.self-hint {
-  margin: 8px 0 12px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px;
-  background: var(--bg); color: var(--ink); font-size: 13px; line-height: 1.7;
-}
-.para-head { margin-bottom: 16px; }
-.para-head h3 { margin: 0 0 4px; font-size: 18px; }
-.head-hint { font-size: 13px; color: var(--muted); }
-.para-controls { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
-.para-input { padding: 6px 10px; border: 1px solid var(--border); border-radius: 6px; font-size: 13px; width: 100px; }
-.para-body { display: flex; gap: 12px; min-height: 450px; }
-
-/* --- 全文视图 --- */
-.para-fulltext-wrap { flex: 1; display: flex; flex-direction: column; gap: 8px; }
-.para-fulltext-head { display: flex; align-items: center; gap: 10px; font-size: 13px; font-weight: 600; color: var(--ink); }
-.para-fulltext-head .head-hint { font-size: 12px; font-weight: normal; color: var(--muted); }
-.batch-bar { display: flex; align-items: center; gap: 6px; margin-left: auto; font-size: 13px; }
-.batch-count { color: var(--accent); font-weight: 600; }
-.para-fulltext { position: relative; border: 1px solid var(--border); border-radius: 8px; padding: 12px; background: var(--bg); max-height: 500px; overflow-y: auto; font-size: 13px; line-height: 1.8; user-select: text; }
-.full-para { margin: 0 0 10px; padding: 6px 8px; border-radius: 6px; display: flex; align-items: flex-start; gap: 6px; border: 1px solid transparent; transition: background 0.15s, border-color 0.15s; }
-.full-para:hover { background: rgba(155, 143, 196, 0.04); border-color: rgba(155, 143, 196, 0.15); }
-.full-para.selected { background: rgba(155, 143, 196, 0.12); border-color: var(--accent); }
-.full-para.multi-selected { background: rgba(127, 196, 127, 0.1); border-color: var(--ok); }
-.para-check { margin-top: 3px; cursor: pointer; flex: 0 0 auto; }
-.para-index-tag { font-size: 12px; font-weight: 700; color: var(--accent); flex: 0 0 28px; }
-.para-content { flex: 1; white-space: pre-wrap; }
-
-.float-select-btn {
-  position: absolute;
-  z-index: 20;
-  background: var(--accent);
-  color: #fff;
-  border: none;
-  border-radius: 8px;
-  padding: 6px 12px;
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
-  box-shadow: 0 2px 12px rgba(0,0,0,0.2);
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  max-width: 200px;
-  animation: fadeIn 0.15s;
-}
-.float-select-btn:hover { background: var(--accent-soft); }
-.float-snippet { font-size: 11px; font-weight: normal; opacity: 0.9; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 180px; }
-.para-list { flex: 0 0 320px; border: 1px solid var(--border); border-radius: 8px; overflow-y: auto; max-height: 500px; }
-.para-list-head { padding: 8px 12px; border-bottom: 1px solid var(--border); font-size: 13px; color: var(--muted); position: sticky; top: 0; background: var(--card); z-index: 1; }
-.para-item { display: flex; align-items: center; gap: 6px; padding: 6px 10px; cursor: pointer; border-bottom: 1px solid rgba(127,127,127,0.08); font-size: 13px; }
-.para-item:hover { background: rgba(155, 143, 196, 0.06); }
-.para-item.selected { background: rgba(155, 143, 196, 0.12); border-left: 3px solid var(--accent); }
-.para-index { font-weight: 700; color: var(--accent); flex: 0 0 28px; }
-.para-text-preview { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); }
-.para-chars { font-size: 12px; color: var(--muted); flex: 0 0 40px; text-align: right; }
-.para-editor { flex: 1; border: 1px solid var(--border); border-radius: 8px; padding: 14px 16px; background: var(--card); overflow-y: auto; max-height: 600px; }
-.editor-empty { color: var(--muted); font-size: 13px; padding: 40px 0; text-align: center; }
-.editor-section { margin-bottom: 14px; }
-.editor-section-head { display: flex; align-items: center; margin-bottom: 6px; font-size: 13px; font-weight: 600; color: var(--accent); }
-.section-actions { display: flex; gap: 6px; margin-left: auto; }
-.editor-para-text { font-size: 13px; line-height: 1.7; padding: 10px 12px; background: var(--bg); border-radius: 6px; border: 1px solid var(--border); white-space: pre-wrap; max-height: 120px; overflow-y: auto; }
-.editor-label { display: block; font-size: 13px; font-weight: 500; color: var(--muted); margin-bottom: 6px; }
-.editor-textarea { width: 100%; padding: 8px 10px; border: 1px solid var(--border); border-radius: 6px; font-size: 13px; background: var(--bg); color: var(--ink); resize: vertical; }
-.editor-textarea:focus { outline: none; border-color: var(--accent); }
-.editor-actions { display: flex; gap: 8px; margin-bottom: 10px; }
-.diff-panel { border: 1px solid var(--border); border-radius: 6px; padding: 10px 12px; margin-bottom: 10px; background: var(--bg); }
-.diff-head { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; margin-bottom: 6px; }
-.diff-summary { color: var(--muted); font-weight: normal; }
-.diff-major { color: var(--bad); font-weight: 600; }
-.diff-content { font-size: 13px; line-height: 1.8; word-break: break-all; white-space: pre-wrap; }
-.diff-add { background: rgba(127, 196, 127, 0.2); color: var(--ok); padding: 0 2px; }
-.diff-del { background: rgba(196, 127, 127, 0.2); color: var(--bad); text-decoration: line-through; padding: 0 2px; }
-.history-panel { border: 1px solid var(--border); border-radius: 6px; padding: 10px 12px; margin-bottom: 10px; background: var(--bg); }
-.history-head { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; margin-bottom: 8px; }
-.history-empty { font-size: 13px; color: var(--muted); text-align: center; padding: 10px; }
-.history-item { padding: 8px; border: 1px solid var(--border); border-radius: 6px; margin-bottom: 6px; background: var(--card); }
-.history-meta { display: flex; align-items: center; gap: 8px; font-size: 12px; margin-bottom: 4px; }
-.history-id { font-weight: 700; color: var(--accent); }
-.history-time { color: var(--muted); }
-.history-chars { color: var(--muted); margin-left: auto; }
-.history-original { font-size: 13px; color: var(--muted); }
-.history-rewritten { font-size: 13px; color: var(--ink); }
-.history-fb { font-size: 12px; color: var(--muted); margin-top: 2px; }
-.drift-alert { padding: 8px 12px; border-radius: 6px; margin-bottom: 10px; font-size: 13px; }
-.drift-low { background: rgba(127, 196, 127, 0.08); }
-.drift-med { background: rgba(201, 162, 106, 0.1); }
-.drift-high { background: rgba(196, 127, 127, 0.1); border: 1px solid rgba(196, 127, 127, 0.3); }
-.drift-head { font-weight: 600; }
-.drift-warn { margin-left: 8px; color: var(--bad); }
-.drift-dims { color: var(--muted); margin-top: 2px; }
-.job-result { padding: 8px 12px; border-radius: 6px; font-size: 13px; }
-.job-result.ok { background: rgba(127, 196, 127, 0.1); color: var(--ok); }
-.job-result.running { background: rgba(155, 143, 196, 0.1); color: var(--accent); }
-.job-result.failed, .job-result.error { background: rgba(196, 127, 127, 0.1); color: var(--bad); }
-.toast { position: fixed; bottom: 20px; right: 20px; background: var(--ink); color: #fff; padding: 10px 16px; border-radius: 10px; font-size: 13px; z-index: 100; }
-</style>
+
