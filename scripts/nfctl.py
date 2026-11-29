@@ -585,8 +585,18 @@ def collect_check(root: Path) -> dict:
     # API Key（只看有无）。engine=hermes 时 LLM 走 agent 子会话（订阅流量），
     # 直连 Key 根本不参与运行 → 空 Key 阻塞是假红（2026-10-12 安装态实测：hermes 工作区
     # 被这条恒拦成“有阻塞项不要开跑”）。direct 引擎照旧阻塞，语义不变。
-    from utils.engine import resolve_engine
+    from utils.engine import resolve_engine, raw_engine, retired_engine_reason
     engine = resolve_engine(sysconf or {})
+    # 已下线的引擎名（2026-11-29）：resolve_engine 会把它回落成 dsh，但那是内部口径 ——
+    # 用户以为自己还在用 direct，界面却按 dsh 跑，一个字都不提示。自检在这里点名。
+    _retired = retired_engine_reason(sysconf or {})
+    if _retired:
+        add("引擎取值有效", False,
+            "config/system.yaml 写的是 engine=%s，该引擎已下线：%s。"
+            "改回 dsh（或 self）即可。" % (raw_engine(sysconf or {}), _retired),
+            blocking=True)
+    else:
+        add("引擎取值有效", True, "engine=%s" % engine)
     key_state, wanted = _env_key_state(root)
     key_detail = "；".join("%s=%s" % (k, "有" if v else "空") for k, v in key_state.items())
     if engine in ("hermes", "dsh"):

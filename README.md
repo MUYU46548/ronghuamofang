@@ -1,7 +1,7 @@
 # 绒花墨坊（Ronghua Mofang）
 
 > 基于AI的长篇小说创作工具 —— 机器包办苦力（素材归并→大纲→写作→检查→润色→Word），你保留审批权和最终精修权。
-> 八阶段流水线自动执行，关键节点设审批门：随时暂停、打回、重跑，成本逐笔记账并可熔断。
+> 八阶段流水线自动执行，关键节点设审批门：随时暂停、打回、重跑，token 用量逐笔记账并可熔断。
 
 **对外品牌名：绒花墨坊**（`ronghuamofang`）。
 
@@ -19,8 +19,8 @@
 - **一键工作流**：步骤条 + “执行下一步”（`Space`）+ 选阶段费用预估，跑到审批门自动暂停
 - **审稿辅助**：章节审查出报告 → 逐条接受/忽略 → 批量精修建议（改稿前自动备份，字数 ±20% 铁律）
 - **校对与文风**：确定性校对（标点/错字/节奏，零 token）+ 文风特征分析与偏差报告
-- **断点续跑**：每章落盘 + `progress.json` + SQLite 记账，中断/熔断后从断点继续，不重复花钱
-- **成本估算透明**：逐次调用记账、按阶段/模型聚合、超预算自动熔断
+- **断点续跑**：每章落盘 + `progress.json` + SQLite 记账，中断/熔断后从断点继续，不重复烧 token
+- **成本估算透明**：逐次调用记 token、按阶段聚合、撞上 token 上限自动停（DSH 走订阅，金额恒 0）
 - **模板与代码分离**：提示词在 `prompts/`、Word 版式在 `templates/`，改文件即可，无需改代码
 - **Word 成品出口校验**：`template_check.py` 逐项核对成品与模板（四占位符零残留 / 章节层级逐条映射 / 字体段落与模板**逐字一致** / 页面设置 / 目录域 / 章前分页），零 LLM，退出码 0 才算过关
 - **Word 模板图形化管理**：设置 →“Word 模板”下拉选 `.dotx`/`.docx`、一键打开模板目录、恢复出厂模板；写入自动备份，无需手改配置文件
@@ -54,8 +54,11 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 
 copy .env.example .env
-# 默认引擎是 DSH（走订阅额度，复用桌面端登录），不需要填 Key。
-# 只有把 engine 改成 direct（直连、按 token 计费）时才需要在这填 TOKENHUB_API_KEY。
+# 只有一种情况要动 .env：你想把 DSH 用的 provider key 放在项目里。
+# DSH 的 headless 档按“启动进程的环境 → 工作目录 .env → ~/.dsh/.env”找 Key，
+# 而墨坊会把项目 .env 注入子进程环境 —— 所以填在这里 DSH 也拿得到。
+# 不填也行：只要 ~/.dsh/.env 里已经有 Key（桌面端配过），直接就能跑。
+# 墨坊自己不读这些 Key、也不做任何模型调用，模型与渠道全由 DSH 决定。
 
 # config/project.yaml 发布后不再随仓库分发（里面是你的书名/署名/剧情）。
 # 它不存在时才复制模板；已存在就别执行这一行（会覆盖你写的书名）：
@@ -138,7 +141,7 @@ ronghuamofang/
 ├── scripts/          # orchestrator.py 主调度 + stage1-7 + nf_api.py + utils/
 ├── prompts/          # 八阶段提示词模板（可热改）+ reference/ 实战咒语
 ├── templates/        # Word 版式模板（.dotx / .docx）
-├── config/           # system.yaml（模型/预算）+ project.yaml（书名/类型/章数）
+├── config/           # system.yaml（预算/闸门等运行口径）+ project.yaml（书名/类型/章数）
 ├── materials/        # raw/ 结构化素材卡；original_scraps/ 私人碎片（不进 Git）
 ├── data/             # 运行时数据：setting/outline/chapters/summaries/state（不进 Git）
 ├── history/          # 版本快照（每阶段成功后自动生成，不进 Git）
@@ -151,10 +154,12 @@ ronghuamofang/
 ## 数据与隐私
 
 - 所有创作数据在本机：`data/`（运行产物）、`history/`（快照）、`output/`（成品）
-- 模型 API Key 只存 `config/../.env`（`.gitignore` 已屏蔽），控制台内**从不显示明文**，只给掩码
-  —— 默认引擎 DSH 走订阅、不在本项目存任何 Key；只有改用直连时才需要 `.env`
+- **墨坊不做任何模型调用，也不保存任何 API Key**（2026-11-25 起）：
+  模型与渠道全部由 DSH 决定，凭据在 DSH 自己的配置里（`~/.dsh/.env`）。
+  墨坊只发任务书、只收结果，界面里没有填 Key 的地方。
+  项目 `.env` 仍可给 DSH 用（墨坊会把它注入 DSH 子进程环境），但墨坊自己不读。
 - 支持 Obsidian 设定库只读引用（`obsidian_postprocess.py` 生成 markdown 文件，可手动导入 Obsidian）
-- 除模型 API 和自动更新（GitHub Releases）外，程序不发起任何外部网络请求
+- 除 DSH 调用模型和自动更新（GitHub Releases）外，程序不发起任何外部网络请求
 
 ## 常见问题
 
@@ -173,9 +178,10 @@ ronghuamofang/
 [`docs/mcp-connect.md`](docs/mcp-connect.md)**；一条命令自检：
 `python scripts/nf_mcp_handshake_check.py`（真 nf_api + 真 nf_mcp + 官方 MCP SDK 全链路握手）。
 
-**Q：文档里的模型名/单价不对？**
-只改 `config/system.yaml`（`engine` / `model.*` / `providers`），代码零改动；
-新增服务商先在 `scripts/utils/cost_tracker.py` 的 `RATES` 补价（可用 `scripts/price_wizard.py` 交互式更新）。
+**Q：想换模型 / 换渠道？**
+墨坊里没有这个开关了。模型、服务商、凭据全在 DSH 那边配
+（`$DSH_HOME/profiles/headless/cordis.patch.yml` 的 `agent-default-model`，Key 在 `~/.dsh/.env`）。
+改完 DSH 那边，墨坊下一次运行自动生效 —— 墨坊不传模型名，只把任务书递过去。
 
 **Q：想换一本书继续写？**
 “项目”页签 →“＋ 新建项目”（自动归档当前书），或“恢复”已归档项目。

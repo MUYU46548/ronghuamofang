@@ -62,13 +62,31 @@ def is_subscription_engine(name):
 _WARNED = set()
 
 
+def raw_engine(cfg):
+    """配置里**原样写的**引擎名（小写、去空白）。空 = 没写。"""
+    return str(((cfg or {}).get("engine") or "")).strip().lower()
+
+
+def retired_engine_reason(cfg):
+    """配置里写了一个**已下线**的引擎名时，返回给人看的说明；否则空串。
+
+    存在的理由（2026-11-29 实测）：`resolve_engine` 为了不把程序整个炸掉，会把
+    direct / hermes 回落成 dsh。但那是**给内部调用方**的口径 —— GUI 里没人看 stdout，
+    于是用户把 `engine` 写成 `direct` 之后，程序一个字都不提示就按 dsh 跑起来了，
+    而他以为自己还在用 direct。凡是要“告诉用户”的地方（自检、状态页、make_client），
+    一律问这个函数拿人话，别各自再去比对一遍字符串。
+    """
+    raw = raw_engine(cfg)
+    return RETIRED_ENGINES.get(raw, "")
+
+
 def resolve_engine(cfg):
     """从配置取引擎名（小写、去空白）。缺键/空值 → DEFAULT_ENGINE。
 
     未知取值（如 `engine: Hermes模式`）按 DEFAULT_ENGINE 执行，并打印一次 WARN ——
     静默回落等于让用户以为“配了就生效”，这里必须出声。
     """
-    raw = str(((cfg or {}).get("engine") or "")).strip().lower()
+    raw = raw_engine(cfg)
     if not raw:
         return DEFAULT_ENGINE
     if raw in VALID_ENGINES:

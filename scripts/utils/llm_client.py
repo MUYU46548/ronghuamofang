@@ -40,7 +40,7 @@ from utils import cost_tracker
 from utils.console import ensure_utf8_stdout
 # 引擎缺省值只有一处判据（2026-10-30）：改前 make_client 缺省 hermes、
 # estimate_tokens/nfctl 缺省 direct —— 同一份缺键配置预估与实际跑在两个引擎上。
-from utils.engine import resolve_engine
+from utils.engine import resolve_engine, raw_engine, retired_engine_reason
 # 解析层容错（件2）：`<think>` 内嵌剥离 + 从思考里捞可解析的 JSON 文档。
 # 同包内复用，避免“同一判据写两遍、只修一处”（见 TESTS.md 的复制实现教训）。
 from utils.validator import strip_think, extract_json
@@ -557,6 +557,16 @@ def make_client(cfg, model_key="default", verbose=True):
 
     _load_env_file()
     engine = resolve_engine(cfg)
+    # 2026-11-29：AGENTS.md 一直写着“make_client 遇到 direct/hermes 直接 RuntimeError”，
+    # 实际是 resolve_engine 把它们**静默回落成 dsh** 就往下走了 —— 承诺与实现不符。
+    # 现在真的炸：配置里写着已下线的引擎、程序却按 dsh 跑起来，等于让用户相信
+    # 自己还在用 direct（含他以为在走的计费通道）。宁可当场停，也不许静默换引擎。
+    _retired = retired_engine_reason(cfg)
+    if _retired:
+        raise RuntimeError(
+            "[client] 引擎 %r 已下线：%s。请把 config/system.yaml 的 engine 改回 dsh"
+            "（或改成 self：只产任务书、不调模型）。"
+            % (raw_engine(cfg), _retired))
     if engine == "self":
         # engine: self = **程序不调用任何模型**。走到这里说明有代码路径想发请求，
         # 那是接线错误，必须当场炸掉：静默降级成 direct/hermes 会变成

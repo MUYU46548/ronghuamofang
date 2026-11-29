@@ -100,7 +100,13 @@
   的兜底，改 `run_lock` 不会红（因为判定不在那儿）。
 
 
-## 凭据缺失（`engine: direct` 且环境变量没有 Key）
+## 凭据缺失（DSH 那边没配好 Key）
+
+> 2026-11-29：本节原来写的是 `engine: direct` 且项目 `.env` 没 Key。
+> direct 引擎已于 2026-11-25 删除，`make_client` 遇到它会**直接抛 RuntimeError**
+> （不再静默回落成 dsh）；现在凭据只有一处：DSH 的 `~/.dsh/.env`。
+> 下面关于 `MissingCredentialError` 的段落属历史（那个类已随 direct 删除），
+> 保留是为了看老日志时能对上号。
 
 **表现（2026-11-06 之前）**：`make_client` 只打一行 WARN“客户端构造成功，实际调用时才会报错”
 → 阶段跑到**第一轮真请求**才 401，报错埋在阶段深处，界面只说“阶段失败”。

@@ -8,7 +8,7 @@
 - Python 3.11+（[python.org](https://www.python.org/downloads/)）
 - Node.js 20+（[nodejs.org](https://nodejs.org/)）
 - DeepSeek Harness（默认引擎 DSH 要用；装好并登录桌面端即可，**不用另备 API Key**）
-- 只有改用直连引擎（direct）时才需要一个 OpenAI 兼容 API Key
+- 墨坊自己不需要任何 API Key —— 模型与凭据全由 DSH 决定（2026-11-25 起直连引擎已删除）
 
 ## 第一步：安装
 
@@ -25,7 +25,7 @@ git clone https://github.com/MUYU46548/ronghuamofang.git
 cd ronghuamofang
 python -m venv .venv
 .venv/Scripts/python.exe -m pip install -r requirements.txt
-copy .env.example .env        # 默认引擎 DSH 不用填；改用直连时才填 Key
+copy .env.example .env        # 只在想把 Key 放项目里时才填；~/.dsh/.env 有 Key 就不用动它
 cd console && npm install && npm run build && cd ..
 ```
 
@@ -34,16 +34,17 @@ cd console && npm install && npm run build && cd ..
 出厂配置是 `engine: dsh` —— 由 DeepSeek Harness 在后台执行，走桌面端的订阅额度，
 **不需要任何 API Key**。装好 DSH 并登录，就能直接往下走。
 
-只有一种情况要动这一节：本机没装 DSH，或你想改成按 token 计费的直连。
+**墨坊里没有“选模型 / 填 Key”这一步了**（2026-11-25 起直连引擎已删除）。
 
-**改用直连（direct）**：打开 `.env`，填一个 OpenAI 兼容的 Key：
+只有两种情况要动 DSH 那边：
 
-```
-TOKENHUB_API_KEY=你的密钥
-```
+- **本机没装 DSH**：装上 DeepSeek Harness，并在设置页左侧点“补救”，自检里会出现
+  “DSH 可用 / 不可用”。写“不可用”就说明命令行入口没找到。
+- **想换模型或换渠道**：改 `$DSH_HOME/profiles/headless/cordis.patch.yml` 的
+  `agent-default-model`，Key 放 `~/.dsh/.env`。墨坊不传模型名，改完下次运行自动生效。
 
-再把 `config/system.yaml` 的 `engine` 改成 `direct`，并在设置页的“角色模型”里确认
-每个角色选的模型在你这家供应商的清单里（模型名不通用，换了供应商留旧名会直接 404）。
+> 引擎只剩两种：**DSH 后台执行**（默认，会花 token）和**自任务**（只出任务书，不调模型）。
+> 在“设置 → 引擎与模型”点卡片切换。
 
 ## 第三步：放素材
 

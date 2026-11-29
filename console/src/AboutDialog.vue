@@ -178,8 +178,8 @@ const STEPS = [
             </div>
           </div>
           <div class="meta">
-            · 数据全在本机：程序会自动留快照与章节备份，改坏了能找回；除调用你自己配置的模型服务外，不向外发送任何内容<br>
-            · API Key 只存在本机配置文件里，界面上从不显示明文；Obsidian 设定库是只读的
+            · 数据全在本机：程序会自动留快照与章节备份，改坏了能找回；除了交给 DSH 去调模型，不向外发送任何内容<br>
+            · 墨坊不存 API Key（模型与凭据都由 DSH 管）；Obsidian 设定库是只读的
           </div>
 
           <h4 class="about-h">版本更新</h4>
@@ -200,7 +200,7 @@ const STEPS = [
             <button class="mini" @click="openExternal(info.repo + '/blob/main/LICENSE')">开源许可（MIT）</button>
             <button class="mini" @click="openExternal(info.repo + '/issues')">问题反馈</button>
             <button class="mini" @click="$emit('disclaimer')" title="AI 订阅合规 / 内容权属 / 风险自担 · 首次使用需确认">免责声明</button>
-            <button class="mini" @click="$emit('close'); $emit('goto', 'settings')">设置与密钥</button>
+            <button class="mini" @click="$emit('close'); $emit('goto', 'settings')">打开设置</button>
           </div>
           <div class="meta" style="margin-top: 8px;">
             © 2026 暮雨（MUYU46548）。本程序以 MIT 许可发布；内置第三方组件：
