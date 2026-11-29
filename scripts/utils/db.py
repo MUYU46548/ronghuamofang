@@ -40,6 +40,42 @@ CREATE TABLE IF NOT EXISTS summary_log (
 """
 
 
+#: 账本路径（CWD 相对，与 orchestrator / nf_api 同源）。
+#: 有常量是为了让**旁路读者**（如 utils/input_guard 的预警）不必各自硬编码一份，
+#: 也不会因为某处改了路径而读到另一个库。
+DB_REL = "logs/runs.db"
+
+
+class _ReadOnlyLedger:
+    """只读账本薄壳：只暴露 `input_token_stats`（2026-11-29）。
+
+    为什么单独造一个而不是直接用 `RunDB`：`RunDB.__init__` 会 mkdir + 建表，
+    而预警是纯读的旁路设施，不该在客户端构造路径上留下写副作用。
+    """
+
+    def __init__(self, conn):
+        self.conn = conn
+
+    def input_token_stats(self, stage=None, sample=200):
+        sql = "SELECT tokens_in FROM cost_log WHERE COALESCE(tokens_in,0) > 0"
+        args = []
+        if stage is not None:
+            sql += " AND stage=?"
+            args.append(stage)
+        sql += " ORDER BY id DESC LIMIT ?"
+        args.append(int(sample))
+        try:
+            vals = sorted(int(r[0]) for r in self.conn.execute(sql, args).fetchall())
+        except Exception:                            # noqa: BLE001
+            return {"median": None, "p90": None, "max": None, "n": 0}
+        n = len(vals)
+        if n == 0:
+            return {"median": None, "p90": None, "max": None, "n": 0}
+        median = vals[n // 2] if n % 2 else (vals[n // 2 - 1] + vals[n // 2]) // 2
+        p90 = vals[min(n - 1, int(n * 0.9))]
+        return {"median": int(median), "p90": int(p90), "max": int(vals[-1]), "n": n}
+
+
 def now_iso():
     return datetime.now().strftime("%Y-%m-%dT%H:%M:%S")
 
@@ -188,6 +224,34 @@ class RunDB:
             sql += " AND run_id=?"
             args.append(run_id)
         return int(self.conn.execute(sql, args).fetchone()[0] or 0)
+
+    def input_token_stats(self, stage=None, sample=200):
+        """该阶段**历史单次输入 token** 的中位数 / P90 / 样本数（2026-11-29）。
+
+        用途：输入量异常预警的基准（不写死阈值）。真机数据显示同一个阶段的
+        “中位”与“P90”能差 20 倍（stage4: 中位 6.8 万 / 最大 338 万），
+        所以阈值必须相对各自阶段的历史分布，而不是一个全局常数。
+
+        `sample`：只看最近 N 次，避免几个月前的老量级把基准拖偏。
+        返回 {"median", "p90", "max", "n"}；样本不足时 median=None（调用方跳过预警）。
+        """
+        sql = "SELECT tokens_in FROM cost_log WHERE COALESCE(tokens_in,0) > 0"
+        args = []
+        if stage is not None:
+            sql += " AND stage=?"
+            args.append(stage)
+        sql += " ORDER BY id DESC LIMIT ?"
+        args.append(int(sample))
+        try:
+            vals = sorted(int(r[0]) for r in self.conn.execute(sql, args).fetchall())
+        except Exception:                                    # noqa: BLE001
+            return {"median": None, "p90": None, "max": None, "n": 0}
+        n = len(vals)
+        if n == 0:
+            return {"median": None, "p90": None, "max": None, "n": 0}
+        median = vals[n // 2] if n % 2 else (vals[n // 2 - 1] + vals[n // 2]) // 2
+        p90 = vals[min(n - 1, int(n * 0.9))]
+        return {"median": int(median), "p90": int(p90), "max": int(vals[-1]), "n": n}
 
     # ---------- summary_log ----------
     def log_summary(self, run_id, rollup_index, path):

@@ -58,6 +58,11 @@ from datetime import datetime
 from difflib import SequenceMatcher
 from pathlib import Path
 
+# 打包态自举（2026-11-29）：本模块从 `rewrite_ratio` 起会 `from utils.word_count import ...`，
+# 于是它成了“有本地 import 的入口脚本” —— 装机版 embeddable python 的 _pth 里没有
+# 脚本目录，缺这一行会 ModuleNotFoundError。判据：tests/unit/test_script_path_bootstrap.py。
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
 ROOT = Path(__file__).resolve().parents[1]
 PENDING_REL = "data/chapters/checked_pending"
 REVIEW_REL = "data/review/stage5"
@@ -297,15 +302,104 @@ def save(meta: dict, root=None) -> None:
     meta_p.write_text(json.dumps(meta, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
-def write_proposal(chapter: int, root=None) -> dict:
+#: 少于这么多“长句”时不下“整章重写”的结论（样本太小，任何比例都是噪音）。
+#: 真机：正常章 66~100 句、重写章 218~235 句；夹具常见 1~4 句。
+MIN_SENTENCES = 8
+
+
+def rewrite_ratio(raw_text: str, proposed_text: str) -> dict:
+    """量一量“这一稿到底是改句还是重写”。**确定性、零 token。**
+
+    ## 为什么需要它（2026-11-29）
+
+    真机《潮汐档案》第 03 章：raw 5967 汉字 → checked 2186（-63%），
+    两稿里 >12 字的共同句子只有 **9 句**；而同一本书第 01 章正常改稿是 **85 句**。
+    第 05 章同病（8 句 / -67%）。这两章不是“改得凶”，是**整章换成了另一版正文**
+    （raw 里没有“阿澈”这个名字，checked 里有）。
+
+    提示词层面已经改成“逐句修正、能少改一个字就少改一个字”，但**提示词拦不住模型**——
+    这个项目的老教训：提示词里写着的规矩，产物照旧不遵守。所以判据必须落在代码里。
+
+    ## 口径（两把尺，都要求“原文要留下大部分”）
+
+    - `shared_ratio`：两稿共有的**长句**（>12 字）占 raw 长句的比例。重写版本会很低。
+    - `char_ratio`：proposed / raw 的汉字数。重写往往伴随大幅缩水（03 章 0.37）。
+
+    `verdict`：
+      - `same`      —— 没有改动（共同句 ≈ 100%）
+      - `revise`    —— 正常改稿
+      - `suspect`   —— 改得偏多，但不至于整章换掉（允许过，但要留痕）
+      - `rewrite`   —— **整章重写**（默认拒收，除非作者显式许可）
+    """
+    import re as _re
+
+    def _sentences(t):
+        return [s.strip() for s in _re.split(r"[。！？\n]", t or "") if len(s.strip()) > 12]
+
+    s_raw = set(_sentences(raw_text))
+    s_prop = set(_sentences(proposed_text))
+    shared = len(s_raw & s_prop)
+    shared_ratio = (shared / len(s_raw)) if s_raw else 1.0
+    try:
+        from utils.word_count import count_cn_words
+        c_raw, c_prop = count_cn_words(raw_text), count_cn_words(proposed_text)
+    except Exception:                                        # noqa: BLE001
+        c_raw = len(_re.sub(r"\s+", "", raw_text or ""))
+        c_prop = len(_re.sub(r"\s+", "", proposed_text or ""))
+    char_ratio = (c_prop / c_raw) if c_raw else 1.0
+
+    # 阈值（两把尺都要过）。取值依据是真机两条样本 + 一本正常书：
+    #   正常改稿 01 章: shared=0.85+  char=1.00
+    #   重写 03 章:      shared≈0.09  char=0.37
+    #   重写 05 章:      shared≈0.08  char=0.32
+    # 取 0.35 / 0.55 是为了给“确实要大幅精简”的合法场景留余量（比如砍掉整段废话），
+    # 同时离两个重写样本（0.08~0.09）足够远。
+    # 样本太小不下结论（2026-11-29，被既有用例当场抓到的一条脆弱性）：
+    # 夹具/极短章可能只有 1~2 个长句，此时 shared_ratio 只可能是 0 / 0.5 / 1，
+    # 拿它判“整章重写”等于拿一个 1/1 的样本否决别人 —— 那是噪音不是判据。
+    # 真机样本：03 章 235 句、05 章 218 句，正常章 66~100 句。
+    # 少于 MIN_SENTENCES 时一律按 char_ratio 单独判（它不依赖句子数）。
+    if len(s_raw) < MIN_SENTENCES:
+        if 0.95 <= char_ratio <= 1.05:
+            verdict = "same"
+        elif char_ratio >= 0.55:
+            verdict = "revise"
+        else:
+            verdict = "suspect"
+    elif shared_ratio >= 0.98 and 0.95 <= char_ratio <= 1.05:
+        verdict = "same"
+    elif shared_ratio >= 0.55 and char_ratio >= 0.75:
+        verdict = "revise"
+    elif shared_ratio >= 0.35 and char_ratio >= 0.55:
+        verdict = "suspect"
+    else:
+        verdict = "rewrite"
+    return {
+        "shared_sentences": shared,
+        "raw_sentences": len(s_raw),
+        "shared_ratio": round(shared_ratio, 3),
+        "char_ratio": round(char_ratio, 3),
+        "raw_chars": c_raw,
+        "proposed_chars": c_prop,
+        "verdict": verdict,
+    }
+
+
+def write_proposal(chapter: int, root=None, allow_rewrite: bool = False) -> dict:
     """把暂存稿与 raw 对比，落一条裁定记录。返回 meta。
 
     没有暂存稿 → 视为"模型没产出"，抛 FileNotFoundError（调用方按失败处理）。
+
+    2026-11-29：多一道**整章重写**判据（`rewrite_ratio`）。默认不允许整章重写 ——
+    作者原话“重写长章必须仅当用户许可才能写，默认不整章重写”。
+    判定为 `rewrite` 时该章**不合成**（status=blocked），除非 meta 里带上
+    `allow_rewrite: true`（由调用方在作者确认后显式传入）。
     """
     raw_p, pending_p, _, _ = _paths(chapter, root)
     raw = raw_p.read_text(encoding="utf-8")
     prop = pending_p.read_text(encoding="utf-8")
     items, blocks = _plan(raw, prop)
+    rw = rewrite_ratio(raw, prop)
     meta = {
         "chapter": chapter,
         "raw_sha": _sha(raw),
@@ -315,7 +409,17 @@ def write_proposal(chapter: int, root=None) -> dict:
         "created_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         "items": items,
         "blocks": blocks,
+        "rewrite": rw,
     }
+    if rw["verdict"] == "rewrite" and not allow_rewrite:
+        # 整章重写：不合成，等作者点头。
+        # 为什么 status 用 blocked 而不是直接抛：模型产物要留着给人看
+        # （作者可能真想采用这一版），但绝不能让它在没人签字的情况下变成成品。
+        meta["status"] = "blocked"
+        meta["blocked_reason"] = (
+            "这一稿是**整章重写**，不是逐句修正（与原文共同句子 %d/%d，字数比 %.0f%%）。"
+            "默认不采用：请在前一步把这一章退回阶段 4 重新写，或在界面上明确许可采用这一版。"
+            % (rw["shared_sentences"], rw["raw_sentences"], rw["char_ratio"] * 100))
     save(meta, root)
     return meta
 
@@ -325,6 +429,11 @@ def decide(chapter: int, decisions: dict[int, bool], root=None):
     meta = load(chapter, root)
     if not meta:
         return False, "没有待裁定的改稿（第 %d 章）" % chapter, None
+    if meta.get("status") == "blocked":
+        # 整章重写被拦下（2026-11-29）：不许绕过 apply 直接合成。
+        # 作者要采用这一版，走 allow_rewrite 重新落一次裁定记录，
+        # 不能在“已经拦下来了”之后靠调 apply 硬合。
+        return False, (meta.get("blocked_reason") or "这一稿被拦下了（整章重写）"), None
     if meta.get("status") == "stale":
         return False, "第 %d 章的稿子在裁定期间变过（stale），先重新生成裁定项" % chapter, meta
     by_id = {int(it["id"]): it for it in meta.get("items") or []}
@@ -360,6 +469,12 @@ def apply_chapter(chapter: int, root=None):
         return False, "没有裁定记录（第 %d 章）" % chapter, None
     if meta.get("status") == "approved":
         return True, "第 %d 章已合成过（幂等）" % chapter, checked_p
+    if meta.get("status") == "blocked":
+        # 整章重写被拦下（2026-11-29）：**不许绕过 apply 硬合**。
+        # 要采用这一版，得作者明确许可后重新落一次裁定记录（allow_rewrite=True），
+        # 而不是在门已经关上的情况下从旁边撬开。
+        return False, (meta.get("blocked_reason")
+                       or "这一稿被拦下了（整章重写），等作者许可"), None
     if meta.get("status") == "stale":
         return False, "第 %d 章的稿子变过（stale），不能拿旧裁定合成" % chapter, None
     if any(it.get("accepted") is None for it in actionable(meta)):

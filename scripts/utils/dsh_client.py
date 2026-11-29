@@ -926,6 +926,51 @@ class DshClient:
                 "error": ("纯文本写作准备失败：" + type(exc).__name__ + ": "
                           + str(exc)[:200])}
 
+    def _guard_input(self, text, task_path=None):
+        """发请求前量一量输入，超历史中位 5 倍就 WARN（不阻断）。见 utils/input_guard。"""
+        try:
+            from utils import input_guard as _ig
+            stage = self._stage_of_task(task_path) if task_path else None
+            est = _ig.estimate_input_tokens(len(text or ""))
+            db = self._ledger()
+            res = _ig.check_input_size(stage, est, db)
+            if res.get("warn"):
+                print("[dsh_client] WARN 输入量异常（stage=%s）：%s" % (stage, res["reason"]))
+            return res
+        except Exception as e:                           # noqa: BLE001
+            return {"ok": True, "warn": False,
+                    "reason": "预警跳过：%s: %s" % (type(e).__name__, str(e)[:100])}
+
+    @staticmethod
+    def _stage_of_task(task_path):
+        """从任务书文件名猜阶段号（stage4_ch03.md → 4）；猜不出就 None。"""
+        try:
+            import re as _re
+            m = _re.match(r"stage(\d)", Path(str(task_path)).name or "")
+            return int(m.group(1)) if m else None
+        except Exception:                                # noqa: BLE001
+            return None
+
+    def _ledger(self):
+        """拿一个**只读**账本（取历史输入中位用）；拿不到就返回 None（不预警）。
+
+        ⚠ 刻意**不**用 `RunDB(...)`：那个构造会 mkdir + executescript（建表），
+        而预警是纯读的旁路设施 —— 它不该在客户端的构造路径上留下任何写副作用。
+        直接用 sqlite3 只读连接，路径与流水线同一处派生（`utils.db` 的 DB_REL）。
+        """
+        try:
+            if getattr(self, "_db", None) is None:
+                import sqlite3
+                from utils.db import DB_REL, _ReadOnlyLedger
+                p = Path(DB_REL)
+                if not p.is_file():
+                    return None
+                con = sqlite3.connect("file:%s?mode=ro" % p.as_posix(), uri=True)
+                self._db = _ReadOnlyLedger(con)
+            return self._db
+        except Exception:                                # noqa: BLE001
+            return None
+
     def _run_once(self, task_file, workdir=None, model=None, session_id=None,
                   prompt=None, patch=None):
         task_path = Path(task_file)
@@ -937,6 +982,11 @@ class DshClient:
         cmd = self._build_cmd(session_id, patch=use_patch)
         text = prompt if prompt is not None else self._task_prompt(task_path, inline=writing)
         wd = workdir or self._infer_workdir(task_path)
+        # 输入量异常预警（2026-11-29，作者拍板 A+A）：**在 spawn 之前**比一比——“发完再拦”
+        # 只是把钱扔了（作者原话：“定了半路卡死反而更亏，钱回不来，东西拿不到”）。
+        # 这里**只记录、只告警，绝不阻断**：预估值超该阶段历史中位 5 倍时打一行 WARN
+        # 并把结论挂到 results 上，界面/账本能看到。判据全在 utils/input_guard.py。
+        _guard = self._guard_input(text, task_path)
         try:
             proc = self._spawn(cmd, wd)
         except OSError as e:
