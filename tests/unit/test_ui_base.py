@@ -243,7 +243,7 @@ def main():
     # U9：基座组件必须真的有调用点 —— 建完就放着等于白建，而且下一次有人会再造一个。
     # 这条也会逼着“先补基座”这个决定落地：补了就得用，用了才算补对了。
     importers = {}
-    for comp in ("UiInput", "UiTable", "UiField", "UiBadge"):
+    for comp in ("UiInput", "UiTable", "UiField", "UiBadge", "UiCard", "UiToast"):
         hits = []
         for f in SRC.glob("*.vue"):
             if f.name.startswith("Ui"):
@@ -253,8 +253,49 @@ def main():
                 hits.append(f.name)
         importers[comp] = sorted(hits)
     unused = [k for k, v in importers.items() if not v]
-    check("U9 四个新基座都有真实调用点（不是建完就放着）", not unused,
+    check("U9 六个基座都有真实调用点（不是建完就放着）", not unused,
           {k: (v or "未被引用") for k, v in importers.items()})
+
+    # ---- U10：UiButton 的 `border` 必须配 `border-solid`（2026-11-30 实测踩过）----
+    # Tailwind 的 `.border` **只输出 border-width:1px**，`border-style` 由 UA 提供。
+    # 本项目 preflight 关着、style.css 里也没有全局 border-style → 真浏览器量出来是
+    # `outset`（UA 默认）。而 `.mini` / `.btn` / `:where(input…)` 都是 `solid`。
+    #
+    # 为什么必须写成判据：视觉上还能看见一条线，构建、几何断言、截图对比**全绿**；
+    # 只有 getComputedStyle 能证明三档 transparent 边框（primary / ghost / danger）
+    # 与 solid 的合成规则不同。这条与 style.css 的 `.mini { border: 1px solid … }` 同源。
+    check("U10a UiButton 基础类里有 border-solid（`.border` 只给宽度）",
+          "border-solid" in btn, "缺了它 border-style 会落到 UA 的 outset")
+    # 反证：把 border-solid 摘掉必须被判出来
+    check("U10b 反证：摘掉 border-solid 就查不到",
+          "border-solid" not in btn.replace("border-solid", "", 1))
+
+    # U11：UiCard 必须保留 `card` / `card-head` 两个类名 —— 它们是 e2e 的定位钩子
+    # （`page.locator(".card")` / `div.card:has(...)` / `.card-head`）。
+    # 组件化最容易犯的错就是“类名收进组件里、外面查不到”，那会让一批既有用例
+    # 静默变成 0 命中（2026-11-29 类名钩子连踩三次的血账）。
+    card = (SRC / "components" / "ui" / "UiCard.vue").read_text(encoding="utf-8")
+    check("U11a UiCard 在根元素上保留 card 类名", '"card"' in card or "'card'" in card)
+    check("U11b UiCard 的头部保留 card-head 类名", "card-head" in card)
+    # UiCard 不许自己写样式块（与其它基座同一条纪律）
+    check("U11c UiCard 无 <style scoped>",
+          "<style" not in card.rsplit("</template>", 1)[-1])
+
+    # U12：UiToast 必须保留 `toast` 类名（e2e 靠它读提示：agent_lock / 关于 / 沙盒…）
+    toast = (SRC / "components" / "ui" / "UiToast.vue").read_text(encoding="utf-8")
+    check("U12a UiToast 保留 toast 类名", '"toast"' in toast or "'toast'" in toast)
+    # kind 只决定左侧 3px 色条，不许整条上色（整条染色会把回执做成告警）
+    check("U12b UiToast 的 kind 走 style.css 的 .toast.ok/.warn/.bad，不另设底色",
+          "bg-[color:" not in toast and "background" not in toast)
+    # 反证：就地重设样式的旧写法（text-white）必须已经清掉 —— 暗色下是浅底白字
+    bad_toast = []
+    for f in SRC.glob("*.vue"):
+        txt = f.read_text(encoding="utf-8", errors="ignore")
+        for m in re.finditer(r'class="toast[^"]*"', txt):
+            if "text-white" in m.group(0):
+                bad_toast.append(f.name)
+    check("U12c 全仓没有“toast + text-white”的就地重设（暗色下是浅底白字）",
+          not bad_toast, bad_toast)
 
     print("-" * 66)
     print("PASS %d / FAIL %d" % (len(PASS), len(FAIL)))

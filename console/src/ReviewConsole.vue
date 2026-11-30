@@ -4,6 +4,7 @@ import { humanError } from "./humanError.js";
 import { loadDraft, saveDraft, clearDraft, hasDraft, draftKey } from "./draftStore.js";
 
 import { API } from "./apiBase.js";
+import UiToast from "./components/ui/UiToast.vue";
 // 写请求必须走 guiApi（2026-11-11）：`agent_mode: true` 时写端点要双因子
 // （来源头 + 主进程签发的 token）。本文件原来的 api() 只带 Content-Type，
 // 于是"批准"在真实 GUI 里也会 403 —— 正是用户最恨的"点了没用"。
@@ -956,7 +957,8 @@ onMounted(() => { loadProducts(); });
     </div>
 
     <!-- Toast -->
-    <div v-if="toast" class="toast fixed bottom-5 right-5 z-[100] rounded-[10px] bg-[color:var(--ink)] px-4 py-2.5 text-[13px] text-white" style="animation: fadeIn 0.2s">{{ toast }}</div>
+    <!-- 2026-11-30：理由同 ParagraphRefinePanel（就地重设的 text-white 在暗色下读不出来）。 -->
+    <UiToast :message="toast" />
   </div>
 </template>
 

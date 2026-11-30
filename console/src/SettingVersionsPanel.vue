@@ -6,9 +6,16 @@
 //
 // 数据源：GET /setting/versions · GET /setting/diff?v=N · POST /setting/restore
 // 附加（F21）：GET /setting/provenance?name=X · GET /setting/names —— 条目来源链路
+//
+// 2026-11-30（F4 子项二第一批）：卡片换 `UiCard`、按钮换 `UiButton`、状态徽标换 `UiBadge`。
+// 类名 `card` / `card-head` 由 UiCard 保留，e2e 的 `.card` / `.card-head` 钩子不受影响。
 import { ref, onMounted } from "vue";
 
 import { humanError } from "./humanError.js";
+import UiButton from "./components/ui/UiButton.vue";
+import UiCard from "./components/ui/UiCard.vue";
+import UiBadge from "./components/ui/UiBadge.vue";
+
 const props = defineProps({ api: { type: Function, required: true } });
 const emit = defineEmits(["say"]);
 
@@ -117,34 +124,33 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="card" style="margin-top: 12px;">
-    <div class="card-head">
-      <h3>设定版本</h3>
-      <span class="meta">每次覆盖设定前自动备份；改错了能找回</span>
-      <span class="spacer"></span>
+  <UiCard class="mt-3" data-panel="setting-versions" title="设定版本"
+          note="每次覆盖设定前自动备份；改错了能找回">
+    <template #actions>
       <span class="meta">当前：{{ countsText(live.counts) }}</span>
-      <button class="mini" :disabled="loading" @click="load">{{ loading ? "读取中…" : "刷新" }}</button>
-    </div>
+      <UiButton :disabled="loading" @click="load">{{ loading ? "读取中…" : "刷新" }}</UiButton>
+    </template>
 
-    <div v-if="!versions.length" class="meta" style="padding: 10px 0;">
+    <div v-if="!versions.length" class="meta py-2.5">
       还没有历史版本 —— 设定被覆盖或补全过一次之后，这里会出现可回退的版本。
     </div>
 
-    <div v-for="v in versions" :key="v.v" style="padding: 8px 0; border-bottom: 1px solid var(--border);">
-      <div style="display: flex; align-items: center; gap: 10px;">
+    <div v-for="v in versions" :key="v.v" class="border-b border-[color:var(--border)] py-2">
+      <div class="flex items-center gap-2.5">
         <b>v{{ v.v }}</b>
         <span class="meta">{{ v.at }}</span>
         <span class="meta">{{ countsText(v.counts) }}</span>
         <span v-if="!v.readable" class="pill st-rej">文件读不出来</span>
         <span class="spacer"></span>
-        <button class="mini" :disabled="!v.readable" @click="showDiff(v.v)">看差异</button>
-        <button class="mini" :disabled="!v.readable || busy" @click="restore(v.v)">恢复这一版</button>
+        <UiButton :disabled="!v.readable" @click="showDiff(v.v)">看差异</UiButton>
+        <UiButton :disabled="!v.readable || busy" @click="restore(v.v)">恢复这一版</UiButton>
       </div>
     </div>
 
     <!-- 差异：added / removed / changed（字段级） -->
-    <div v-if="diffData && diffFor" style="margin-top: 12px; padding: 12px; border: 1px solid var(--border); border-radius: 10px;">
-      <div style="display: flex; align-items: center; gap: 10px; margin-bottom: 8px;">
+    <div v-if="diffData && diffFor"
+         class="mt-3 rounded-[10px] border border-solid border-[color:var(--border)] p-3">
+      <div class="mb-2 flex items-center gap-2.5">
         <b>{{ diffData.from }} → {{ diffData.to }}</b>
         <span class="meta">
           新增 {{ diffData.counts?.character?.added || 0 }} ·
@@ -152,22 +158,23 @@ onMounted(async () => {
           改动 {{ diffData.counts?.character?.changed || 0 }}
         </span>
         <span class="spacer"></span>
-        <button class="mini" @click="diffData = null">关闭</button>
+        <UiButton @click="diffData = null">关闭</UiButton>
       </div>
 
-      <div v-if="diffData.added.length" style="margin-bottom: 6px;">
-        <span class="pill st-done">新增</span>
+      <div v-if="diffData.added.length" class="mb-1.5">
+        <UiBadge variant="ok">新增</UiBadge>
         <span class="meta">{{ diffData.added.join("、") }}</span>
       </div>
-      <div v-if="diffData.removed.length" style="margin-bottom: 6px;">
-        <span class="pill st-rej">删除</span>
+      <div v-if="diffData.removed.length" class="mb-1.5">
+        <UiBadge variant="bad">删除</UiBadge>
         <span class="meta">{{ diffData.removed.join("、") }}</span>
       </div>
 
-      <div v-for="c in diffData.changed" :key="c.name" style="margin: 8px 0; font-size: 13px;">
+      <div v-for="c in diffData.changed" :key="c.name" class="my-2 text-[13px]">
         <b>{{ c.name }}</b>
-        <div v-for="f in c.fields" :key="f.field" style="margin-left: 12px; color: var(--muted);">
-          {{ f.label }}：<s>{{ fieldText(f.from) }}</s> → <b style="color: var(--ink);">{{ fieldText(f.to) }}</b>
+        <div v-for="f in c.fields" :key="f.field" class="ml-3 text-[color:var(--muted)]">
+          {{ f.label }}：<s>{{ fieldText(f.from) }}</s> →
+          <b class="text-[color:var(--ink)]">{{ fieldText(f.to) }}</b>
         </div>
       </div>
 
@@ -179,7 +186,7 @@ onMounted(async () => {
 
     <!-- F21：条目来源链路（哪版进来 / 现在这个值从哪版起 / 哪个文件导入） -->
     <div class="prov-block">
-      <div class="card-head" style="margin-bottom: 6px;">
+      <div class="card-head mb-1.5">
         <h3>条目来源</h3>
         <span class="meta">这条是第几版进来的 · 现在这个值从哪版起 · 由哪个文件导入</span>
         <span class="spacer"></span>
@@ -191,9 +198,9 @@ onMounted(async () => {
           <option v-for="n in names.characters" :key="'c' + n" :value="n"></option>
           <option v-for="n in names.world" :key="'w' + n" :value="n"></option>
         </datalist>
-        <button class="mini primary" :disabled="provBusy" @click="traceIt()">
+        <UiButton variant="primary" :disabled="provBusy" @click="traceIt()">
           {{ provBusy ? "追溯中…" : "追溯" }}
-        </button>
+        </UiButton>
       </div>
 
       <div v-if="prov && !prov.found" class="meta prov-empty">
@@ -201,7 +208,7 @@ onMounted(async () => {
       </div>
       <div v-else-if="prov" class="prov-result">
         <div class="prov-sum">
-          <span class="pill st-done">{{ prov.kind === "world" ? "世界条目" : "角色" }}</span>
+          <UiBadge variant="ok">{{ prov.kind === "world" ? "世界条目" : "角色" }}</UiBadge>
           <b>{{ prov.name }}</b>
           <span class="meta" v-if="prov.first_seen">
             最早出现在 {{ prov.first_seen.label }}<template v-if="prov.first_seen.at">（{{ prov.first_seen.at }}）</template>
@@ -220,7 +227,7 @@ onMounted(async () => {
         </div>
 
         <div v-if="prov.changed_in && prov.changed_in.length" class="prov-changes">
-          <div class="meta" style="margin-bottom: 3px;">改动记录（越靠后越新）</div>
+          <div class="meta mb-1">改动记录（越靠后越新）</div>
           <div v-for="c in prov.changed_in" :key="c.label" class="prov-change">
             <b>{{ c.label }}</b>
             <span class="meta">{{ c.at }}</span> · {{ c.fields.join("、") }}
@@ -236,5 +243,5 @@ onMounted(async () => {
         </div>
       </div>
     </div>
-  </div>
+  </UiCard>
 </template>

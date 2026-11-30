@@ -11,6 +11,7 @@
 import { ref, computed, onMounted } from "vue";
 
 import { API } from "./apiBase.js";
+import UiButton from "./components/ui/UiButton.vue";
 const emit = defineEmits(["say"]);
 
 async function api(path, method = "GET", body = null) {
@@ -203,10 +204,10 @@ onMounted(() => loadReport(true));
           <input type="checkbox" v-model="useLlm" />
           AI 语义校对
         </label>
-        <button class="mini primary" :disabled="running" @click="runProofread">
+        <UiButton variant="primary" :disabled="running" @click="runProofread">
           {{ running ? "校对中…" : "运行校对" }}
-        </button>
-        <button class="mini" @click="loadReport(false)">刷新报告</button>
+        </UiButton>
+        <UiButton @click="loadReport(false)">刷新报告</UiButton>
       </div>
       <div class="meta">
         确定性检查（标点配对 / 省略号破折号统一 / 全半角 / 高频错字 / 的地得 / 别名混用 / 字数节奏）
@@ -281,8 +282,8 @@ onMounted(() => loadReport(true));
         <div class="card-head">
           <span class="meta">已勾选 <b>{{ pickedCount }}</b> / {{ totalFindings }} 条建议</span>
           <span class="spacer"></span>
-          <button class="mini" @click="toggleAll(true)">全选</button>
-          <button class="mini" @click="toggleAll(false)">全不选</button>
+          <UiButton @click="toggleAll(true)">全选</UiButton>
+          <UiButton @click="toggleAll(false)">全不选</UiButton>
         </div>
       </div>
 
@@ -293,10 +294,10 @@ onMounted(() => loadReport(true));
           <span class="chapter-title font-medium">{{ c.title }}</span>
           <span class="finding-count text-[13px] text-[color:var(--muted)]">{{ c.word_count }} 字 · {{ c.findings?.length || 0 }} 条</span>
           <span class="spacer"></span>
-          <button class="mini primary" :disabled="refining === c.n || !pickedOf(c).length"
+          <UiButton variant="primary" :disabled="refining === c.n || !pickedOf(c).length"
                   @click.stop="refineChapter(c)">
             {{ refining === c.n ? "提交中…" : `按建议精修（${pickedOf(c).length}）` }}
-          </button>
+          </UiButton>
           <span class="expand-icon text-[11px] text-[color:var(--muted)]">{{ expanded.has(c.n) ? "▼" : "▶" }}</span>
         </div>
 
@@ -325,4 +326,4 @@ onMounted(() => loadReport(true));
     </template>
   </div>
 </template>
-
+

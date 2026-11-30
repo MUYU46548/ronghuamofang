@@ -4,6 +4,7 @@
 import { ref, watch } from "vue";
 
 import { humanError } from "./humanError.js";
+import UiButton from "./components/ui/UiButton.vue";
 const props = defineProps({
   open: { type: Boolean, default: false },
   api: { type: Function, required: true },   // App.vue 的 api(path, method, body)
@@ -160,17 +161,17 @@ const STEPS = [
             <div class="ap-row" :title="info.project_root">
               <span class="ap-label">你的项目</span>
               <span class="ap-hint">书名、类型、每章字数</span>
-              <button class="mini" @click="openDir('config/project.yaml')">打开</button>
+              <UiButton @click="openDir('config/project.yaml')">打开</UiButton>
             </div>
             <div class="ap-row" :title="info.data_dir">
               <span class="ap-label">写作内容</span>
               <span class="ap-hint">素材、大纲、章节、设定集</span>
-              <button class="mini" @click="openDir('data/books')">打开</button>
+              <UiButton @click="openDir('data/books')">打开</UiButton>
             </div>
             <div class="ap-row" :title="info.output_dir">
               <span class="ap-label">成品输出</span>
               <span class="ap-hint">导出的 Word 与 Markdown</span>
-              <button class="mini" @click="openDir('output')">打开</button>
+              <UiButton @click="openDir('output')">打开</UiButton>
             </div>
             <div v-if="app?.userDataDir" class="ap-row" :title="app.userDataDir">
               <span class="ap-label">配置与缓存</span>
@@ -185,10 +186,10 @@ const STEPS = [
 
           <h4 class="about-h">版本更新</h4>
           <div class="about-links">
-            <button class="mini" @click="checkUpdate" :disabled="updChecking">
+            <UiButton @click="checkUpdate" :disabled="updChecking">
               {{ updChecking ? "检查中…" : "检查更新" }}
-            </button>
-            <button class="mini" @click="openExternal(info.repo + '/releases')">下载新版本</button>
+            </UiButton>
+            <UiButton @click="openExternal(info.repo + '/releases')">下载新版本</UiButton>
           </div>
           <div class="meta" style="margin-top: 6px;">
             {{ updStatus || `当前 v${app?.version || info?.version || "…"}；检查更新需要能访问 GitHub Releases` }}
@@ -196,12 +197,12 @@ const STEPS = [
 
           <h4 class="about-h">许可与链接</h4>
           <div class="about-links">
-            <button class="mini" @click="openExternal(info.repo)">GitHub 仓库</button>
-            <button class="mini" @click="openExternal(info.repo + '/releases')">下载新版本</button>
-            <button class="mini" @click="openExternal(info.repo + '/blob/main/LICENSE')">开源许可（MIT）</button>
-            <button class="mini" @click="openExternal(info.repo + '/issues')">问题反馈</button>
-            <button class="mini" @click="$emit('disclaimer')" title="AI 订阅合规 / 内容权属 / 风险自担 · 首次使用需确认">免责声明</button>
-            <button class="mini" @click="$emit('close'); $emit('goto', 'settings')">打开设置</button>
+            <UiButton @click="openExternal(info.repo)">GitHub 仓库</UiButton>
+            <UiButton @click="openExternal(info.repo + '/releases')">下载新版本</UiButton>
+            <UiButton @click="openExternal(info.repo + '/blob/main/LICENSE')">开源许可（MIT）</UiButton>
+            <UiButton @click="openExternal(info.repo + '/issues')">问题反馈</UiButton>
+            <UiButton @click="$emit('disclaimer')" title="AI 订阅合规 / 内容权属 / 风险自担 · 首次使用需确认">免责声明</UiButton>
+            <UiButton @click="$emit('close'); $emit('goto', 'settings')">打开设置</UiButton>
           </div>
           <div class="meta" style="margin-top: 8px;">
             © 2026 暮雨（MUYU46548）。本程序以 MIT 许可发布；内置第三方组件：
@@ -214,8 +215,8 @@ const STEPS = [
       <div class="dialog-actions">
         <span class="meta">绒花墨坊 v{{ app?.version || info?.version || "…" }}</span>
         <span class="spacer"></span>
-        <button class="mini" @click="$emit('close'); $emit('goto', 'pipeline')">前往流水线</button>
-        <button class="mini primary" @click="$emit('close')">关闭</button>
+        <UiButton @click="$emit('close'); $emit('goto', 'pipeline')">前往流水线</UiButton>
+        <UiButton variant="primary" @click="$emit('close')">关闭</UiButton>
       </div>
     </div>
   </div>

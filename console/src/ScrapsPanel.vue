@@ -2,6 +2,8 @@
 import { ref, computed, onMounted } from "vue";
 
 import { API } from "./apiBase.js";
+import UiButton from "./components/ui/UiButton.vue";
+import UiToast from "./components/ui/UiToast.vue";
 
 async function api(path, method = "GET", body = null) {
   const opt = { method, headers: { "Content-Type": "application/json" } };
@@ -209,7 +211,7 @@ onMounted(() => { loadLS(); load(); });
       <h4 style="margin: 0;">碎片（随手记 · 私人数据 · 不进 Git）</h4>
       <span class="meta">{{ list?.dir || "materials/original_scraps" }}</span>
       <span class="spacer"></span>
-      <button class="mini" :disabled="loading" @click="load">{{ loading ? "读取中…" : "刷新" }}</button>
+      <UiButton :disabled="loading" @click="load">{{ loading ? "读取中…" : "刷新" }}</UiButton>
     </div>
 
     <div v-if="!list" class="empty">正在读取碎片…（若目录为空，请把随手写的碎片放进 materials/original_scraps/）</div>
@@ -266,8 +268,8 @@ onMounted(() => { loadLS(); load(); });
             <div class="card-head" style="margin-bottom: 8px;">
               <strong>{{ current.name }}</strong>
               <span class="spacer"></span>
-              <button class="mini" @click="openScrap(current.name)">重新载入</button>
-              <button class="mini danger" @click="del(current.name)">删除碎片</button>
+              <UiButton @click="openScrap(current.name)">重新载入</UiButton>
+              <UiButton variant="danger-ghost" @click="del(current.name)">删除碎片</UiButton>
             </div>
             <div class="lines max-h-[320px] overflow-auto rounded-[10px] border border-[color:var(--border)] p-1.5">
               <div v-for="ln in current.lines" :key="ln.no" class="line flex cursor-pointer gap-2 rounded-md px-1.5 py-1 hover:bg-[color:var(--bg)]"
@@ -299,10 +301,10 @@ onMounted(() => { loadLS(); load(); });
             <div class="card-head">
               <span class="meta">已选 {{ checkedCount }} 行 + 手工 {{ extraPoints.split("\n").filter(s => s.trim()).length }} 条</span>
               <span class="spacer"></span>
-              <button class="mini" @click="clearChecked(null)">清空勾选</button>
-              <button class="mini primary" :disabled="busy" @click="promote">
+              <UiButton @click="clearChecked(null)">清空勾选</UiButton>
+              <UiButton variant="primary" :disabled="busy" @click="promote">
                 {{ busy ? "写入中…" : "生成本地卡片" }}
-              </button>
+              </UiButton>
             </div>
             <div v-if="currentOpenQuestions.length" class="meta" style="margin-top: 8px;">
               <div>将一并写入【待定区】（{{ currentOpenQuestions.length }} 条前瞻备忘）：</div>
@@ -313,7 +315,7 @@ onMounted(() => { loadLS(); load(); });
       </div>
     </template>
 
-    <div v-if="toast" class="toast">{{ toast }}</div>
+    <UiToast :message="toast" />
   </div>
 </template>
-
+

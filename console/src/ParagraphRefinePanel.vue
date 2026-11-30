@@ -2,6 +2,7 @@
 import { ref, computed, onMounted, onUnmounted } from "vue";
 
 import { API } from "./apiBase.js";
+import UiToast from "./components/ui/UiToast.vue";
 
 async function api(path, method = "GET", body = null) {
   const opt = { method, headers: { "Content-Type": "application/json" } };
@@ -630,7 +631,10 @@ function jobClass(st) {
       </div>
     </div>
 
-    <div v-if="toast" class="toast fixed bottom-5 right-5 z-[100] rounded-[10px] bg-[color:var(--ink)] px-4 py-2.5 text-[13px] text-white">{{ toast }}</div>
+    <!-- 2026-11-30：就地重设样式改回基座。原来的 text-white 在暗色主题下是
+         「浅底白字」—— .toast 的底色取 --ink（暗色下是浅色），写死白字读不出来。
+         UiToast 只保留类名 + kind，底色/字色全交给 style.css 的 .toast（--ink 配 --bg）。 -->
+    <UiToast :message="toast" />
   </div>
 </template>
-
+

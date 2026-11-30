@@ -10,6 +10,8 @@
 import { ref, computed, onMounted } from "vue";
 import { API } from "./apiBase.js";
 import { postJSON } from "./guiApi.js";
+import UiButton from "./components/ui/UiButton.vue";
+import UiCard from "./components/ui/UiCard.vue";
 
 const emit = defineEmits(["say"]);
 
@@ -134,13 +136,11 @@ onMounted(load);
 </script>
 
 <template>
-  <div class="card">
-    <div class="card-head">
-      <h3>判定对照稿（基准集）</h3>
+  <UiCard data-panel="benchmark" title="判定对照稿（基准集）">
+    <template #head>
       <span v-if="verified" class="pill ok">已配置 {{ entries.length }} 份</span>
       <span v-else class="pill warn">未配置 · “不误报”无法验证</span>
-      <span class="spacer"></span>
-    </div>
+    </template>
 
     <p class="meta">
       对照稿 = 你自己认可的好稿。判定器拿它做对照，才能说“没误报”。
@@ -163,7 +163,7 @@ onMounted(load);
 
       <div v-if="mode === 'file'" class="row flex items-stretch gap-1.5">
         <input v-model="path" class="grow min-w-0 flex-1 rounded-md border border-[color:var(--border)] bg-[color:var(--field)] px-2.5 py-2 text-[13px] leading-[1.6] text-[color:var(--ink)] focus:border-[color:var(--accent)] focus:outline-none" placeholder="稿件路径（.md / .txt），或点右侧选文件" />
-        <button class="mini" :disabled="busy" @click="pickFile">选文件</button>
+        <UiButton :disabled="busy" @click="pickFile">选文件</UiButton>
       </div>
       <textarea
         v-else
@@ -175,7 +175,7 @@ onMounted(load);
 
       <div class="row flex items-stretch gap-1.5">
         <input v-model="name" class="grow min-w-0 flex-1 rounded-md border border-[color:var(--border)] bg-[color:var(--field)] px-2.5 py-2 text-[13px] leading-[1.6] text-[color:var(--ink)] focus:border-[color:var(--accent)] focus:outline-none" placeholder="给它起个名字（如：圣所改写稿-雨夜段）" />
-        <button class="mini" :disabled="busy || !accepted" @click="doImport">导入</button>
+        <UiButton :disabled="busy || !accepted" @click="doImport">导入</UiButton>
       </div>
     </div>
 
@@ -187,7 +187,7 @@ onMounted(load);
         <span class="name font-semibold">{{ e.name }}</span>
         <span class="meta">{{ e.chars }} 字 · {{ e.imported_at }}</span>
         <span class="spacer"></span>
-        <button class="mini bad-btn text-[color:var(--bad)]" :disabled="busy" @click="removeEntry(e)">移除</button>
+        <UiButton variant="danger-ghost" :disabled="busy" @click="removeEntry(e)">移除</UiButton>
       </div>
     </div>
     <div v-else class="meta">还没有对照稿。</div>
@@ -198,9 +198,9 @@ onMounted(load);
         <span class="name font-semibold">{{ e.name }}</span>
         <span class="meta">{{ e.chars }} 字</span>
         <span class="spacer"></span>
-        <button class="mini" :disabled="busy" @click="restoreEntry(e)">恢复</button>
+        <UiButton :disabled="busy" @click="restoreEntry(e)">恢复</UiButton>
       </div>
     </details>
-  </div>
+  </UiCard>
 </template>
-
+

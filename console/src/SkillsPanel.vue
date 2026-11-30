@@ -23,6 +23,8 @@
 import { ref, computed, onMounted } from "vue";
 
 import { humanError } from "./humanError.js";
+import UiButton from "./components/ui/UiButton.vue";
+import UiCard from "./components/ui/UiCard.vue";
 const props = defineProps({ api: { type: Function, required: true } });
 const emit = defineEmits(["say"]);
 function say(m) { emit("say", m); }
@@ -141,16 +143,14 @@ function badgeColor(st) {
 </script>
 
 <template>
-  <div class="card">
-    <div class="card-head">
-      <h3>写作手法（自己导入）</h3>
-      <span class="meta">纯文本 · 确认后生效 · 按阶段绑定 · 不调模型</span>
-      <span class="spacer"></span>
-      <button class="mini" :disabled="busy" @click="load">{{ busy ? "读取中…" : "刷新" }}</button>
-      <button class="mini" :disabled="busy" @click="showNew = !showNew; detail = null">
+  <UiCard class="mt-3" data-panel="skills" title="写作手法（自己导入）"
+          note="纯文本 · 确认后生效 · 按阶段绑定 · 不调模型">
+    <template #actions>
+      <UiButton :disabled="busy" @click="load">{{ busy ? "读取中…" : "刷新" }}</UiButton>
+      <UiButton :disabled="busy" @click="showNew = !showNew; detail = null">
         {{ showNew ? "收起" : "新建一份" }}
-      </button>
-    </div>
+      </UiButton>
+    </template>
     <div class="meta">
       放你自己的写法：<code>{{ baseDir }}/&lt;名字&gt;/SKILL.md</code>，或在这里粘贴新建。
       只会注入到绑定的阶段（<b>写稿</b> / <b>润色</b>），没绑不生效。
@@ -183,7 +183,7 @@ function badgeColor(st) {
       <div class="sk-row my-2 flex flex-wrap items-center gap-2 text-[13px]">
         <span class="meta">新建后是<b>未确认</b>状态：看一遍全文点确认才会注入。</span>
         <span class="spacer"></span>
-        <button class="mini" :disabled="busy || draftOver" @click="create">新建</button>
+        <UiButton :disabled="busy || draftOver" @click="create">新建</UiButton>
       </div>
     </div>
 
@@ -204,11 +204,11 @@ function badgeColor(st) {
                  :disabled="busy" @change="toggleStage(it, s)" />
           {{ stagesAll[s] }}
         </label>
-        <button class="mini" :disabled="busy" @click="it.enabled ? act('/skills/binding', { id: it.id, enabled: false }, '已停用') : act('/skills/binding', { id: it.id, enabled: true }, '已启用')">
+        <UiButton :disabled="busy" @click="it.enabled ? act('/skills/binding', { id: it.id, enabled: false }, '已停用') : act('/skills/binding', { id: it.id, enabled: true }, '已启用')">
           {{ it.enabled ? "停用" : "启用" }}
-        </button>
-        <button class="mini" :disabled="busy" @click="open(it.id)">看全文</button>
-        <button class="mini" :disabled="busy" @click="act('/skills/delete', { id: it.id }, '已移到回收')">移到回收</button>
+        </UiButton>
+        <UiButton :disabled="busy" @click="open(it.id)">看全文</UiButton>
+        <UiButton variant="danger-ghost" :disabled="busy" @click="act('/skills/delete', { id: it.id }, '已移到回收')">移到回收</UiButton>
       </div>
       <ul v-if="it.problems && it.problems.length" class="sk-prob">
         <li v-for="(p, i) in it.problems" :key="i">{{ p }}</li>
@@ -225,13 +225,13 @@ function badgeColor(st) {
         <pre class="sk-text">{{ detail.text }}</pre>
         <div class="sk-row my-2 flex flex-wrap items-center gap-2 text-[13px]">
           <span class="spacer"></span>
-          <button class="mini" :disabled="busy || state(it) === 'bad'" @click="act('/skills/approve', { id: it.id }, '已确认')">
+          <UiButton variant="primary" :disabled="busy || state(it) === 'bad'" @click="act('/skills/approve', { id: it.id }, '已确认')">
             我看过了，确认
-          </button>
-          <button class="mini" @click="detail = null">收起</button>
+          </UiButton>
+          <UiButton @click="detail = null">收起</UiButton>
         </div>
       </div>
     </div>
-  </div>
+  </UiCard>
 </template>
-
+
