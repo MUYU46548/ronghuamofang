@@ -104,6 +104,14 @@ SUITES = {
         "env": {"NF_E2E_SITE": "http://127.0.0.1:{site}",
                 "NF_E2E_MOCK": "http://127.0.0.1:{mock}"},
     },
+    "plan-board": {
+        "script": "e2e_plan_board.py",
+        "desc": "规划四态（清单/画布双视图 + 拖拽落点即状态 + 状态真写回 mock）",
+        "stack": True,
+        "browser": True,
+        "env": {"NF_E2E_SITE": "http://127.0.0.1:{site}",
+                "NF_E2E_MOCK": "http://127.0.0.1:{mock}"},
+    },
     "metrics": {
         "script": "e2e_chapter_metrics_ui.py",
         "desc": "这一章体检面板（节级字数表 / 文风数 / 命中项变批注）",

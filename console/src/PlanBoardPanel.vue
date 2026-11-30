@@ -15,6 +15,8 @@
 import { ref, computed, onMounted } from "vue";
 import { API } from "./apiBase.js";
 import { postJSON } from "./guiApi.js";
+import UiButton from "./components/ui/UiButton.vue";
+import UiCard from "./components/ui/UiCard.vue";
 
 const emit = defineEmits(["say"]);
 
@@ -25,11 +27,15 @@ const TABS = [
   ["dropped", "已丢弃", "可复活"],
 ];
 const VIEWS = [["list", "清单"], ["canvas", "画布"]];
-// 每种状态能做什么（清单与画布共用同一张表，别写两份）
+// 每种状态能做什么（清单与画布共用同一张表，别写两份）。
+// 第三项是 **UiButton 的 variant**，不是 CSS 类名 —— 原来写的是 "primary" / "bad-btn"，
+// 靠 `:class` 动态绑到 `.mini` 上。`bad-btn` 在 style.css 里**从来没有定义过**
+// （grep 零命中），等于一个空转的类名；丢弃这类入口动作现在走 `danger-ghost`
+// （描边式红字，与 `.mini.danger` 同源），不整行变红。
 const ACTIONS = {
-  idea: [["select", "采用", "primary"], ["drop", "丢弃", "bad-btn"]],
-  selected: [["write", "写进正文", "primary"], ["back", "退回构想", ""], ["drop", "丢弃", "bad-btn"]],
-  dropped: [["revive", "复活回构想", ""]],
+  idea: [["select", "采用", "primary"], ["drop", "丢弃", "danger-ghost"]],
+  selected: [["write", "写进正文", "primary"], ["back", "退回构想", "default"], ["drop", "丢弃", "danger-ghost"]],
+  dropped: [["revive", "复活回构想", "default"]],
 };
 
 const items = ref([]);
@@ -151,16 +157,16 @@ onMounted(load);
 </script>
 
 <template>
-  <div class="card">
-    <div class="card-head">
-      <h3>规划四态（构想 → 采用 → 写进正文）</h3>
-      <span class="spacer"></span>
+  <UiCard data-panel="plan-board" title="规划四态（构想 → 采用 → 写进正文）">
+    <template #actions>
       <span class="views mr-2 inline-flex gap-1">
-        <button v-for="v in VIEWS" :key="v[0]" class="mini"
-                :class="{ primary: view === v[0] }" @click="view = v[0]">{{ v[1] }}</button>
+        <UiButton v-for="v in VIEWS" :key="v[0]"
+                  :variant="view === v[0] ? 'on' : 'default'"
+                  :data-view="v[0]"
+                  @click="view = v[0]">{{ v[1] }}</UiButton>
       </span>
-      <button class="mini" :disabled="busy" @click="load">刷新</button>
-    </div>
+      <UiButton :disabled="busy" @click="load">刷新</UiButton>
+    </template>
 
     <!-- 2026-11-21（问题表 P1-7）：理由输入框原来和“刷新”挤在一排，
          看成三个动作并列。单独一行、说清它是给谁记的。 -->
@@ -206,21 +212,21 @@ onMounted(load);
 
       <div class="actions mt-1.5 flex flex-wrap items-center gap-1.5">
         <template v-if="it.status === 'idea'">
-          <button class="mini primary" :disabled="busy" @click="act('select', it)">采用</button>
-          <button class="mini bad-btn" :disabled="busy" @click="act('drop', it)">丢弃</button>
+          <UiButton variant="primary" :disabled="busy" @click="act('select', it)">采用</UiButton>
+          <UiButton variant="danger-ghost" :disabled="busy" @click="act('drop', it)">丢弃</UiButton>
         </template>
         <template v-else-if="it.status === 'selected'">
-          <button class="mini primary" :disabled="busy"
-                  @click="openWrite = openWrite === it.id ? '' : it.id">写进正文</button>
-          <button class="mini" :disabled="busy" @click="act('back', it)">退回构想</button>
-          <button class="mini bad-btn" :disabled="busy" @click="act('drop', it)">丢弃</button>
+          <UiButton variant="primary" :disabled="busy"
+                    @click="openWrite = openWrite === it.id ? '' : it.id">写进正文</UiButton>
+          <UiButton :disabled="busy" @click="act('back', it)">退回构想</UiButton>
+          <UiButton variant="danger-ghost" :disabled="busy" @click="act('drop', it)">丢弃</UiButton>
           <input v-if="openWrite === it.id" v-model="refPath" class="refpath w-[260px] rounded-md border border-[color:var(--border)] bg-[color:var(--field)] px-2.5 py-2 text-[13px] text-[color:var(--ink)]"
                  placeholder="data/chapters/raw/03.md" />
-          <button v-if="openWrite === it.id" class="mini primary" :disabled="busy"
-                  @click="act('write', it)">确认</button>
+          <UiButton v-if="openWrite === it.id" variant="primary" :disabled="busy"
+                    @click="act('write', it)">确认</UiButton>
         </template>
         <template v-else-if="it.status === 'dropped'">
-          <button class="mini" :disabled="busy" @click="act('revive', it)">复活回构想</button>
+          <UiButton :disabled="busy" @click="act('revive', it)">复活回构想</UiButton>
         </template>
         <span v-else class="meta">已写进正文，无需操作</span>
       </div>
@@ -249,19 +255,20 @@ onMounted(load);
           <div class="meta">{{ it.source || "unknown" }} · {{ it.updated_at || "" }}</div>
           <div v-if="it.ref_path" class="meta">已写进：{{ it.ref_path }}</div>
           <div class="actions mt-1.5 flex flex-wrap items-center gap-1.5">
-            <button v-for="a in (ACTIONS[it.status] || [])" :key="a[0]" class="mini"
-                    :class="a[2]" :disabled="busy" :data-act="a[0]"
-                    @click="a[0] === 'write' ? (openWrite = openWrite === it.id ? '' : it.id) : act(a[0], it)">
+            <UiButton v-for="a in (ACTIONS[it.status] || [])" :key="a[0]"
+                      :variant="a[2]" :disabled="busy" :data-act="a[0]"
+                      @click="a[0] === 'write' ? (openWrite = openWrite === it.id ? '' : it.id) : act(a[0], it)">
               {{ a[1] }}
-            </button>
+            </UiButton>
             <input v-if="openWrite === it.id && it.status === 'selected'" v-model="refPath"
                    class="refpath w-[260px] rounded-md border border-[color:var(--border)] bg-[color:var(--field)] px-2.5 py-2 text-[13px] text-[color:var(--ink)]" placeholder="data/chapters/raw/03.md" />
-            <button v-if="openWrite === it.id && it.status === 'selected'" class="mini primary"
-                    :disabled="busy" data-act="write-confirm" @click="act('write', it)">确认</button>
+            <UiButton v-if="openWrite === it.id && it.status === 'selected'" variant="primary"
+                      :disabled="busy" data-act="write-confirm" @click="act('write', it)">确认</UiButton>
           </div>
         </div>
       </div>
     </div>
-  </div>
+  </UiCard>
 </template>
-
+
+

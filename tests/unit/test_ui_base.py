@@ -287,7 +287,7 @@ def main():
     # kind 只决定左侧 3px 色条，不许整条上色（整条染色会把回执做成告警）
     check("U12b UiToast 的 kind 走 style.css 的 .toast.ok/.warn/.bad，不另设底色",
           "bg-[color:" not in toast and "background" not in toast)
-    # 反证：就地重设样式的旧写法（text-white）必须已经清掉 —— 暗色下是浅底白字
+    # U12c：就地重设样式的旧写法（text-white）必须已经清掉 —— 暗色下是浅底白字
     bad_toast = []
     for f in SRC.glob("*.vue"):
         txt = f.read_text(encoding="utf-8", errors="ignore")
@@ -296,6 +296,44 @@ def main():
                 bad_toast.append(f.name)
     check("U12c 全仓没有“toast + text-white”的就地重设（暗色下是浅底白字）",
           not bad_toast, bad_toast)
+
+    # ---- U13：UiButton 必须保留 `mini` + 语义类（它们是 e2e 定位钩子）----
+    # 为什么：既有用例大量按 `button.mini.danger` / `button.mini.primary` 定位
+    # （沙盒驳回、规划四态采用…）。换基座时只留 Tailwind 工具类 → 这些选择器
+    # 静默变成 0 命中，报错形式是“按钮不存在”，看着像产品坏了。
+    # 2026-11-29 F4 子项一在 `.forced` / `.chg` / `.on` 上连踩三次，这里是同一族。
+    check("U13a UiButton 根元素始终带 mini 类名（e2e 定位钩子 + 视觉真源）",
+          '"mini inline-flex' in btn or "'mini " in btn, btn[:0])
+    for sem in ("primary", "ghost", "danger", "on"):
+        check("U13b UiButton 的 LEGACY 表里有 %s" % sem,
+              ('%s:' % sem) in btn or ('"%s":' % sem) in btn, "")
+    # 反证：把 mini 从基础串里摘掉必须被判出来
+    check("U13c 反证：摘掉 mini 后 U13a 会红",
+          '"mini inline-flex' not in btn.replace('"mini inline-flex', '"XYZ', 1))
+
+    # ---- U14：实心 danger 的字色不许靠 `text-white`（会被 .mini.danger 压掉）----
+    # `.mini.danger { color: var(--ink-bad) }` 是**两条类**（特异性 0,2,0），
+    # 而 Tailwind 的 `.text-white` 只有一条（0,1,0）→ 深红字永远赢。
+    # 实测后果：底色 rgb(196,127,127) 配字色 rgb(158,79,79)，对比度约 1.6:1，
+    # 界面上就是「一块红底上印着更难读的红字」。构建、几何断言、e2e 全绿都抓不到。
+    # 正确做法：实心档的字色走内联 style（优先级最高，也不用给全站塞 !important）。
+    # 反证：把内联样式去掉必须能察觉。
+    # 判据只认**代码行**：注释里解释这件事时必然会提到 text-white，
+    # 全文匹配会把这句解释本身判成违规（本轮实测踩过一次）。
+    btn_code = "\n".join(l for l in btn.splitlines()
+                         if not l.lstrip().startswith(("//", "*", "/*")))
+    check("U14a UiButton 的实心 danger 不在代码里写 text-white（会被 .mini.danger 压掉）",
+          "text-white" not in btn_code, "改用内联 color: var(--btn-primary-ink)")
+    check("U14b UiButton 给 danger 档注入了字色内联样式",
+          "inlineStyle" in btn and "btn-primary-ink" in btn)
+    # 反证：把内联样式**整份摘掉**必须能察觉。
+    # 注意 replace 要 replace_all —— 组件里 `inlineStyle` 出现两次
+    # （computed 定义 + 模板绑定），只替换一次的话断言仍然成立、反证形同虚设
+    # （本轮实测踩过：U14c 一直是红的，暴露的正是这个）。
+    def has_inline_style(src):
+        return "inlineStyle" in src and "btn-primary-ink" in src
+    check("U14c 反证：摘掉 inlineStyle 后 U14b 会红",
+          not has_inline_style(btn.replace("inlineStyle", "")))
 
     print("-" * 66)
     print("PASS %d / FAIL %d" % (len(PASS), len(FAIL)))

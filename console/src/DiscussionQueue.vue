@@ -30,9 +30,9 @@
           <span v-if="pendingCount" class="pill st-gate">{{ pendingCount }} 条待审</span>
           <span v-else-if="loaded" class="pill st-done">没有待审提案</span>
         </h3>
-        <button class="mini" :disabled="loading" @click="load()">
+        <UiButton :disabled="loading" @click="load()">
           {{ loading ? "刷新中…" : "刷新" }}
-        </button>
+        </UiButton>
         <label class="dq-filter ml-auto flex items-center gap-1 text-[13px] opacity-80">
           <input type="checkbox" v-model="showAll" @change="load()" />
           显示全部
@@ -70,11 +70,11 @@
           </div>
 
           <div class="dq-item-actions flex shrink-0 flex-wrap gap-1.5">
-            <button class="mini" :disabled="busyPath === it.path" @click="view(it)">读提案</button>
-            <button v-if="it.status !== 'approved'" class="mini primary"
-                    :disabled="busyPath === it.path" @click="askApprove(it)">批准并写回</button>
-            <button v-if="it.status !== 'rejected'" class="mini danger"
-                    :disabled="busyPath === it.path" @click="askReject(it)">驳回</button>
+            <UiButton :disabled="busyPath === it.path" @click="view(it)">读提案</UiButton>
+            <UiButton v-if="it.status !== 'approved'" variant="primary"
+                      :disabled="busyPath === it.path" @click="askApprove(it)">批准并写回</UiButton>
+            <UiButton v-if="it.status !== 'rejected'" variant="danger-ghost"
+                      :disabled="busyPath === it.path" @click="askReject(it)">驳回</UiButton>
           </div>
         </div>
       </div>
@@ -91,9 +91,9 @@
         </div>
         <pre class="dq-preview-sm max-h-[24vh] overflow-y-auto whitespace-pre-wrap break-words rounded-md border border-[color:var(--border)] px-3 py-2.5 text-[13px] leading-[1.6]">{{ approveContent }}</pre>
         <div class="dialog-actions">
-          <button class="mini" @click="approveOpen = false">再看看</button>
-          <button class="mini primary" :disabled="busyPath === (approveTarget && approveTarget.path)"
-                  @click="doApprove">确认写回</button>
+          <UiButton @click="approveOpen = false">再看看</UiButton>
+          <UiButton variant="primary" :disabled="busyPath === (approveTarget && approveTarget.path)"
+                    @click="doApprove">确认写回</UiButton>
         </div>
       </div>
     </div>
@@ -106,8 +106,9 @@
         <textarea v-model="rejectNote" rows="3"
                   placeholder="例如：方向不对 / 与设定冲突 / 这轮讨论先放着"></textarea>
         <div class="dialog-actions">
-          <button class="mini" @click="rejectOpen = false">取消</button>
-          <button class="mini danger" :disabled="!rejectNote.trim()" @click="doReject">确认驳回</button>
+          <UiButton @click="rejectOpen = false">取消</UiButton>
+          <!-- 最终动作：实心 danger（弹窗里只这一个红，不会满屏报警） -->
+          <UiButton variant="danger" :disabled="!rejectNote.trim()" @click="doReject">确认驳回</UiButton>
         </div>
       </div>
     </div>
@@ -118,7 +119,7 @@
         <div class="drawer-head">
           <b>{{ viewPath }}</b>
           <span class="spacer"></span>
-          <button class="mini" @click="viewOpen = false">关闭</button>
+          <UiButton @click="viewOpen = false">关闭</UiButton>
         </div>
         <div class="meta" style="margin-bottom: 6px;">
           这是 agent 提交的<strong>待审提案</strong>。批准会把其中的优化点写回章大纲，
@@ -126,19 +127,21 @@
         </div>
         <pre class="dq-preview max-h-[52vh] overflow-y-auto whitespace-pre-wrap break-words rounded-md border border-[color:var(--border)] px-3 py-2.5 text-[13px] leading-[1.6]">{{ viewContent }}</pre>
         <div class="dialog-actions">
-          <button class="mini" @click="viewOpen = false">关闭</button>
-          <button v-if="viewStatus !== 'approved'" class="mini primary"
-                  @click="viewOpen = false; askApprove(viewTarget)">批准并写回</button>
+          <UiButton @click="viewOpen = false">关闭</UiButton>
+          <UiButton v-if="viewStatus !== 'approved'" variant="primary"
+                    @click="viewOpen = false; askApprove(viewTarget)">批准并写回</UiButton>
         </div>
       </div>
     </div>
 
-    <div v-if="localToast" class="toast">{{ localToast }}</div>
+    <UiToast :message="localToast" />
   </div>
 </template>
 
 <script setup>
 import { ref, computed, onMounted } from "vue";
+import UiButton from "./components/ui/UiButton.vue";
+import UiToast from "./components/ui/UiToast.vue";
 
 const props = defineProps({ api: { type: Function, required: true } });
 const emit = defineEmits(["say", "stats"]);
@@ -284,4 +287,4 @@ async function doReject() {
 onMounted(() => load(true));
 defineExpose({ load });
 </script>
-
+

@@ -34,9 +34,9 @@
           <span v-if="pendingCount" class="pill st-gate">{{ pendingCount }} 份待审</span>
           <span v-else-if="loaded" class="pill st-done">全部已审</span>
         </h3>
-        <button class="mini" :disabled="loading" @click="load(true)">
+        <UiButton :disabled="loading" @click="load(true)">
           {{ loading ? "刷新中…" : "刷新" }}
-        </button>
+        </UiButton>
         <label class="sb-filter">
           <input type="checkbox" v-model="showAll" @change="load()" />
           显示全部（含已通过 / 已驳回）
@@ -45,7 +45,7 @@
       <div class="meta sb-dir" :title="sandboxDir">
         <span class="sb-dir-label">沙盒文件夹</span>
         <span>{{ sandboxDir ? "程序写的改稿先放这里，审完你再手工搬到知识库" : "（未配置）" }}</span>
-        <button v-if="sandboxDir" class="mini ghost" @click="copyDir">复制文件夹位置</button>
+        <UiButton v-if="sandboxDir" variant="ghost" @click="copyDir">复制文件夹位置</UiButton>
       </div>
       <div class="meta" style="margin-top: 6px;">
         通过 / 驳回<strong>只改审核状态</strong>，不动沙盒里的文件，也<strong>不会写入 Obsidian</strong>。
@@ -70,7 +70,7 @@
       <ul class="sb-orphan-list">
         <li v-for="o in orphans" :key="o">
           <code>{{ o }}</code>
-          <button class="mini ghost" @click="copyText(o)">复制</button>
+          <UiButton variant="ghost" @click="copyText(o)">复制</UiButton>
         </li>
       </ul>
       <div class="meta">
@@ -115,13 +115,13 @@
           </div>
 
           <div class="sb-item-actions">
-            <button class="mini" :disabled="busyPath === it.path" @click="view(it)">预览</button>
-            <button v-if="it.status !== 'approved'" class="mini primary"
-                    :disabled="busyPath === it.path" @click="act(it, 'approve')">通过</button>
-            <button v-if="it.status !== 'rejected'" class="mini danger"
-                    :disabled="busyPath === it.path" @click="askReject(it)">驳回</button>
-            <button v-if="it.status !== 'pending'" class="mini ghost"
-                    :disabled="busyPath === it.path" @click="act(it, 'reset')">退回待审</button>
+            <UiButton :disabled="busyPath === it.path" @click="view(it)">预览</UiButton>
+            <UiButton v-if="it.status !== 'approved'" variant="primary"
+                      :disabled="busyPath === it.path" @click="act(it, 'approve')">通过</UiButton>
+            <UiButton v-if="it.status !== 'rejected'" variant="danger-ghost"
+                      :disabled="busyPath === it.path" @click="askReject(it)">驳回</UiButton>
+            <UiButton v-if="it.status !== 'pending'" variant="ghost"
+                      :disabled="busyPath === it.path" @click="act(it, 'reset')">退回待审</UiButton>
           </div>
         </div>
       </div>
@@ -135,8 +135,10 @@
         <textarea v-model="rejectNote" rows="3"
                   placeholder="例如：第二节与设定冲突 / 人物称谓不统一"></textarea>
         <div class="dialog-actions">
-          <button class="mini" @click="rejectOpen = false">取消</button>
-          <button class="mini danger" :disabled="!rejectNote.trim()" @click="doReject">确认驳回</button>
+          <UiButton @click="rejectOpen = false">取消</UiButton>
+          <!-- 这里的“确认驳回”是**最终动作**（e2e 量过它 disabled 到 enabled 的解锁），
+               用实心 danger 而不是描边：弹窗里只有这一个红，不会满屏报警。 -->
+          <UiButton variant="danger" :disabled="!rejectNote.trim()" @click="doReject">确认驳回</UiButton>
         </div>
       </div>
     </div>
@@ -147,8 +149,8 @@
         <div class="drawer-head">
           <b>{{ viewPath }}</b>
           <span class="spacer"></span>
-          <button class="mini" @click="copyText(viewContent)">复制全文</button>
-          <button class="mini" @click="viewOpen = false">关闭</button>
+          <UiButton @click="copyText(viewContent)">复制全文</UiButton>
+          <UiButton @click="viewOpen = false">关闭</UiButton>
         </div>
         <div class="meta" style="margin-bottom: 6px;">
           只读预览。这是沙盒中的草稿样本，**尚未**进入 Obsidian 设定库。
@@ -157,12 +159,14 @@
       </div>
     </div>
 
-    <div v-if="localToast" class="toast">{{ localToast }}</div>
+    <UiToast :message="localToast" />
   </div>
 </template>
 
 <script setup>
 import { ref, computed, onMounted } from "vue";
+import UiButton from "./components/ui/UiButton.vue";
+import UiToast from "./components/ui/UiToast.vue";
 
 const props = defineProps({
   api: { type: Function, required: true },      // (path, method, body) => {status, data}
