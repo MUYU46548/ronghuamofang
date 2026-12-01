@@ -42,13 +42,19 @@ NOT_TOOL_ANCESTORS = (".tabs-sub", ".tabs", "nav.tabs", ".view-toggle", ".help-t
 #: class 里带这些标记的按钮属于“压缩型”，高度刻意不是 30px
 COMPACT_MARKS = ("h-6", "py-px", "py-0", "py-0.5")
 
-#: 单行 <button ...>text</button>，且 class 以 mini 开头
+#: 单行 <button ...>text</button>，且 class 以 mini 开头。
+#:
+#: ⚠️ `rest` 不能用 `[^>]*` —— 属性值里合法地含 `>`，实测踩过：
+#:     :disabled="!factory || !(factory.match_count > 0) || facDlg.busy"
+#: 用 `[^>]*` 会在 `match_count >` 处把标签截断，于是这个按钮**被静默漏掉**
+#: （干跑清单里只看得到一条 `0) || facDlg.b` 的残片）。
+#: 正确写法：属性区允许“引号内的任意字符”，只在引号外遇到 `>` 才收尾。
 BTN_RE = re.compile(
     r'<button\s+'
-    r'(?:v-if="(?P<vif>[^"]*)"\s+)?'
-    r'class="(?P<cls>mini[^"]*)"'
-    r'(?P<rest>[^>]*)'
-    r'>(?P<inner>[^<]*)</button>'
+    r'(?:v-if="[^"]*"\s+)?'
+    r'class="(?:mini)[^"]*"'
+    r'((?:\s+(?:[^>"\']|"[^"]*"|\'[^\']*\')*))'
+    r'\s*>\s*(?P<inner>[^<]*?)\s*</button>'
 )
 
 #: `:class="{ primary: cond }"` / `:class="{ ghost: cond }"` —— 类名当数据
@@ -76,8 +82,16 @@ def convert(text, lo, hi):
     changed, kept = [], []
 
     def repl(m):
-        vif, cls, rest, inner = (m.group("vif"), m.group("cls"),
-                                 m.group("rest"), m.group("inner"))
+        raw = m.group(0)
+        vif_m = re.search(r'v-if="([^"]*)"', raw)
+        cls_m = re.search(r'class="(mini[^"]*)"', raw)
+        vif, cls = (vif_m.group(1) if vif_m else None,
+                    cls_m.group(1) if cls_m else "mini")
+        inner = m.group("inner")
+        # rest = 去掉 v-if/class 之后的属性串，交给下游判断压缩型/自定义类/动态 variant
+        rest = raw[len("<button"):raw.index(">")]
+        rest = re.sub(r'\s*v-if="[^"]*"', "", rest)
+        rest = re.sub(r'\s*class="mini[^"]*"', "", rest)
         extra = cls[len("mini"):].strip()
         tag = inner.strip()[:14] or "(空文字)"
 

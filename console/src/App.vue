@@ -7674,9 +7674,7 @@ onUnmounted(() => {
             <template v-else> · <span class="eng-check-msg">{{ engineCheck.dsh_msg }}</span></template>
           </template>
         </span>
-        <button class="mini" :disabled="engineChecking" @click="loadEngineCheck">
-          {{ engineChecking ? "自检中…" : "重新自检" }}
-        </button>
+        <UiButton  :disabled="engineChecking" @click="loadEngineCheck">{{ engineChecking ? "自检中…" : "重新自检" }}</UiButton>
       </div>
 
       <DshDiagPanel />
@@ -7705,9 +7703,7 @@ onUnmounted(() => {
              搬过来当内核”。界面只该给他一张主卡；另外三张是 DSH 起不来时的退路，
              收起来 —— 平铺四张会让它们看起来像“可选方案”，而实际不是。 -->
         <div class="eng-fallback">
-          <button class="mini" @click="showFallbackEngines = !showFallbackEngines">
-            {{ showFallbackEngines ? "收起回退通道" : "回退通道（一般不用）：只出任务书" }}
-          </button>
+          <UiButton  @click="showFallbackEngines = !showFallbackEngines">{{ showFallbackEngines ? "收起回退通道" : "回退通道（一般不用）：只出任务书" }}</UiButton>
           <div class="eng-cards" v-show="showFallbackEngines || models.engine !== 'dsh'">
           <button class="eng-card" :class="{ on: models.engine === 'self' }"
                   :disabled="engBusy" @click="switchEngine('self')">
@@ -7760,7 +7756,7 @@ onUnmounted(() => {
           <span class="eng-label">合规提示</span>
           <span class="pill st-gate">免责声明</span>
           <span class="spacer"></span>
-          <button class="mini" @click="openDisclaimer('view')">查看完整声明</button>
+          <UiButton  @click="openDisclaimer('view')">查看完整声明</UiButton>
         </div>
         <div class="model-disclaimer">若您的AI订阅仅可在编程工具（如 OpenClaw、OpenCode 等）中使用，请务必开启绒花墨坊的Agent模式，使用外部Agent调用绒花墨坊。否则您可能因以API调用的形式用于自动化脚本、自定义应用程序后端等被AI提供商封禁。因此造成的一切损失与绒花墨坊无关。若您继续使用绒花墨坊，则代表您已知悉并同意以上内容。</div>
       </div>
@@ -7774,9 +7770,7 @@ onUnmounted(() => {
           <div class="label">通知 + 自动跳转收件箱</div>
                       <div class="meta">审批门到达（阶段 2/6 完成未确认）时，自动切到收件箱页签并弹通知。桌面版走主进程<b>系统通知（无需授权）</b>；浏览器预览模式回退到浏览器通知。可关闭。</div>
         </div>
-        <button class="mini" :class="{ primary: gateNotify }" @click="gateNotify = !gateNotify; setGateNotify(gateNotify)">
-          {{ gateNotify ? '已开启' : '已关闭' }}
-        </button>
+        <UiButton  :variant="(gateNotify) ? 'primary' : 'default'" @click="gateNotify = !gateNotify; setGateNotify(gateNotify)">{{ gateNotify ? '已开启' : '已关闭' }}</UiButton>
       </div>
 
       <!-- 退出必确认（2026-10-06 用户需求） -->
@@ -7786,9 +7780,7 @@ onUnmounted(() => {
           <div class="label">退出前必须确认</div>
           <div class="meta">点 X 关窗/退出时弹应用内确认框，防误触中断 Agent 运行（Agent 自主跑时尤其重要）。默认开启，可在下方按钮关闭。</div>
         </div>
-        <button class="mini" :class="{ primary: confirmOnExit }" @click="toggleConfirmOnExit">
-          {{ confirmOnExit ? '已开启' : '已关闭' }}
-        </button>
+        <UiButton  :variant="(confirmOnExit) ? 'primary' : 'default'" @click="toggleConfirmOnExit">{{ confirmOnExit ? '已开启' : '已关闭' }}</UiButton>
       </div>
           </div><!-- /set-pane notify -->
           <div class="set-pane" v-show="settingsTab === 'budget'">
@@ -7849,10 +7841,8 @@ onUnmounted(() => {
           </label>
         </div>
         <div style="display: flex; gap: 8px; align-items: center; margin-top: 10px;">
-          <button class="mini primary" :disabled="tokenLimit.busy" @click="saveTokenLimit">
-            {{ tokenLimit.busy ? '保存中…' : '保存阈值' }}
-          </button>
-          <button class="mini" :disabled="tokenLimit.busy" @click="resetTokenLimit">恢复默认预设</button>
+          <UiButton variant="primary"  :disabled="tokenLimit.busy" @click="saveTokenLimit">{{ tokenLimit.busy ? '保存中…' : '保存阈值' }}</UiButton>
+          <UiButton  :disabled="tokenLimit.busy" @click="resetTokenLimit">恢复默认预设</UiButton>
           <span class="meta">预设：单请求 {{ tokenLimit.preset.per_request_max_tokens }} ·
             累计 {{ tokenLimit.preset.max_total_tokens }}（{{ tokenLimit.preset.enabled ? '启用' : '停用' }}）</span>
         </div>
@@ -7893,9 +7883,7 @@ onUnmounted(() => {
           </label>
         </div>
         <div style="display: flex; gap: 8px; align-items: center; margin-top: 10px;">
-          <button class="mini primary" :disabled="discussCfg.busy" @click="saveDiscussCfg">
-            {{ discussCfg.busy ? '保存中…' : '保存讨论设置' }}
-          </button>
+          <UiButton variant="primary"  :disabled="discussCfg.busy" @click="saveDiscussCfg">{{ discussCfg.busy ? '保存中…' : '保存讨论设置' }}</UiButton>
           <span class="meta">默认：{{ discussCfg.defaults.ai_proactive ? '允许主动发言' : '必须先写提示' }} ·
             窗口 {{ discussCfg.defaults.session_keep }} 轮 · 压缩阈值 {{ discussCfg.defaults.compress_after }} 轮</span>
         </div>
@@ -7927,10 +7915,8 @@ onUnmounted(() => {
           </label>
         </div>
         <div style="display: flex; gap: 8px; align-items: center; margin-top: 10px;">
-          <button class="mini primary" :disabled="targetWords.busy" @click="saveTargetWords">
-            {{ targetWords.busy ? '保存中…' : '保存字数区间' }}
-          </button>
-          <button class="mini" :disabled="targetWords.busy" @click="resetTargetWords">恢复出厂预设</button>
+          <UiButton variant="primary"  :disabled="targetWords.busy" @click="saveTargetWords">{{ targetWords.busy ? '保存中…' : '保存字数区间' }}</UiButton>
+          <UiButton  :disabled="targetWords.busy" @click="resetTargetWords">恢复出厂预设</UiButton>
           <span class="meta" v-if="Array.isArray(targetWords.preset) && targetWords.preset.length === 2">
             出厂预设：单章 {{ targetWords.preset[0] }} ~ {{ targetWords.preset[1] }} 字
           </span>
@@ -7964,14 +7950,10 @@ onUnmounted(() => {
           </label>
         </div>
         <div style="display: flex; gap: 8px; align-items: center; margin-top: 10px;">
-          <button class="mini primary" :disabled="bookWords.busy" @click="saveBookWords">
-            {{ bookWords.busy ? '保存中…' : '保存全书目标' }}
-          </button>
-          <button class="mini" :disabled="bookWords.busy || !bookWords.suggested"
+          <UiButton variant="primary"  :disabled="bookWords.busy" @click="saveBookWords">{{ bookWords.busy ? '保存中…' : '保存全书目标' }}</UiButton>
+          <UiButton  :disabled="bookWords.busy || !bookWords.suggested"
                   title="按章数 × 单章中位填进去（不自动保存）"
-                  @click="bookWords.form.value = bookWords.suggested">
-            按推算填入
-          </button>
+                  @click="bookWords.form.value = bookWords.suggested">按推算填入</UiButton>
         </div>
         <div v-if="bookWords.msg" class="meta tl-msg"
              :style="{ color: bookWords.ok ? 'var(--ok)' : 'var(--bad)', marginTop: '6px' }">
@@ -7996,10 +7978,8 @@ onUnmounted(() => {
           </label>
         </div>
         <div style="display: flex; gap: 8px; align-items: center; margin-top: 10px;">
-          <button class="mini primary" :disabled="titleFormat.busy" @click="saveTitleFormat">
-            {{ titleFormat.busy ? '保存中…' : '保存格式' }}
-          </button>
-          <button class="mini" :disabled="titleFormat.busy" @click="resetTitleFormat">恢复默认</button>
+          <UiButton variant="primary"  :disabled="titleFormat.busy" @click="saveTitleFormat">{{ titleFormat.busy ? '保存中…' : '保存格式' }}</UiButton>
+          <UiButton  :disabled="titleFormat.busy" @click="resetTitleFormat">恢复默认</UiButton>
         </div>
         <div v-if="titleFormat.msg" class="meta tl-msg"
              :style="{ color: titleFormat.ok ? 'var(--ok)' : 'var(--bad)', marginTop: '6px' }">
@@ -8037,12 +8017,10 @@ onUnmounted(() => {
               开启后每章多次调用，成本更高。
             </div>
           </div>
-          <button class="mini" :class="{ primary: enhancedMode.enabled }"
-                  :disabled="enhancedMode.busy" @click="toggleEnhancedMode">
-            {{ enhancedMode.busy ? '保存中…'
+          <UiButton  :variant="(enhancedMode.enabled) ? 'primary' : 'default'"
+                  :disabled="enhancedMode.busy" @click="toggleEnhancedMode">{{ enhancedMode.busy ? '保存中…'
               : (enhancedMode.enabled ? '关闭加强模式'
-                : (enhancedMode.confirmArm ? '确认开启' : '开启（需二次确认）')) }}
-          </button>
+                : (enhancedMode.confirmArm ? '确认开启' : '开启（需二次确认）')) }}</UiButton>
         </div>
         <div v-if="enhancedMode.msg" class="meta tl-msg"
              :style="{ color: enhancedMode.ok ? 'var(--ok)' : 'var(--bad)', marginTop: '6px' }">
@@ -8077,9 +8055,8 @@ onUnmounted(() => {
           <span class="meta">不勾 = 归并完停一次，让你先看冲突清单（推荐）</span>
         </label>
         <div class="meta" style="margin: 8px 0 10px;">{{ gateCfg.note }}</div>
-        <button class="mini primary" :disabled="gateCfg.saving" @click="saveApprovalGates">
-          {{ gateCfg.saving ? "保存中…" : "保存" }}</button>
-        <button class="mini" :disabled="gateCfg.saving" @click="loadApprovalGates">重新读取</button>
+        <UiButton variant="primary"  :disabled="gateCfg.saving" @click="saveApprovalGates">{{ gateCfg.saving ? "保存中…" : "保存" }}</UiButton>
+        <UiButton  :disabled="gateCfg.saving" @click="loadApprovalGates">重新读取</UiButton>
         <span v-if="gateCfg.msg" class="meta" style="margin-left: 10px;">{{ gateCfg.msg }}</span>
         <span v-if="gateCfg.error" class="meta" style="margin-left: 10px; color: var(--bad)">{{ gateCfg.error }}</span>
       </template>
@@ -8099,9 +8076,7 @@ onUnmounted(() => {
             外部生成的大纲与文件一律进入待审批，需你确认。
           </div>
         </div>
-        <button class="mini" :class="{ on: agentMode }" @click="toggleAgentMode">
-          {{ agentMode ? '已开启' : '已关闭' }}
-        </button>
+        <UiButton  :variant="(agentMode) ? 'on' : 'default'" @click="toggleAgentMode">{{ agentMode ? '已开启' : '已关闭' }}</UiButton>
       </div>
 
       <details class="perm-details" @toggle="onPermToggle">
@@ -8153,9 +8128,9 @@ onUnmounted(() => {
                  v-model.number="spendCfg.hours" :disabled="spendCfg.busy"
                  title="授权有效期（小时）" />
           <span class="meta">小时内</span>
-          <button class="mini primary" :disabled="spendCfg.busy" @click="grantAgentSpend">授权</button>
-          <button class="mini" :disabled="spendCfg.busy || !spendCfg.status.max_calls"
-                  @click="revokeAgentSpend">撤销</button>
+          <UiButton variant="primary"  :disabled="spendCfg.busy" @click="grantAgentSpend">授权</UiButton>
+          <UiButton  :disabled="spendCfg.busy || !spendCfg.status.max_calls"
+                  @click="revokeAgentSpend">撤销</UiButton>
         </div>
       </div>
       <div v-if="spendCfg.msg" class="meta tl-msg" :class="spendCfg.ok ? 'ok' : 'bad'"
@@ -8196,22 +8171,20 @@ onUnmounted(() => {
       </div>
       <div v-if="agentConnect" class="ac-block">
         <div class="ac-tabs">
-          <button class="mini" :class="{ primary: acTab === 'hermes' }"
+          <UiButton  :variant="(acTab === 'hermes') ? 'primary' : 'default'"
                   @click="acTab = 'hermes'"
-                  title="Hermes 用 YAML 配置，下面是可直接粘进配置文件的片段">Hermes（YAML）</button>
-          <button class="mini" :class="{ primary: acTab === 'json' }"
+                  title="Hermes 用 YAML 配置，下面是可直接粘进配置文件的片段">Hermes（YAML）</UiButton>
+          <UiButton  :variant="(acTab === 'json') ? 'primary' : 'default'"
                   @click="acTab = 'json'"
-                  title="Claude Code / Cline 用 JSON 配置，下面是可直接粘进去的片段">Claude Code / Cline（JSON）</button>
+                  title="Claude Code / Cline 用 JSON 配置，下面是可直接粘进去的片段">Claude Code / Cline（JSON）</UiButton>
         </div>
         <pre class="ac-code">{{ acTab === 'hermes' ? agentConnect.yamlSnippet : agentConnect.jsonSnippet }}</pre>
         <div class="ac-actions">
-          <button class="mini primary" @click="copyAcSnippet">复制配置段</button>
-          <button v-if="acTab === 'hermes'" class="mini" @click="openAgentCfg('hermes')">
-            打开 Hermes 配置文件
-          </button>
+          <UiButton variant="primary"  @click="copyAcSnippet">复制配置段</UiButton>
+          <UiButton v-if="acTab === 'hermes'"  @click="openAgentCfg('hermes')">打开 Hermes 配置文件</UiButton>
           <template v-else>
-            <button class="mini" @click="openAgentCfg('claude')">打开 Claude 配置</button>
-            <button class="mini" @click="openAgentCfg('cline')">打开 Cline 配置</button>
+            <UiButton  @click="openAgentCfg('claude')">打开 Claude 配置</UiButton>
+            <UiButton  @click="openAgentCfg('cline')">打开 Cline 配置</UiButton>
           </template>
         </div>
         <div class="meta" style="margin-top: 4px; word-break: break-all;">
@@ -8234,9 +8207,9 @@ onUnmounted(() => {
                     :value="acKickoff" readonly spellcheck="false"
                     placeholder="读取中…"></textarea>
           <div class="ac-actions" style="margin-top: 6px;">
-            <button class="mini primary" :disabled="!acKickoff"
-                    @click="copyKickoff">复制启动提示词</button>
-            <button class="mini" @click="loadKickoff">重新读取</button>
+            <UiButton variant="primary"  :disabled="!acKickoff"
+                    @click="copyKickoff">复制启动提示词</UiButton>
+            <UiButton  @click="loadKickoff">重新读取</UiButton>
           </div>
         </div>
 
@@ -8244,13 +8217,13 @@ onUnmounted(() => {
         <div class="ac-selfinstall">
           <div class="label" style="margin-top: 12px;">🤖 让它自装 —— 复制一段指令贴给目标 Agent，由它自己写配置并自检</div>
           <div class="ac-actions" style="margin-top: 6px;">
-            <button class="mini" :class="{ primary: acSelfTarget === 'hermes' }"
-                    @click="acSelfTarget = 'hermes'">Hermes</button>
-            <button class="mini" :class="{ primary: acSelfTarget === 'claude' }"
-                    @click="acSelfTarget = 'claude'">Claude Code</button>
-            <button class="mini" :class="{ primary: acSelfTarget === 'cline' }"
-                    @click="acSelfTarget = 'cline'">Cline</button>
-            <button class="mini primary" :disabled="!acSelfText" @click="copySelfInstall">复制自装指令</button>
+            <UiButton  :variant="(acSelfTarget === 'hermes') ? 'primary' : 'default'"
+                    @click="acSelfTarget = 'hermes'">Hermes</UiButton>
+            <UiButton  :variant="(acSelfTarget === 'claude') ? 'primary' : 'default'"
+                    @click="acSelfTarget = 'claude'">Claude Code</UiButton>
+            <UiButton  :variant="(acSelfTarget === 'cline') ? 'primary' : 'default'"
+                    @click="acSelfTarget = 'cline'">Cline</UiButton>
+            <UiButton variant="primary"  :disabled="!acSelfText" @click="copySelfInstall">复制自装指令</UiButton>
           </div>
           <textarea class="prompt-text" style="min-height: 110px; margin-top: 6px;"
                     :value="acSelfText" readonly spellcheck="false"
@@ -8278,8 +8251,8 @@ onUnmounted(() => {
             {{ o.label }} —— {{ o.desc }}
           </option>
         </select>
-        <button class="mini primary" :disabled="!formPick || formPick === formCurrent"
-                @click="saveForm">切换文体</button>
+        <UiButton variant="primary"  :disabled="!formPick || formPick === formCurrent"
+                @click="saveForm">切换文体</UiButton>
         <span class="meta">{{ formDescribe }}</span>
       </div>
       <div v-if="formWarn" class="meta" style="color: var(--warn, #b8860b); margin-top: 4px;">
@@ -8303,8 +8276,8 @@ onUnmounted(() => {
         <span class="meta">共 {{ styleNotes.length }} 字符（上限 4000）</span>
         <span v-if="styleNotesDirty" class="pill st-gate">已修改</span>
         <span class="spacer"></span>
-        <button class="mini" @click="loadStyleNotes">重新读取</button>
-        <button class="mini primary" :disabled="!styleNotesDirty" @click="saveStyleNotes">保存笔记</button>
+        <UiButton  @click="loadStyleNotes">重新读取</UiButton>
+        <UiButton variant="primary"  :disabled="!styleNotesDirty" @click="saveStyleNotes">保存笔记</UiButton>
       </div>
 
       <!-- 写作预设（2026-10-21，roadmap 10.3）：多套写作要求存档与切换 -->
@@ -8338,12 +8311,12 @@ onUnmounted(() => {
             <span v-if="promptLoading" class="pill st-running">读取中</span>
             <span v-if="promptModified" class="prompt-size">最后修改 {{ promptModified }}</span>
             <span class="spacer"></span>
-            <button class="mini" :disabled="!promptName || promptLoading" @click="loadPromptList">刷新列表</button>
-            <button class="mini" :disabled="!promptName || promptLoading" @click="openPrompt(promptName)">放弃修改</button>
-            <button class="mini" :disabled="!promptName || !hasFactory(promptName) || factoryIdentical(promptName)"
+            <UiButton  :disabled="!promptName || promptLoading" @click="loadPromptList">刷新列表</UiButton>
+            <UiButton  :disabled="!promptName || promptLoading" @click="openPrompt(promptName)">放弃修改</UiButton>
+            <UiButton  :disabled="!promptName || !hasFactory(promptName) || factoryIdentical(promptName)"
                     :title="!hasFactory(promptName) ? '随包版本里没有这一份的出厂副本' : (factoryIdentical(promptName) ? '当前已与出厂默认一致' : '用随包的出厂版覆盖当前内容（当前版会先存进 history）')"
-                    @click="restorePromptFactory">还原出厂默认</button>
-            <button class="mini primary" :disabled="!promptName || !promptDirty" @click="savePrompt">保存</button>
+                    @click="restorePromptFactory">还原出厂默认</UiButton>
+            <UiButton variant="primary"  :disabled="!promptName || !promptDirty" @click="savePrompt">保存</UiButton>
           </div>
           <textarea class="prompt-text" v-model="promptContent" @input="promptDirty = true"
                     :disabled="!promptName" spellcheck="false"
@@ -8368,8 +8341,8 @@ onUnmounted(() => {
                 <option value="">选择要回滚的版本…</option>
                 <option v-for="b in promptBackups.slice().reverse()" :key="b" :value="b">{{ b }}</option>
               </select>
-              <button class="mini" :disabled="!promptBackupSel"
-                      @click="restorePrompt(promptBackupSel)">回滚到此版本</button>
+              <UiButton  :disabled="!promptBackupSel"
+                      @click="restorePrompt(promptBackupSel)">回滚到此版本</UiButton>
             </template>
             <span v-else>· 暂无历史备份（首次保存后才会有）</span>
           </div>
@@ -8398,14 +8371,14 @@ onUnmounted(() => {
           <input v-model="vaultCfg.path" class="vault-path-input"
                  placeholder="知识库根目录（绝对路径；不确定就点“选文件夹”）"
                  @keyup.enter="saveVaultPath" />
-          <button class="mini" :disabled="vaultCfg.busy" @click="pickVaultDir">选文件夹…</button>
-          <button class="mini primary" :disabled="vaultCfg.busy || !vaultCfg.path.trim()"
-                  @click="saveVaultPath">{{ vaultCfg.busy ? "保存中…" : "保存路径" }}</button>
-          <button class="mini" :disabled="vaults.busy || !vaultCfg.path.trim()"
+          <UiButton  :disabled="vaultCfg.busy" @click="pickVaultDir">选文件夹…</UiButton>
+          <UiButton variant="primary"  :disabled="vaultCfg.busy || !vaultCfg.path.trim()"
+                  @click="saveVaultPath">{{ vaultCfg.busy ? "保存中…" : "保存路径" }}</UiButton>
+          <UiButton  :disabled="vaults.busy || !vaultCfg.path.trim()"
                   title="把上面这个目录登记进“我的库”（多库同时读要先在列表里）"
-                  @click="addVaultEntry">加入我的库</button>
-          <button class="mini" v-if="vaultCfg.data && vaultCfg.data.configured"
-                  :disabled="vaultCfg.busy" @click="clearVaultPath">清空</button>
+                  @click="addVaultEntry">加入我的库</UiButton>
+          <UiButton v-if="vaultCfg.data && vaultCfg.data.configured" 
+                  :disabled="vaultCfg.busy" @click="clearVaultPath">清空</UiButton>
         </div>
         <div class="meta" style="margin-top: 6px;">
           <b>只读</b>：绒花墨坊只读你的笔记，从不写入这个目录（导出的字条落在项目沙盒里）。
@@ -8428,13 +8401,9 @@ onUnmounted(() => {
             </template>
             · 只改扫描范围，笔记文件不动</span>
           <span class="spacer"></span>
-          <button class="mini" :disabled="vaults.busy"
-                  @click="setVaultModel(vaults.model === 'multi' ? 'single' : 'multi')">
-            {{ vaults.model === 'multi' ? '改成单库模式' : '改成多库同时读' }}
-          </button>
-          <button class="mini" :disabled="vaults.busy" @click="checkVaultConflicts">
-            检查同名冲突
-          </button>
+          <UiButton  :disabled="vaults.busy"
+                  @click="setVaultModel(vaults.model === 'multi' ? 'single' : 'multi')">{{ vaults.model === 'multi' ? '改成单库模式' : '改成多库同时读' }}</UiButton>
+          <UiButton  :disabled="vaults.busy" @click="checkVaultConflicts">检查同名冲突</UiButton>
         </div>
         <div v-for="it in vaults.items" :key="it.path" class="vault-item"
              :class="{ 'on': it.current, 'gone': !it.exists, off: !it.active }">
@@ -8451,14 +8420,12 @@ onUnmounted(() => {
           <span class="meta" v-if="it.skip_dirs && it.skip_dirs.length">
             排除 {{ it.skip_dirs.length }} 个目录
           </span>
-          <button class="mini" v-if="vaults.model === 'multi' && !it.current"
-                  :disabled="vaults.busy || !it.exists" @click="toggleVault(it)">
-            {{ it.enabled ? '停用' : '启用' }}
-          </button>
-          <button class="mini" v-if="!it.current" :disabled="vaults.busy || !it.exists"
-                  @click="switchVault(it)">切到这个库</button>
-          <button class="mini" v-if="!it.current" :disabled="vaults.busy"
-                  @click="removeVault(it)">移出列表</button>
+          <UiButton v-if="vaults.model === 'multi' && !it.current" 
+                  :disabled="vaults.busy || !it.exists" @click="toggleVault(it)">{{ it.enabled ? '停用' : '启用' }}</UiButton>
+          <UiButton v-if="!it.current"  :disabled="vaults.busy || !it.exists"
+                  @click="switchVault(it)">切到这个库</UiButton>
+          <UiButton v-if="!it.current"  :disabled="vaults.busy"
+                  @click="removeVault(it)">移出列表</UiButton>
         </div>
         <div class="meta tl-msg" :class="vaults.ok ? 'ok' : 'bad'"
              v-if="vaults.msg">{{ vaults.msg }}</div>
@@ -8486,7 +8453,7 @@ onUnmounted(() => {
       <div v-if="vaultScan.loading" class="meta">读取中…</div>
       <div v-else-if="!vaultScan.data || !vaultScan.data.configured" class="meta">
         还没有库路径 —— 在上面“库在哪”填好并保存，这里就会列出扫描面。
-        <button class="mini" @click="loadVaultScan" style="margin-left: 8px;">重新读取</button>
+        <UiButton  @click="loadVaultScan" style="margin-left: 8px;">重新读取</UiButton>
       </div>
       <!-- 三态（2026-11-05）：没启用 / 启用了但五类目录都没配 / 正常。
            旧版把“没配”也当故障，每次跑流水线刷三条警告（试跑 P2-4）。 -->
@@ -8523,9 +8490,8 @@ onUnmounted(() => {
                class="meta">（库里没有子目录，只有根目录下的散页）</div>
         </div>
         <div style="display: flex; gap: 8px; margin-top: 8px; align-items: center; flex-wrap: wrap;">
-          <button class="mini primary" :disabled="vaultScan.busy" @click="saveVaultSkip">
-            保存排除项</button>
-          <button class="mini" :disabled="vaultScan.busy" @click="loadVaultScan">重新扫描</button>
+          <UiButton variant="primary"  :disabled="vaultScan.busy" @click="saveVaultSkip">保存排除项</UiButton>
+          <UiButton  :disabled="vaultScan.busy" @click="loadVaultScan">重新扫描</UiButton>
           <span class="meta tl-msg" :class="vaultScan.ok ? 'ok' : 'bad'"
                 v-if="vaultScan.msg">{{ vaultScan.msg }}</span>
         </div>
@@ -8562,12 +8528,11 @@ onUnmounted(() => {
         <span class="meta">{{ wordTpl.files.length }} 个模板 · 字段 book.word_template</span>
         <span v-if="wordTplDirty" class="pill st-gate">已修改</span>
         <span class="spacer"></span>
-        <button class="mini" :disabled="wordTplLoading" @click="loadWordTemplate">重新读取</button>
-        <button class="mini" @click="openTemplatesDir" title="在文件管理器里打开模板目录，把新模板放进去">
-          打开模板目录</button>
-        <button class="mini" @click="resetWordTemplate"
-                title="恢复为出厂模板（旧配置自动备份）">恢复默认</button>
-        <button class="mini primary" :disabled="!wordTplDirty" @click="applyWordTemplate">应用</button>
+        <UiButton  :disabled="wordTplLoading" @click="loadWordTemplate">重新读取</UiButton>
+        <UiButton  @click="openTemplatesDir" title="在文件管理器里打开模板目录，把新模板放进去">打开模板目录</UiButton>
+        <UiButton  @click="resetWordTemplate"
+                title="恢复为出厂模板（旧配置自动备份）">恢复默认</UiButton>
+        <UiButton variant="primary"  :disabled="!wordTplDirty" @click="applyWordTemplate">应用</UiButton>
       </div>
       <div v-if="wordTplLoading" class="meta" style="margin-top: 6px;">读取中…</div>
       <div v-else-if="wordTplMsg" class="meta" style="margin-top: 6px;">{{ wordTplMsg }}</div>
@@ -8622,7 +8587,7 @@ onUnmounted(() => {
       <div class="bp-field">
         <label>字号（{{ fontSize }}px）</label>
         <div class="font-size-control">
-          <button class="mini" @click="setFontSize(Math.max(10, fontSize - 1))">A-</button>
+          <UiButton  @click="setFontSize(Math.max(10, fontSize - 1))">A-</UiButton>
           <input
             type="range"
             min="10"
@@ -8631,7 +8596,7 @@ onUnmounted(() => {
             @input="setFontSize(parseInt($event.target.value))"
             class="font-slider"
           />
-          <button class="mini" @click="setFontSize(Math.min(20, fontSize + 1))">A+</button>
+          <UiButton  @click="setFontSize(Math.min(20, fontSize + 1))">A+</UiButton>
         </div>
       </div>
 
@@ -8640,12 +8605,10 @@ onUnmounted(() => {
       <div class="provider-row">
         <span class="art-path">{{ updateStatus }}</span>
         <span class="spacer"></span>
-        <button class="mini" @click="checkForUpdates" :disabled="checkingUpdate"
-                :title="updaterDev ? '开发模式不支持自动更新（仅安装版可用）' : '向 GitHub 查询是否有新版本'">
-          {{ checkingUpdate ? "检查中…" : "检查更新" }}
-        </button>
-        <button class="mini" @click="openReleases" title="在浏览器打开 GitHub Releases 手动下载">下载新版本</button>
-        <button v-if="updateReady" class="mini primary" @click="quitAndInstall">重启安装</button>
+        <UiButton  @click="checkForUpdates" :disabled="checkingUpdate"
+                :title="updaterDev ? '开发模式不支持自动更新（仅安装版可用）' : '向 GitHub 查询是否有新版本'">{{ checkingUpdate ? "检查中…" : "检查更新" }}</UiButton>
+        <UiButton  @click="openReleases" title="在浏览器打开 GitHub Releases 手动下载">下载新版本</UiButton>
+        <UiButton v-if="updateReady" variant="primary"  @click="quitAndInstall">重启安装</UiButton>
       </div>
       <div v-if="updaterDev || !updaterInitialized" class="meta" style="margin-top: 4px; opacity: 0.75;">
         这台机器上的自动更新没启用（{{ updaterDev ? "开发模式" : "安装方式不支持" }}）；
@@ -8679,17 +8642,13 @@ onUnmounted(() => {
         </template>
       </div>
       <div class="ac-actions" style="margin-top: 0;">
-        <button class="mini" @click="openRunLog">查看运行日志（400 行）</button>
-        <button class="mini" @click="openBackendLog">打开日志文件</button>
-        <button class="mini" @click="loadDebugInfo">刷新</button>
-        <button class="mini" @click="copyDiagnostics">复制排查信息</button>
-        <button class="mini" :disabled="isRunning" @click="restartBackend"
-                :title="isRunning ? '正在写作，重启会打断当前这一章' : '把后台服务关掉重开（约 3-15 秒）'">
-          重启后台服务
-        </button>
-        <button v-if="devMode" class="mini" @click="toggleDevtools" title="快捷键 Ctrl+Shift+I 或 F12">
-          开发者工具
-        </button>
+        <UiButton  @click="openRunLog">查看运行日志（400 行）</UiButton>
+        <UiButton  @click="openBackendLog">打开日志文件</UiButton>
+        <UiButton  @click="loadDebugInfo">刷新</UiButton>
+        <UiButton  @click="copyDiagnostics">复制排查信息</UiButton>
+        <UiButton  :disabled="isRunning" @click="restartBackend"
+                :title="isRunning ? '正在写作，重启会打断当前这一章' : '把后台服务关掉重开（约 3-15 秒）'">重启后台服务</UiButton>
+        <UiButton v-if="devMode"  @click="toggleDevtools" title="快捷键 Ctrl+Shift+I 或 F12">开发者工具</UiButton>
       </div>
       <div class="meta" style="margin-top: 4px; opacity: 0.75;">
         卡住了就按这个顺序来：先“查看运行日志”看它停在哪一步 → 还是不明白就把
@@ -8732,7 +8691,10 @@ onUnmounted(() => {
         <template v-else>读取中…</template>
       </div>
       <div class="ac-actions" style="margin-top: 0;">
-        <button class="mini" @click="loadFactory">刷新出厂盘点</button>
+        <UiButton  @click="loadFactory">刷新出厂盘点</UiButton>
+        <!-- 这一个保留裸 button：它的 :disabled 里含 `>`（match_count > 0），
+             换 UiButton 时被单行正则截断过一次（App.vue:8696 编译失败）。
+             属性里有 `>` 的按钮不交给脚本，手工改。 -->
         <button class="mini danger" @click="openFactoryClean"
                 :disabled="!factory || !(factory.match_count > 0) || facDlg.busy"
                 :title="!(factory && factory.match_count > 0)
