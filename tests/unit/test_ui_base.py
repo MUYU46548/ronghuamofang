@@ -335,6 +335,50 @@ def main():
     check("U14c 反证：摘掉 inlineStyle 后 U14b 会红",
           not has_inline_style(btn.replace("inlineStyle", "")))
 
+    # ---- U15：`.tabs-sub` 里的页签不许换成 UiButton ----
+    # 2026-12-01 实测踩过：StylePanel 三个子页签原来是
+    # `<button :class="{ on: sub === 'style' }">`，换基座时一起换成了
+    # `<UiButton :variant="… ? 'on' : 'default'">`。结果**选中态变成白底深字** ——
+    # 因为 style.css 里有一条更具体的规则：
+    #     .tabs-sub button.on { background: var(--card); color: var(--ink); }
+    # 特异性 (0,2,1) 压过 UiButton 的 `.bg-[var(--ink)]`（0,1,0），而 `--card` 在
+    # 浅色主题下就是白色 → 选中（白底）与未选中（透明底）几乎分不出。
+    # 这正是作者 2026-11-25 抱怨过的“选中改浅底描边看起来像是没选中”。
+    #
+    # 判据：`.tabs-sub` 块内不许出现 UiButton。页签是**另一种形态**
+    # （6px 内边距 + 顶部圆角 + 贴边），不属于 30px 工具按钮那一族。
+    # 同族的还有 `.tabs button`（顶层页签），一并守住。
+    def tabbed_buttons_with_uibutton(src_text):
+        """返回 `.tabs-sub` / `.tabs` 块里出现的 UiButton 次数（粗略按行扫）。"""
+        hits, inside = [], None
+        for i, line in enumerate(src_text.splitlines(), 1):
+            s = line.strip()
+            if '<div class="tabs-sub"' in s or '<nav class="tabs"' in s:
+                inside = "tabs"; continue
+            if inside and s.startswith("</div>"):
+                inside = None; continue
+            if inside and "<UiButton" in s:
+                hits.append(i)
+        return hits
+
+    offenders = {}
+    for f in sorted(SRC.glob("*.vue")):
+        txt = f.read_text(encoding="utf-8", errors="replace")
+        h = tabbed_buttons_with_uibutton(txt)
+        if h:
+            offenders[f.name] = h
+    check("U15a 页签行（.tabs-sub / .tabs）里没有 UiButton（它们不是工具按钮）",
+          not offenders, offenders)
+
+    # 反证：造一个带 UiButton 的 tabs-sub 样本必须被判出来
+    sample = ('<div class="tabs-sub">\n'
+              '  <button :class="{ on: a }">A</button>\n'
+              '  <UiButton variant="on">B</UiButton>\n'
+              '</div>\n')
+    check("U15b 反证：tabs-sub 里塞 UiButton 会被 U15a 判出来",
+          tabbed_buttons_with_uibutton(sample) == [3],
+          tabbed_buttons_with_uibutton(sample))
+
     print("-" * 66)
     print("PASS %d / FAIL %d" % (len(PASS), len(FAIL)))
     return 0 if not FAIL else 1

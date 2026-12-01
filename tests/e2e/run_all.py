@@ -123,6 +123,17 @@ SUITES = {
         "env": {"NF_E2E_JUDGE_API_PORT": "{judge_api}",
                 "NF_E2E_JUDGE_SITE_PORT": "{judge_site}"},
     },
+    # 2026-12-01：OutlineView 与 StylePanel 此前几乎零覆盖（ux 只碰了 .ov-multi
+    # 那一小片）。这两块是剩余裸 <button> 最多的面板之一，按「没覆盖的先补套件
+    # 再迁」先补在这里。
+    "outline-style": {
+        "script": "e2e_outline_style.py",
+        "desc": "大纲页 + 文风页（子页签切换 / .on 选中态钩子 / 30px / border-style / pageerror）",
+        "stack": True,
+        "browser": True,
+        "env": {"NF_E2E_SITE": "http://127.0.0.1:{site}",
+                "NF_E2E_MOCK": "http://127.0.0.1:{mock}"},
+    },
     "plan-board": {
         "script": "e2e_plan_board.py",
         "desc": "规划四态（清单/画布双视图 + 拖拽落点即状态 + 状态真写回 mock）",

@@ -19,19 +19,19 @@
             {{ structure.summary.verdict }} · OK {{ structure.summary.ok || 0 }} / WARN {{ structure.summary.warn || 0 }} / THIN {{ structure.summary.thin || 0 }}
           </span>
         </h3>
-        <button class="mini" @click="load(true)">刷新</button>
-        <button class="mini primary" :disabled="!dirty || saving" @click="save">
+        <UiButton @click="load(true)">刷新</UiButton>
+        <UiButton variant="primary" :disabled="!dirty || saving" @click="save">
           {{ saving ? "保存中…" : "保存" }}
-        </button>
-        <button class="mini" @click="openVersionDiff">版本对比</button>
-        <button class="mini" @click="openVariants"
-                title="动笔前先定故事走向：三张卡，每张写清代价">开局方案</button>
-        <button class="mini" @click="openMulti"
-                title="同一份设定生成几个不同走向的大纲版本，并排对比后选一个">多写几版大纲</button>
-        <button class="mini" :class="{ primary: adviseHot }" @click="openAdvise"
+        </UiButton>
+        <UiButton @click="openVersionDiff">版本对比</UiButton>
+        <UiButton @click="openVariants"
+                title="动笔前先定故事走向：三张卡，每张写清代价">开局方案</UiButton>
+        <UiButton @click="openMulti"
+                title="同一份设定生成几个不同走向的大纲版本，并排对比后选一个">多写几版大纲</UiButton>
+        <UiButton :variant="adviseHot ? 'primary' : 'default'" @click="openAdvise"
                 title="还差什么、接下来先做哪一步（确定性分析，不花 token）">
           趋势 / 建议<span v-if="adviseHot" class="ov-hotdot"></span>
-        </button>
+        </UiButton>
       </div>
       <div class="meta" style="margin-top: 6px;">
         <template v-if="structure && structure.exists">
@@ -52,9 +52,9 @@
       <div class="card ov-tree-card">
         <div class="card-head">
           <h3>大纲树</h3>
-          <button class="mini" @click="expandAll(true)">全展开</button>
-          <button class="mini" @click="expandAll(false)">全折叠</button>
-          <button v-if="treeW" class="mini" @click="resetTreeW" title="恢复默认宽度">复位宽度</button>
+          <UiButton @click="expandAll(true)">全展开</UiButton>
+          <UiButton @click="expandAll(false)">全折叠</UiButton>
+          <UiButton v-if="treeW" @click="resetTreeW" title="恢复默认宽度">复位宽度</UiButton>
         </div>
         <div class="ov-tree-scroll">
           <OutlineTree
@@ -95,8 +95,8 @@
               {{ sel.title }}
               <span v-if="sel.level" class="pill" :class="levelPill(sel.level)">{{ sel.level }} · {{ sel.score }}</span>
             </h3>
-            <button class="mini" :disabled="!propDirty" @click="saveEntry">保存此条</button>
-            <button class="mini" @click="revertEntry">还原</button>
+            <UiButton :disabled="!propDirty" @click="saveEntry">保存此条</UiButton>
+            <UiButton @click="revertEntry">还原</UiButton>
           </div>
 
           <div class="ov-field">
@@ -132,10 +132,10 @@
           <!-- 任务2：逐节点 AI 精修 -->
           <div class="ov-field ov-ai">
             <label>AI 精修（只修订此条，不动其他内容）</label>
-            <button class="mini primary" :disabled="aiLoading || isBusy" @click="aiOpen = true">
+            <UiButton variant="primary" :disabled="aiLoading || isBusy" @click="aiOpen = true">
               {{ aiLoading ? ("修订中… 已 " + _fmtElapsed(aiElapsed)) : "AI 修订此节点" }}
-            </button>
-            <button class="mini" :disabled="aiLoading || isBusy" @click="undoRefine">撤销上次修订</button>
+            </UiButton>
+            <UiButton :disabled="aiLoading || isBusy" @click="undoRefine">撤销上次修订</UiButton>
           </div>
 
           <!-- 变更 diff（任务2 结果展示） -->
@@ -164,8 +164,8 @@
         <textarea v-model="aiFeedback" rows="4"
                   placeholder="例如：侧重主角；结尾留悬念"></textarea>
         <div class="dialog-actions">
-          <button class="mini" @click="aiOpen = false">取消</button>
-          <button class="mini primary" :disabled="!aiFeedback.trim()" @click="submitAi">提交修订</button>
+          <UiButton @click="aiOpen = false">取消</UiButton>
+          <UiButton variant="primary" :disabled="!aiFeedback.trim()" @click="submitAi">提交修订</UiButton>
         </div>
       </div>
     </div>
@@ -183,9 +183,9 @@
           <select v-model="v2" class="model-select" @change="loadVersionDiff">
             <option v-for="v in versions" :key="v.version" :value="v.version">{{ v.label }}</option>
           </select>
-          <button class="mini" @click="exportDiff">导出 diff</button>
-          <button class="mini danger" @click="restoreV1">恢复此版本</button>
-          <button class="mini" @click="verOpen = false">关闭</button>
+          <UiButton @click="exportDiff">导出 diff</UiButton>
+          <UiButton variant="danger-ghost" @click="restoreV1">恢复此版本</UiButton>
+          <UiButton @click="verOpen = false">关闭</UiButton>
         </div>
         <div class="ov-verinfo">
           <span class="pill st-done">v1 {{ scoreLabel(diffData && diffData.score_diff && diffData.score_diff.v1) }}</span>
@@ -220,10 +220,10 @@
           <span v-if="varChosen" class="pill st-gate">已选定</span>
           <span class="spacer"></span>
           <input v-model="varNote" class="import-split" placeholder="补充偏好（可空，如：想更冷一点）" />
-          <button class="mini" :disabled="varRunning" @click="runVariants">
-            {{ varRunning ? "生成中…" : "生成 3 个走向" }}</button>
-          <button class="mini danger" :disabled="!varChosen" @click="clearVariant">放弃已选</button>
-          <button class="mini" @click="varOpen = false">关闭</button>
+          <UiButton :disabled="varRunning" @click="runVariants">
+            {{ varRunning ? "生成中…" : "生成 3 个走向" }}</UiButton>
+          <UiButton variant="danger-ghost" :disabled="!varChosen" @click="clearVariant">放弃已选</UiButton>
+          <UiButton @click="varOpen = false">关闭</UiButton>
         </div>
         <div class="meta" style="margin:6px 0 10px;">
           动笔前先定故事走向。三张卡的 <b>结构必须不同</b>，每张都写了“代价”——
@@ -246,7 +246,7 @@
               <p><span class="ov-var-k">前 3 章</span>{{ v.chapters_hint }}</p>
               <p class="ov-var-risk"><span class="ov-var-k">代价</span>{{ v.risk }}</p>
             </div>
-            <button class="mini primary" @click="pickVariant(v)">选这个</button>
+            <UiButton variant="primary" @click="pickVariant(v)">选这个</UiButton>
           </div>
         </div>
       </div>
@@ -259,12 +259,12 @@
           <b>多方案对比</b>
           <span v-if="drafts.length" class="meta">{{ drafts.length }} 份方案</span>
           <span class="spacer"></span>
-          <button class="mini" :disabled="multiRunning" @click="runMulti">
+          <UiButton :disabled="multiRunning" @click="runMulti">
             {{ multiRunning ? (multiProgressText || ("生成中… 已 " + _fmtElapsed(multiElapsed))) : "生成 3 版" }}
-          </button>
-          <button class="mini" :disabled="!drafts.length" @click="compose">合并为最终版</button>
-          <button class="mini danger" :disabled="!drafts.length" @click="discardDrafts">放弃并清理</button>
-          <button class="mini" @click="closeMulti">关闭</button>
+          </UiButton>
+          <UiButton :disabled="!drafts.length" @click="compose">合并为最终版</UiButton>
+          <UiButton variant="danger-ghost" :disabled="!drafts.length" @click="discardDrafts">放弃并清理</UiButton>
+          <UiButton @click="closeMulti">关闭</UiButton>
         </div>
         <UiEmptyState v-if="!drafts.length">尚无方案 —— 点击“生成 3 版”串行生成（约需数分钟）</UiEmptyState>
         <div v-else class="ov-multi">
@@ -324,10 +324,10 @@
         <div class="drawer-head">
           <b>迭代趋势 / 开工建议</b>
           <span class="spacer"></span>
-          <button class="mini" :disabled="advLoading" @click="loadAdvise(true)">
+          <UiButton :disabled="advLoading" @click="loadAdvise(true)">
             {{ advLoading ? "分析中…" : "重新分析" }}
-          </button>
-          <button class="mini" @click="advOpen = false">关闭</button>
+          </UiButton>
+          <UiButton @click="advOpen = false">关闭</UiButton>
         </div>
 
         <div v-if="advLoading && !advise" class="empty">分析中…</div>
@@ -350,8 +350,8 @@
               </span>
               <span class="spacer"></span>
               <template v-if="singleOnly">
-                <button class="mini" @click="$emit('open-refine')">改这一版（提意见）</button>
-                <button class="mini primary" :disabled="advLoading" @click="loadAdvise(true)">再检查一次</button>
+                <UiButton @click="$emit('open-refine')">改这一版（提意见）</UiButton>
+                <UiButton variant="primary" :disabled="advLoading" @click="loadAdvise(true)">再检查一次</UiButton>
               </template>
             </div>
             <div v-if="singleOnly" class="ov-adv-foot">
@@ -435,12 +435,12 @@
                 <div v-for="(a, i) in o.actions" :key="i" class="ov-opt-act">
                   <span class="ov-opt-tag" :class="a.kind || 'manual'">{{ actKindLabel(a.kind) }}</span>
                   <span class="ov-opt-target">{{ a.target }}</span>
-                  <button v-if="a.entry_id" class="mini primary"
+                  <UiButton v-if="a.entry_id" variant="primary"
                           :disabled="advBusy === a.entry_id"
                           @click="runNextStep(a, o)"
                           :title="'提交节点精修（修订意见由检查里缺的那几项自动生成）：' + (a.suggested_feedback || '')">
                     {{ advBusy === a.entry_id ? "提交中…" : "AI 精修此条" }}
-                  </button>
+                  </UiButton>
                   <span v-else class="meta">无法定位条目 id，请手工处理</span>
                 </div>
               </div>
@@ -466,6 +466,7 @@ import { ref, computed, onMounted } from "vue";
 import OutlineTree from "./OutlineTree.vue";
 import { charDiff } from "./diff.js";
 import UiEmptyState from "./components/ui/UiEmptyState.vue";
+import UiButton from "./components/ui/UiButton.vue";
 
 const props = defineProps({
   api: { type: Function, required: true },      // (path, method, body) => {status, data}

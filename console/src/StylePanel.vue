@@ -17,6 +17,7 @@ import { ref, computed, onMounted, watch, nextTick } from "vue";
 
 import { humanError } from "./humanError.js";
 import { API } from "./apiBase.js";
+import UiButton from "./components/ui/UiButton.vue";
 const emit = defineEmits(["say"]);
 
 async function api(path, method = "GET", body = null) {
@@ -537,7 +538,7 @@ function kindClass(kind) {
         <div class="card-head">
           <h3>文风规格</h3>
           <span class="spacer"></span>
-          <button class="mini" @click="saveStyleRule">保存</button>
+          <UiButton @click="saveStyleRule">保存</UiButton>
         </div>
         <div class="meta">
           默认<b>不注入</b>任何风格规格。选了才把对应文风块写进写作提示词
@@ -553,10 +554,10 @@ function kindClass(kind) {
         <div class="card-head">
           <h3>范文正文（“分析范文”读的就是这里）</h3>
           <span class="spacer"></span>
-          <button class="mini" :disabled="refSaving" @click="saveReference(false)">
-            {{ refSaving ? "保存中…" : "保存" }}</button>
-          <button class="mini" :disabled="refSaving || !refText"
-                  @click="saveReference(true)">清空</button>
+          <UiButton :disabled="refSaving" @click="saveReference(false)">
+            {{ refSaving ? "保存中…" : "保存" }}</UiButton>
+          <UiButton :disabled="refSaving || !refText"
+                  @click="saveReference(true)">清空</UiButton>
         </div>
         <div class="meta">
           写作时模仿它的节奏、用词与句式。<b>给 2~3 个场景切片</b>（对白 / 动作 / 内省各一）
@@ -565,7 +566,7 @@ function kindClass(kind) {
         <div class="meta ref-consent-line row-wrap">
           <span v-if="refConsent.agreed" class="ref-ok text-[color:var(--ok)]">已同意样例稿使用声明</span>
           <span v-else class="ref-warn text-[color:var(--warn)]">保存前需确认样稿使用声明（只放你有权使用的文本）</span>
-          <button class="mini ref-consent-btn flex-none" @click="refNoticeOpen = true">查看声明</button>
+          <UiButton class="ref-consent-btn flex-none" @click="refNoticeOpen = true">查看声明</UiButton>
         </div>
         <textarea v-model="refText" class="style-ref-input my-2 mb-1.5 w-full resize-y rounded-[10px] border border-[color:var(--border)] bg-[color:var(--field)] px-3 py-2.5 font-[inherit] text-[13px] leading-[1.75] text-[color:var(--ink)] focus:border-[color:var(--accent)] focus:outline-none" rows="12"
                   placeholder="在这里粘贴正文（Ctrl+V）…"
@@ -597,14 +598,14 @@ function kindClass(kind) {
           <b>不保存原文</b>；片段只有勾选才会保存到文件。
         </div>
         <div v-if="!decConsent" class="art-row" style="margin-top:8px;">
-          <button class="mini primary" @click="decDeclOpen = true">阅读并同意声明</button>
+          <UiButton variant="primary" @click="decDeclOpen = true">阅读并同意声明</UiButton>
         </div>
         <template v-else>
           <div class="art-row" style="margin-top:8px;">
             <input v-model="decPath" class="text-input" placeholder="作品文件完整路径（.txt / .md / .docx / .pdf）" />
-            <button class="mini" @click="pickDecomposeFile">浏览…</button>
-            <button class="mini" :disabled="decBusy" @click="runDecomposeProfile">拆解为画像</button>
-            <button class="mini" :disabled="decBusy" @click="runCandidates">提取候选片段</button>
+            <UiButton @click="pickDecomposeFile">浏览…</UiButton>
+            <UiButton :disabled="decBusy" @click="runDecomposeProfile">拆解为画像</UiButton>
+            <UiButton :disabled="decBusy" @click="runCandidates">提取候选片段</UiButton>
           </div>
           <div class="meta" v-if="decGuide.length" style="margin-top:8px;">
             <div v-for="(g, i) in decGuide" :key="i">· {{ g }}</div>
@@ -621,14 +622,14 @@ function kindClass(kind) {
               <span class="meta">{{ c.chars }} 字</span>
             </label>
             <div class="art-row" style="margin-top:8px;">
-              <button class="mini primary" :disabled="!pickedCount" @click="savePicked">
-                保存勾选的 {{ pickedCount }} 条</button>
-              <button class="mini" @click="decCands = []; decPicked = {}">放弃候选</button>
+              <UiButton variant="primary" :disabled="!pickedCount" @click="savePicked">
+                保存勾选的 {{ pickedCount }} 条</UiButton>
+              <UiButton @click="decCands = []; decPicked = {}">放弃候选</UiButton>
             </div>
           </div>
           <div class="meta" v-if="decSaved && decSaved.snippets" style="margin-top:8px;">
             已保存 {{ decSaved.snippets.length }} 条片段（stage4 会注入）
-            <button class="mini" style="margin-left:8px;" @click="clearSnippets">清空</button>
+            <UiButton class="ml-[8px]" @click="clearSnippets">清空</UiButton>
           </div>
         </template>
       </div>
@@ -642,14 +643,14 @@ function kindClass(kind) {
             <option value="path">指定文件</option>
             <option value="chapter">项目章节</option>
           </select>
-          <button class="mini primary" :disabled="loading" @click="analyze">
+          <UiButton variant="primary" :disabled="loading" @click="analyze">
             {{ loading ? "分析中…" : "分析" }}
-          </button>
+          </UiButton>
         </div>
 
         <div v-if="source === 'path'" class="art-row">
           <input v-model="filePath" class="text-input" placeholder="范文 / 参考文本的绝对路径" />
-          <button class="mini" @click="pickFile">选择文件…</button>
+          <UiButton @click="pickFile">选择文件…</UiButton>
         </div>
         <div v-else-if="source === 'chapter'" class="art-row">
           <span class="art-label">第</span>
@@ -667,7 +668,7 @@ function kindClass(kind) {
         </div>
         <div v-else class="meta">
           取项目设置里的范文指向（默认是本页上方“范文正文”保存的那份）。
-          <button class="mini" style="margin-left: 8px;" @click="scrollToReference">去配范文</button>
+          <UiButton class="ml-[8px]" @click="scrollToReference">去配范文</UiButton>
           <b>未配置时自动回退为分析项目章节</b>。
         </div>
 
@@ -675,7 +676,7 @@ function kindClass(kind) {
         <div class="meta" style="margin-top: 6px;">
           范文在哪配：<b>本页下方“范文正文”</b>框直接粘贴并保存（不用改配置文件）。
           也支持从文件分析：选“指定文件”（.txt / .md / .docx）。
-          <button class="mini" style="margin-left: 8px;" @click="scrollToReference">去配范文</button>
+          <UiButton class="ml-[8px]" @click="scrollToReference">去配范文</UiButton>
         </div>
         <div v-if="err" class="empty" style="padding:14px 0;">{{ err }}</div>
       </div>
@@ -814,11 +815,11 @@ function kindClass(kind) {
         <div class="card-head">
           <h3>章节节奏</h3>
           <span class="spacer"></span>
-          <button class="mini" :class="{ primary: pacingSource === 'current' }"
-                  @click="pacingSource = 'current'; loadPacing('current')">本书章节</button>
-          <button class="mini" :class="{ primary: pacingSource === 'book' }"
-                  @click="pacingSource = 'book'; loadPacing('book')">导入的参考书</button>
-          <button class="mini" @click="importBook">导入参考书…</button>
+          <UiButton :variant="pacingSource === 'current' ? 'primary' : 'default'"
+                  @click="pacingSource = 'current'; loadPacing('current')">本书章节</UiButton>
+          <UiButton :variant="pacingSource === 'book' ? 'primary' : 'default'"
+                  @click="pacingSource = 'book'; loadPacing('book')">导入的参考书</UiButton>
+          <UiButton @click="importBook">导入参考书…</UiButton>
         </div>
         <div class="meta" v-if="pacing">
           来源：{{ pacing.source }} ｜ 章数 {{ pacing.summary.chapters }} ｜
@@ -901,8 +902,8 @@ function kindClass(kind) {
         <div class="card-head">
           <h3>同质化检测</h3>
           <span class="spacer"></span>
-          <button class="mini" :disabled="homoBusy" @click="loadHomo">
-            {{ homoBusy ? "读取中…" : "刷新" }}</button>
+          <UiButton :disabled="homoBusy" @click="loadHomo">
+            {{ homoBusy ? "读取中…" : "刷新" }}</UiButton>
         </div>
         <div class="meta">
           确定性指标，<b>零 token、只报不拦</b>：复读、短语反复、对话同腔、句式单调、比喻堆砌、感官描写总用同一种。
@@ -974,8 +975,8 @@ function kindClass(kind) {
         <div class="dialog-actions dec-decl-foot mt-3 items-center">
           <span class="meta dec-decl-hint text-[13px]">关闭本框 = 不保存</span>
           <span class="spacer"></span>
-          <button class="mini" autofocus @click="refNoticeOpen = false">我不同意</button>
-          <button class="mini primary" @click="agreeSampleConsent">我同意并保存</button>
+          <UiButton autofocus @click="refNoticeOpen = false">我不同意</UiButton>
+          <UiButton variant="primary" @click="agreeSampleConsent">我同意并保存</UiButton>
         </div>
       </div>
     </div>
@@ -1000,8 +1001,8 @@ function kindClass(kind) {
         <div class="dialog-actions dec-decl-foot mt-3 items-center">
           <span class="meta dec-decl-hint text-[13px]">关闭本框 = 不启用该功能</span>
           <span class="spacer"></span>
-          <button class="mini" autofocus @click="decDeclOpen = false">我不同意</button>
-          <button class="mini primary" @click="agreeDecompose">我同意，继续</button>
+          <UiButton autofocus @click="decDeclOpen = false">我不同意</UiButton>
+          <UiButton variant="primary" @click="agreeDecompose">我同意，继续</UiButton>
         </div>
       </div>
     </div>
