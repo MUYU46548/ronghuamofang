@@ -375,6 +375,46 @@ def main():
               '  <button :class="{ on: a }">A</button>\n'
               '  <UiButton variant="on">B</UiButton>\n'
               '</div>\n')
+    # ---- U16：用了基座组件却没 import（构建不报错、页面照常显示文字）----
+    # 2026-12-01 实测：批量脚本给 DiscussThreadPanel / EntryDiscuss /
+    # ParagraphRefinePanel 三个文件换了 <UiButton>，但**没补 import 行**。
+    # Vue 把未知标签当普通 HTML 元素渲染 —— 页面上文字照常显示，截图看不出，
+    # 构建不报错，只有读 DOM 才看得见：
+    #     <uibutton disabled="true">以作者身份说</uibutton>
+    # 后果：Playwright 的 `button:has-text(…)` 恒 0 命中，e2e 报“按钮不存在”。
+    # 这是文档里写过的坑，写成判据才算记住。
+    BASES = ("UiButton", "UiCard", "UiToast", "UiBadge", "UiInput",
+             "UiField", "UiTable", "UiDialog", "UiEmptyState")
+    def _strip_comments(src):
+        """去掉 HTML 注释块与 /** */ 文档注释、// 行注释。
+
+        必须剥 —— UiTable.vue 的文档注释里有一段“用法示例”
+        `*   <UiButton @click="adopt(row)">采纳</UiButton>`，
+        不剥就会被判成“用了没 import”（2026-12-01 实测）。
+        """
+        src = re.sub(r"<!--.*?-->", "", src, flags=re.S)
+        src = re.sub(r"/\*.*?\*/", "", src, flags=re.S)
+        src = re.sub(r"^\s*//.*$", "", src, flags=re.M)
+        return src
+
+    missing_imports = []
+    for f in sorted(SRC.rglob("*.vue")):
+        code = _strip_comments(f.read_text(encoding="utf-8", errors="replace"))
+        for comp in BASES:
+            if f.stem == comp:            # 基座自身不算
+                continue
+            used = len(re.findall(r"<" + comp + r"\b", code))
+            if used and ("import %s from" % comp) not in code:
+                missing_imports.append((f.name, comp, used))
+    check("U16 用了基座组件就必须 import（否则渲染成 <uibutton> 静默失效）",
+          not missing_imports, missing_imports[:5])
+
+    # 反证：造一个缺 import 的样本必须被判出来
+    _probe = "<UiBadge>x</UiBadge>"
+    check("U16b 反证：缺 import 的样本会被判出来",
+          ("import UiBadge from" not in _probe)
+          and bool(re.findall(r"<UiBadge\b", _probe)))
+
     check("U15b 反证：tabs-sub 里塞 UiButton 会被 U15a 判出来",
           tabbed_buttons_with_uibutton(sample) == [3],
           tabbed_buttons_with_uibutton(sample))

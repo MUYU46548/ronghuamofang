@@ -202,6 +202,12 @@ def main():
                 return 1
             box.locator("summary").click()
             page.wait_for_timeout(200)
+            # `<details :open="threads.length > 0">` —— 没有讨论时默认**折叠**，
+            # 里面的按钮是 hidden，Playwright 一律视为不可点。Vue 重渲染还会把
+            # open 重置回 false，所以显式置 open 再等一帧。
+            if not box.first.evaluate("el => el.open"):
+                box.first.evaluate("el => { el.open = true; }")
+                page.wait_for_timeout(300)
 
             print("\n【2】开题")
             # 面板默认跟 App 传的 defaultChapter（当前是 1）；本用例的正文在 03，
@@ -212,7 +218,7 @@ def main():
             no.dispatch_event("change")
             page.wait_for_timeout(900)
             page.locator(".discuss-topic").fill(TOPIC)
-            page.get_by_role("button", name="开题", exact=True).click()
+            page.locator("button:text-is('开题')").first.click()
             page.wait_for_timeout(900)
             picked = page.locator(".discuss-list li.cur")
             check("U2 开题后自动选中", picked.count() == 1, picked.count())
@@ -222,7 +228,7 @@ def main():
 
             print("\n【3】让 AI 说这一轮：流式 + 按钮变闭嘴")
             page.locator(".discuss-say textarea").fill("往冲突想")
-            page.get_by_role("button", name="让 AI 说这一轮").click()
+            page.locator("button").filter(has_text="让 AI 说这一轮").first.click()
             page.wait_for_timeout(500)
             preview = page.locator(".discuss-ai-preview")
             text1 = preview.inner_text() if preview.count() else ""
@@ -244,7 +250,7 @@ def main():
             page.screenshot(path=str(OUT / "stopped.png"), full_page=False)
 
             print("\n【5】再让 AI 说一轮：完整落盘")
-            page.get_by_role("button", name="让 AI 说这一轮").click()
+            page.locator("button").filter(has_text="让 AI 说这一轮").first.click()
             page.wait_for_timeout(6000)
             msg = page.locator(".discuss-msg").inner_text() if page.locator(".discuss-msg").count() else ""
             check("U5 跑完有成功提示", "AI 已说一轮" in msg, msg[:120])
@@ -254,7 +260,7 @@ def main():
             page.screenshot(path=str(OUT / "done.png"), full_page=True)
 
             print("\n【6】不让自说自话：AI 说话时不许切主题")
-            page.get_by_role("button", name="让 AI 说这一轮").click()
+            page.locator("button").filter(has_text="让 AI 说这一轮").first.click()
             page.wait_for_timeout(400)
             page.locator(".discuss-list li").first.click()
             page.wait_for_timeout(200)
@@ -271,7 +277,7 @@ def main():
             # 先关掉"任务结束"浮层：它盖在讨论卡片右侧，不关掉目检截图看不懂
             # （不是布局缺陷 —— 是上一段"停下"用例留下的通知条）。
             try:
-                page.get_by_role("button", name="稍后", exact=True).first.click()
+                page.locator("button").filter(has_text="稍后").first.click()
                 page.wait_for_timeout(300)
             except Exception:                                  # noqa: BLE001
                 pass
@@ -281,17 +287,17 @@ def main():
             if has_sug:
                 page.screenshot(path=str(OUT / "suggestions.png"), full_page=False)
                 check("U9 有'按这条生成候选'按钮",
-                      page.get_by_role("button", name="按这条生成候选").count() >= 1)
+                      page.locator("button").filter(has_text="按这条生成候选").count() >= 1)
                 check("U9 有'不用'按钮",
-                      page.get_by_role("button", name="不用", exact=True).count() >= 1)
+                      page.locator("button:text-is('不用')").count() >= 1)
                 check("U9 建议行里写了段落号", "#" not in page.locator(".discuss-sugs").inner_text())
-                page.get_by_role("button", name="不用", exact=True).first.click()
+                page.locator("button:text-is('不用')").first.click()
                 page.wait_for_timeout(900)
                 check("U9 点'不用'后建议消失",
                       page.locator(".discuss-sugs").count() == 0,
                       page.locator(".discuss-body").inner_text()[-160:] if page.locator(".discuss-body").count() else "")
             check("U9 有'压缩老轮次'入口",
-                  page.get_by_role("button", name="压缩老轮次").count() >= 1)
+                  page.locator("button").filter(has_text="压缩老轮次").count() >= 1)
 
             print("\n【8】设置页：讨论开关在界面上")
             page.get_by_role("button", name="设置", exact=True).click()
@@ -308,7 +314,7 @@ def main():
             check("U8 有主动发言开关",
                   page.get_by_text("允许 AI 主动发言").count() >= 1)
             check("U8 有保存按钮",
-                  page.get_by_role("button", name="保存讨论设置").count() >= 1)
+                  page.locator("button").filter(has_text="保存讨论设置").count() >= 1)
             page.screenshot(path=str(OUT / "settings_discuss.png"), full_page=True)
 
             # “这章还没产物”的 404 是正常初态（2026-11-26）：夹具里没有设定集、

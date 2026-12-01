@@ -7,8 +7,8 @@
           {{ thread ? (thread.status === "decided" ? "已定稿" : "讨论中") : "未开题" }}
         </span>
         <span class="spacer"></span>
-        <button class="mini" @click="reload">刷新</button>
-        <button class="mini" @click="close">关闭</button>
+        <UiButton @click="reload">刷新</UiButton>
+        <UiButton @click="close">关闭</UiButton>
       </div>
 
       <div class="ed-body flex flex-col gap-2.5 overflow-auto px-3.5 pb-3.5 pt-2.5">
@@ -20,7 +20,7 @@
         <!-- 未开题 -->
         <div v-if="!thread" class="ed-open flex gap-2">
           <input v-model="topic" class="text-input" placeholder="这条要解决什么（例：他的年龄要不要改大两岁）" />
-          <button class="mini primary" :disabled="busy || !topic.trim()" @click="openThread">开题</button>
+          <UiButton variant="primary"  :disabled="busy || !topic.trim()" @click="openThread">开题</UiButton>
         </div>
 
         <!-- 已有讨论 -->
@@ -40,8 +40,8 @@
           <textarea v-model="sayText" rows="3" class="ed-say w-full rounded-md border border-[color:var(--border)] bg-[color:var(--field)] px-2.5 py-2 text-[13px] leading-[1.7] text-[color:var(--ink)]"
                     placeholder="这一轮说什么（AI 的建议 / 作者的取舍）"></textarea>
           <div class="ed-actions row-wrap">
-            <button class="mini" :disabled="busy || !sayText.trim()" @click="say('ai')">以 AI 身份说</button>
-            <button class="mini primary" :disabled="busy || !sayText.trim()" @click="say('author')">以作者身份说</button>
+            <UiButton :disabled="busy || !sayText.trim()" @click="say('ai')">以 AI 身份说</UiButton>
+            <UiButton variant="primary"  :disabled="busy || !sayText.trim()" @click="say('author')">以作者身份说</UiButton>
             <span class="meta note-full">轮次只追加，不改写历史。</span>
           </div>
 
@@ -51,7 +51,7 @@
             <textarea v-model="dec.must" rows="2" placeholder="必须成立（每行一条）"></textarea>
             <textarea v-model="dec.must_not" rows="2" placeholder="必须不成立 / 禁止（每行一条）"></textarea>
             <textarea v-model="dec.summary" rows="2" placeholder="一句话结论"></textarea>
-            <button class="mini primary" :disabled="busy" @click="decide">定稿</button>
+            <UiButton variant="primary"  :disabled="busy" @click="decide">定稿</UiButton>
             <div v-if="thread.decision && thread.decision.summary" class="ed-decision mt-1.5 text-[13px] text-[color:var(--ok)]">
               已定稿：{{ thread.decision.summary }}
             </div>
@@ -62,8 +62,8 @@
             <div class="ed-title font-semibold">写回设定集</div>
             <div class="meta">把这条的状态改成已采用 / 已否决（与“设定 → 素材裁决”同一套规则）。</div>
             <input v-model="reason" class="text-input" placeholder="理由（否决必填）" />
-            <button class="mini primary" :disabled="busy" @click="writeback('adopt')">标为已采用</button>
-            <button class="mini danger" :disabled="busy || !reason.trim()" @click="writeback('reject')">标为已否决</button>
+            <UiButton variant="primary"  :disabled="busy" @click="writeback('adopt')">标为已采用</UiButton>
+            <UiButton variant="danger-ghost"  :disabled="busy || !reason.trim()" @click="writeback('reject')">标为已否决</UiButton>
           </div>
           <div v-else class="meta ed-note border-l-2 border-[color:var(--border)] bg-[rgba(155,143,196,0.08)] leading-[1.7] px-2.5 py-2">
             素材文件没有“状态”字段：讨论结论单独存着，
@@ -79,6 +79,7 @@
 
 <script setup>
 import { computed, ref } from "vue";
+import UiButton from "./components/ui/UiButton.vue";
 
 const props = defineProps({
   api: { type: Function, required: true },
@@ -190,4 +191,4 @@ async function writeback(action) {
 
 defineExpose({ show });
 </script>
-
+

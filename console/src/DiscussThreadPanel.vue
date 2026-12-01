@@ -9,13 +9,13 @@
       <label>第
         <input v-model.number="chapter" type="number" min="1" class="discuss-no w-16 px-1.5 py-0.5" @change="switchChapter" />
         章</label>
-      <button class="mini" @click="load" title="读这一章的讨论">刷新</button>
-      <button class="mini" v-if="picked" @click="compress" :disabled="sugBusy"
+      <UiButton @click="load" title="读这一章的讨论">刷新</UiButton>
+      <UiButton v-if="picked" @click="compress" :disabled="sugBusy"
               title="把很早的轮次压成摘要（只动给模型看的那份会话，讨论稿原文一个字不改）">
         压缩老轮次
-      </button>
-      <button class="mini" @click="openNew" :disabled="!chapter || !newTopic.trim()"
-              title="开一个新讨论（只记讨论，不动正文）">开题</button>
+      </UiButton>
+      <UiButton @click="openNew" :disabled="!chapter || !newTopic.trim()"
+              title="开一个新讨论（只记讨论，不动正文）">开题</UiButton>
       <input v-model="newTopic" class="discuss-topic flex-[1_1_260px] px-2 py-1" placeholder="讨论主题（例：结局要不要开信）" />
     </div>
 
@@ -41,6 +41,10 @@
                     @input="keepSayDraft"
                     placeholder="这一轮说什么（先存草稿，点下面的按钮才进讨论）；让 AI 说时，这里就是给它这一轮的提示"></textarea>
           <div class="discuss-actions mt-1.5 flex flex-wrap items-center gap-2">
+            <!-- 这一个**不换 UiButton**：它的 `:class` 是一整套状态配色（aiBusy 时改警告底）。
+                 UiButton 的基础串里已有 `bg-[var(--accent-strong)]`，而 cn() 的
+                 tailwind-merge 会按“后者覆盖”处理同族属性；一旦顺序不如图，就成了
+                 “红底蓝字”。状态切换必须由 style.css 说了算，这里保留裸 button。 -->
             <button class="mini primary" @click="aiTurn" :disabled="aiBusy && !aiJob"
                     :class="aiBusy
                  ? 'border-[color:var(--warn)] bg-[color-mix(in_srgb,var(--warn)_22%,var(--field))] font-semibold text-[color:var(--ink-warn)]'
@@ -48,9 +52,9 @@
                     :title="aiBusy ? '立刻掐断这一轮（已生成的不会记进讨论）' : 'AI 按上面的对话与正文说一轮（会花钱）'">
               {{ aiBusy ? "让 AI 闭嘴" : "让 AI 说这一轮" }}
             </button>
-            <button class="mini" @click="say('author')" :disabled="!sayText.trim() || aiBusy">以作者身份说</button>
-            <button class="mini" @click="say('ai')" :disabled="!sayText.trim() || aiBusy"
-                    title="手写一轮 AI 发言（AI 没接上引擎时用；正常路径是上面的按钮）">以 AI 身份手写</button>
+            <UiButton @click="say('author')" :disabled="!sayText.trim() || aiBusy">以作者身份说</UiButton>
+            <UiButton @click="say('ai')" :disabled="!sayText.trim() || aiBusy"
+                    title="手写一轮 AI 发言（AI 没接上引擎时用；正常路径是上面的按钮）">以 AI 身份手写</UiButton>
             <span v-if="sayDraftPending" class="pill draft">草稿，还没说出去</span>
             <!-- 2026-11-21（问题表 P2-8）：这是状态说明，不是动作 —— 原来和四个按钮
                  挤在同一行，看着像第五个按钮。独占一行。 -->
@@ -98,24 +102,24 @@
               {{ s.anchor.why }}
             </span>
             <span class="spacer"></span>
-            <button class="mini primary" :disabled="sugBusy || (s.anchor && s.anchor.ok === false)"
+            <UiButton variant="primary"  :disabled="sugBusy || (s.anchor && s.anchor.ok === false)"
                     :title="s.anchor && s.anchor.ok === false
                       ? '这一段已经不在原位 —— 重新开一条讨论，别拿旧段号改' 
                       : '按这条建议生成候选（正文不动）'"
                     @click="applySug(s)">
               {{ pendingRewrite && pendingRewrite.id === s.id ? "确认重写整章" : "按这条生成候选" }}
-            </button>
+            </UiButton>
             <!-- 讨论 → 批注（2026-11-17）：不调模型、不改正文，先把“这里该改”记到段落上，
                  之后在批注列表里点“改这一处”走同一条读改链。 -->
-            <button class="mini" :disabled="sugBusy || (s.anchor && s.anchor.ok === false)
+            <UiButton :disabled="sugBusy || (s.anchor && s.anchor.ok === false)
                                           || s.status === 'annotated'"
                     :title="s.status === 'annotated'
                       ? '已落成批注（到“章节 → 段落批注”里看）'
                       : '落成批注：不调模型、不改正文；之后在批注列表点“改这一处”'"
                     @click="annotateSug(s)">
               {{ s.status === 'annotated' ? "已落成批注" : "落成批注" }}
-            </button>
-            <button class="mini" :disabled="sugBusy" @click="dismissSug(s)">不用</button>
+            </UiButton>
+            <UiButton :disabled="sugBusy" @click="dismissSug(s)">不用</UiButton>
           </div>
         </div>
 
@@ -128,7 +132,7 @@
           <textarea class="box-border mt-1.5 w-full resize-y rounded-[var(--r-sm)] border border-[color:var(--border)] bg-[color:var(--field)] p-1.5 text-[13px] text-[color:var(--ink)]" v-model="dec.plant" rows="1" placeholder="本章要埋的伏笔（每行一条）"></textarea>
           <textarea class="box-border mt-1.5 w-full resize-y rounded-[var(--r-sm)] border border-[color:var(--border)] bg-[color:var(--field)] p-1.5 text-[13px] text-[color:var(--ink)]" v-model="dec.payoff" rows="1" placeholder="本章要揭的伏笔（每行一条）"></textarea>
           <textarea class="box-border mt-1.5 w-full resize-y rounded-[var(--r-sm)] border border-[color:var(--border)] bg-[color:var(--field)] p-1.5 text-[13px] text-[color:var(--ink)]" v-model="dec.summary" rows="2" placeholder="一句话结论（可空）"></textarea>
-          <button class="mini primary" @click="decide" :disabled="deciding">定稿</button>
+          <UiButton variant="primary"  @click="decide" :disabled="deciding">定稿</UiButton>
         </details>
       </div>
     </div>
@@ -138,6 +142,7 @@
 
 <script setup>
 import { computed, ref, watch, onUnmounted } from "vue";
+import UiButton from "./components/ui/UiButton.vue";
 import { loadDraft, saveDraft, clearDraft, hasDraft, draftKey } from "./draftStore.js";
 import { API } from "./apiBase.js";
 
@@ -611,4 +616,4 @@ watch(() => props.focus, async (f) => {
 }, { deep: true });
 load();
 </script>
-
+

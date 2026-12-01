@@ -1,5 +1,6 @@
 <script setup>
 import { ref, computed, onMounted, onUnmounted, watch } from "vue";
+import UiButton from "./components/ui/UiButton.vue";
 
 import { API } from "./apiBase.js";
 import UiToast from "./components/ui/UiToast.vue";
@@ -426,9 +427,9 @@ function jobClass(st) {
         placeholder="章节号"
         class="para-input w-[100px] rounded-md border border-[color:var(--border)] px-2.5 py-1.5 text-[13px]"
       />
-      <button class="mini" :disabled="loading" @click="loadParagraphs($event.target.previousElementSibling.previousElementSibling.valueAsNumber)">
+      <UiButton :disabled="loading" @click="loadParagraphs($event.target.previousElementSibling.previousElementSibling.valueAsNumber)">
         {{ loading ? "加载中..." : "加载段落" }}
-      </button>
+      </UiButton>
       <span class="spacer"></span>
       <button
         class="mini"
@@ -463,12 +464,12 @@ function jobClass(st) {
           <span class="head-hint text-[13px] text-[color:var(--muted)]">选中文本 → 自动识别段落 → 点击浮动按钮选中</span>
           <div class="batch-bar ml-auto flex items-center gap-1.5 text-[13px]" v-if="multiSelectedParas.length > 0">
             <span class="batch-count font-semibold text-[color:var(--accent)]">已选 {{ multiSelectedParas.length }} 段</span>
-            <button class="mini" @click="clearMultiSelect">清空</button>
-            <button class="mini primary" :disabled="running || !feedback.trim() || selfEngine"
+            <UiButton @click="clearMultiSelect">清空</UiButton>
+            <UiButton variant="primary"  :disabled="running || !feedback.trim() || selfEngine"
                     :title="selfEngine ? SELF_HINT : '勾选的每一段都直接改正文并立刻生效（逐段备份，可在段落历史回退）'"
                     @click="runMultiRefine">
               批量直接改正文
-            </button>
+            </UiButton>
           </div>
         </div>
         <div
@@ -536,21 +537,21 @@ function jobClass(st) {
             <div class="editor-section-head mb-1.5 flex items-center text-[13px] font-semibold text-[color:var(--accent)]">
               <span>目标段落 #{{ selectedPara }}（{{ paragraphs[selectedPara]?.chars }} 字）</span>
               <div class="section-actions ml-auto flex gap-1.5">
-                <button class="mini primary" @click="startManual"
-                        title="直接改这一段并保存 —— 不用许愿让模型重写">自己改</button>
-                <button class="mini" @click="loadDiff">查看 diff</button>
-                <button class="mini" @click="loadHistory">历史</button>
-                <button class="mini" @click="checkStyleDrift">风格</button>
+                <UiButton variant="primary"  @click="startManual"
+                        title="直接改这一段并保存 —— 不用许愿让模型重写">自己改</UiButton>
+                <UiButton @click="loadDiff">查看 diff</UiButton>
+                <UiButton @click="loadHistory">历史</UiButton>
+                <UiButton @click="checkStyleDrift">风格</UiButton>
               </div>
             </div>
             <div v-if="!manualEdit" class="editor-para-text max-h-[120px] overflow-y-auto whitespace-pre-wrap rounded-md border border-[color:var(--border)] bg-[color:var(--bg)] px-3 py-2.5 text-[13px] leading-[1.7]">{{ paragraphs[selectedPara]?.text }}</div>
             <div v-else>
               <textarea v-model="manualText" class="editor-textarea w-full resize-y rounded-md border border-[color:var(--border)] bg-[color:var(--bg)] px-2.5 py-2 text-[13px] text-[color:var(--ink)] focus:border-[color:var(--accent)] focus:outline-none" rows="8"></textarea>
               <div class="editor-actions mb-2.5 flex gap-2">
-                <button class="mini primary" :disabled="manualSaving" @click="saveManual">
+                <UiButton variant="primary"  :disabled="manualSaving" @click="saveManual">
                   {{ manualSaving ? "保存中…" : "保存这一段" }}
-                </button>
-                <button class="mini" :disabled="manualSaving" @click="manualEdit = false">取消</button>
+                </UiButton>
+                <UiButton :disabled="manualSaving" @click="manualEdit = false">取消</UiButton>
                 <span class="head-hint text-[13px] text-[color:var(--muted)]">保存会先备份整章，旧内容也进段落历史（可回退）</span>
               </div>
             </div>
@@ -567,16 +568,16 @@ function jobClass(st) {
           </div>
 
           <div class="editor-actions mb-2.5 flex gap-2">
-            <button class="mini primary" :disabled="running || !feedback.trim() || selfEngine"
+            <UiButton variant="primary"  :disabled="running || !feedback.trim() || selfEngine"
                     :title="selfEngine ? SELF_HINT : '点下去模型就改这一段并立刻写进正文（改前自动备份，可在段落历史里回退）'"
                     @click="runRefine">
               {{ running ? "执行中..." : "直接改正文（点下就生效）" }}
-            </button>
-            <button class="mini" :disabled="running || !feedback.trim() || selfEngine"
+            </UiButton>
+            <UiButton :disabled="running || !feedback.trim() || selfEngine"
                     :title="selfEngine ? SELF_HINT : '只备份 + 出任务文件，不调用模型、不改正文'"
                     @click="runDryRun">
               只看不改
-            </button>
+            </UiButton>
           </div>
 
           <div v-if="styleDrift" class="drift-alert mb-2.5 rounded-md px-3 py-2 text-[13px]"
@@ -598,7 +599,7 @@ function jobClass(st) {
                 变化率 {{ (diffData.summary.change_ratio * 100).toFixed(1) }}%
                 <span v-if="diffData.summary.is_major_change" class="diff-major font-semibold text-[color:var(--bad)]">⚠ 重大变化</span>
               </span>
-              <button class="mini" @click="showDiff = false">关闭</button>
+              <UiButton @click="showDiff = false">关闭</UiButton>
             </div>
             <div class="diff-content whitespace-pre-wrap break-all text-[13px] leading-[1.8]" v-html="diffData.diff?.map(formatDiffOp).join('')"></div>
           </div>
@@ -606,7 +607,7 @@ function jobClass(st) {
           <div v-if="showHistory" class="history-panel mb-2.5 rounded-md border border-[color:var(--border)] bg-[color:var(--bg)] px-3 py-2.5">
             <div class="history-head mb-2 flex items-center gap-2 text-[13px] font-semibold">
               <span>改写历史 ({{ paraHistory.length }})</span>
-              <button class="mini" @click="showHistory = false">关闭</button>
+              <UiButton @click="showHistory = false">关闭</UiButton>
             </div>
             <div v-if="paraHistory.length === 0" class="history-empty p-2.5 text-center text-[13px] text-[color:var(--muted)]">暂无历史</div>
             <div v-for="h in paraHistory" :key="h.id" class="history-item mb-1.5 rounded-md border border-[color:var(--border)] bg-[color:var(--card)] p-2">
@@ -614,7 +615,7 @@ function jobClass(st) {
                 <span class="history-id font-bold text-[color:var(--accent)]">h{{ h.id }}</span>
                 <span class="history-time text-[color:var(--muted)]">{{ h.timestamp }}</span>
                 <span class="history-chars ml-auto text-[color:var(--muted)]">{{ h.original_chars }}->{{ h.rewritten_chars }} 字</span>
-                <button class="mini" @click="restoreFromHistory(h.id)">回退到此</button>
+                <UiButton @click="restoreFromHistory(h.id)">回退到此</UiButton>
               </div>
               <div class="history-original text-[13px] text-[color:var(--muted)]">原：{{ truncate(h.original, 80) }}</div>
               <div class="history-rewritten text-[13px] text-[color:var(--ink)]">改：{{ truncate(h.rewritten, 80) }}</div>
