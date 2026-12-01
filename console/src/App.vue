@@ -6418,9 +6418,9 @@ onUnmounted(() => {
         <h3>能不能跑？试一章就知道</h3>
         <span v-if="selftest.pre && selftest.pre.can_run" class="pill st-done">可以跑</span>
         <span v-else-if="selftest.pre" class="pill st-gate">还差几项</span>
-        <button class="mini" :disabled="selftest.loading || isRunning" @click="loadSelftest">
+        <UiButton  :disabled="selftest.loading || isRunning" @click="loadSelftest">
           {{ selftest.loading ? "体检中…" : "重新体检" }}
-        </button>
+        </UiButton>
       </div>
       <div v-if="selftest.error" class="empty" style="color: var(--bad)">{{ selftest.error }}</div>
       <div v-else-if="!selftest.pre" class="empty">体检中…</div>
@@ -6533,14 +6533,14 @@ onUnmounted(() => {
         <!-- 2026-11-25 作者标注：“没地方刷新状态，没有刷新入口。”
              顶栏那个 ↻ 在窄窗/滚动到卡片时看不见 —— 本卡片自己带一个，
              和顶栏同一个动作（只重读状态，不重跑任何阶段）。 -->
-        <button class="mini" @click="globalRefresh"
-                title="重新读一遍阶段状态 / 成本 / 徽标；不重跑任何阶段">↻ 刷新状态</button>
-        <button class="mini" @click="paletteOpen = true" title="Ctrl+K 搜索所有操作">⌘K 命令面板</button>
-        <button class="mini" @click="toggleInterveneHistory"
+        <UiButton  @click="globalRefresh"
+                title="重新读一遍阶段状态 / 成本 / 徽标；不重跑任何阶段">↻ 刷新状态</UiButton>
+        <UiButton  @click="paletteOpen = true" title="Ctrl+K 搜索所有操作">⌘K 命令面板</UiButton>
+        <UiButton  @click="toggleInterveneHistory"
                 title="插话记录：什么时候登记过什么、哪一章用掉的（用完即删，只有这里查得到）">
           {{ interveneHistOpen ? "收起插话记录" : "插话记录" }}
-        </button>
-        <button class="mini" @click="helpOpen = true" title="快捷键说明">? 快捷键</button>
+        </UiButton>
+        <UiButton  @click="helpOpen = true" title="快捷键说明">? 快捷键</UiButton>
       </div>
 
       <div class="flow-steps">
@@ -6561,29 +6561,29 @@ onUnmounted(() => {
         <b>{{ nextAction ? nextAction.label : '（七阶段已完成，可生成成品或导出）' }}</b>
         <span class="meta">{{ nextAction ? nextAction.hint : '' }}</span>
         <span class="spacer"></span>
-        <button class="mini primary" :disabled="isRunning || !nextAction || nextRunLocked"
+        <UiButton variant="primary"  :disabled="isRunning || !nextAction || nextRunLocked"
                 data-ob="flow-run"
                 :title="nextRunLocked ? AGENT_LOCK_HINT : ''" @click="runNextAction">
           ⏎ 执行下一步
-        </button>
+        </UiButton>
         <!-- 2026-11-24：把“自动跑”和“其它动作”用一条细竖线隔开 ——
              一行 5 个按钮时，光靠 mini 的大小分不出哪一簇是“怎么跑”、哪一簇是“别的”。 -->
         <span class="fq-div"></span>
         <!-- 2026-11-21（作者拍板“都留，各加一行说明”）：两个按钮只差“是否实时输出”，
              名字本身读不出来 —— 每个下面挂一行灰字，把差别写在脸上。 -->
         <div class="flow-auto">
-          <button class="mini" :disabled="isRunning || agentRunLocked" @click="runPipelineFull"
-                  :title="agentRunLocked ? AGENT_LOCK_HINT : '从第一个未完成阶段跑到审批门'">全自动</button>
+          <UiButton  :disabled="isRunning || agentRunLocked" @click="runPipelineFull"
+                  :title="agentRunLocked ? AGENT_LOCK_HINT : '从第一个未完成阶段跑到审批门'">全自动</UiButton>
           <span class="flow-auto-hint">跑到审批门就停，不显示过程</span>
         </div>
         <div class="flow-auto">
-          <button class="mini" :disabled="isRunning || agentRunLocked" @click="runPipelineStreamFull"
-                  :title="agentRunLocked ? AGENT_LOCK_HINT : '全自动 + 实时流式输出（可暂停/中断）'">流式全自动</button>
+          <UiButton  :disabled="isRunning || agentRunLocked" @click="runPipelineStreamFull"
+                  :title="agentRunLocked ? AGENT_LOCK_HINT : '全自动 + 实时流式输出（可暂停/中断）'">流式全自动</UiButton>
           <span class="flow-auto-hint">同上，边跑边显示，可随时暂停</span>
         </div>
-        <button class="mini" :disabled="isRunning || agentRunLocked" @click="runPublish"
-                :title="agentRunLocked ? AGENT_LOCK_HINT : '生成最终 Word 全书'">📄 Word 成品</button>
-        <button class="mini" @click="openSettingEdit" title="暂停流水线并编辑设定集（不影响已完成章节）">✏️ 中途改设定</button>
+        <UiButton  :disabled="isRunning || agentRunLocked" @click="runPublish"
+                :title="agentRunLocked ? AGENT_LOCK_HINT : '生成最终 Word 全书'">📄 Word 成品</UiButton>
+        <UiButton  @click="openSettingEdit" title="暂停流水线并编辑设定集（不影响已完成章节）">✏️ 中途改设定</UiButton>
       </div>
 
       <!-- 单章字数（2026-11-03，作者第 10 条）：最高频的流水线界面必须有入口。
@@ -6599,9 +6599,9 @@ onUnmounted(() => {
                v-model.number="targetWords.form.high" :disabled="targetWords.busy"
                title="单章字数上限：超过会被压回来" />
         <span class="meta">字</span>
-        <button class="mini" :disabled="targetWords.busy || targetWords.loading"
+        <UiButton  :disabled="targetWords.busy || targetWords.loading"
                 @click="saveTargetWords"
-                title="保存后，下一次写作与校验立即按新标准（总量仍由章数控制）">保存</button>
+                title="保存后，下一次写作与校验立即按新标准（总量仍由章数控制）">保存</UiButton>
         <span v-if="targetWords.msg" class="meta words-msg"
               :class="{ bad: !targetWords.ok }">{{ targetWords.msg }}</span>
         <span class="spacer"></span>
@@ -6636,10 +6636,10 @@ onUnmounted(() => {
         <input v-model="comboName" class="combo-name" placeholder="组合名"
                title="给当前这组勾选取个名字，下次一键回填"
                @keyup.enter="saveCombo" />
-        <button class="mini" :disabled="!quickStages.length" @click="saveCombo"
-                title="把当前勾选存为组合（存在本机浏览器里）">存组合</button>
-        <button class="mini" :disabled="!comboPick" @click="removeCombo"
-                title="删除所选组合">删除</button>
+        <UiButton  :disabled="!quickStages.length" @click="saveCombo"
+                title="把当前勾选存为组合（存在本机浏览器里）">存组合</UiButton>
+        <UiButton  :disabled="!comboPick" @click="removeCombo"
+                title="删除所选组合">删除</UiButton>
         <span class="spacer"></span>
         <span class="flow-est" :class="{ warn: quickEstData?.budget?.exceeds }">
           <template v-if="!quickStages.length">—</template>
@@ -6652,7 +6652,7 @@ onUnmounted(() => {
           <template v-else-if="quickEstError">预估不可用（仍可运行）：{{ quickEstError }}</template>
           <template v-else>—</template>
         </span>
-        <button class="mini" :disabled="isRunning || !quickStages.length" @click="loadQuickEstimate">重估</button>
+        <UiButton  :disabled="isRunning || !quickStages.length" @click="loadQuickEstimate">重估</UiButton>
         <button class="mini fq-run" :disabled="isRunning || !quickStages.length || agentRunLocked"
                 :title="agentRunLocked ? AGENT_LOCK_HINT : ''" @click="runQuickStage">▶ 运行所选工序</button>
         </div>
@@ -6708,12 +6708,12 @@ onUnmounted(() => {
             <!-- F17（2026-11-03）：判"不达标"之后必须有下一步 —— 只标红不给动作，
                  用户只能自己猜该点哪儿。三个动作都走既有端点，不新增后端。 -->
             <span v-if="countKeys(s.invalid)" class="fix-invalid">
-              <button class="mini" @click.stop="fixInvalid('expand', s.invalid)"
-                      title="按目标字数补长并修正不合格项（会花 token）">去补长</button>
-              <button class="mini" @click.stop="fixInvalid('rewrite', s.invalid)"
-                      title="整章重写；旧稿会自动留底（可找回）">重写这章</button>
-              <button class="mini" @click.stop="fixInvalid('accept', s.invalid)"
-                      title="看着能接受就记下判断，别再重复报">接受不达标</button>
+              <UiButton  @click.stop="fixInvalid('expand', s.invalid)"
+                      title="按目标字数补长并修正不合格项（会花 token）">去补长</UiButton>
+              <UiButton  @click.stop="fixInvalid('rewrite', s.invalid)"
+                      title="整章重写；旧稿会自动留底（可找回）">重写这章</UiButton>
+              <UiButton  @click.stop="fixInvalid('accept', s.invalid)"
+                      title="看着能接受就记下判断，别再重复报">接受不达标</UiButton>
             </span>
             <!-- 清单第 7 条：字数被下游压掉超过 10% 必须看得见（实测 7184 → 2474） -->
             <span v-if="countKeys(s.shrink)" class="pill st-rej"
@@ -6758,20 +6758,20 @@ onUnmounted(() => {
             <span class="meta">填了就只有这几章会写（例：1-3）；留空 = 全部未完成章</span>
           </div>
           <div v-if="isStageOpen(s)" class="stage-actions">
-            <button class="mini" :disabled="isRunning || agentRunLocked" :title="agentRunLocked ? AGENT_LOCK_HINT : (s.stage === 4 && chapterScopeDraft ? '只写 ' + chapterScopeDraft : '')" @click="runStage(s.stage, chapterScopeDraft)">运行</button>
-            <button class="mini" :disabled="isRunning" @click="runStageStream(s.stage)" title="实时流式输出，可随时中断">流式运行</button>
-            <button v-if="agentMode && STAGE_TASK_INFO[s.stage] && models.engine !== 'dsh'" class="mini" @click="copyStagePrompt(s.stage)" title="复制“执行本阶段”的任务简报给外部 Agent（项目根 + 命令 + 要生成的文件 + 退出码）。复制是只读操作，运行中也可用。阶段 7/8 是确定性步骤、无提示词模板，但同样可以复制任务。">复制任务</button>
-            <button v-if="s.status === 'done' && !s.approved && isGate(s.stage)" class="mini" @click="approve(s.stage, false, false)" title="只确认这一阶段，不自动往下跑（主流程在“审批收件箱”里：确认放行并继续）">确认</button>
+            <UiButton  :disabled="isRunning || agentRunLocked" :title="agentRunLocked ? AGENT_LOCK_HINT : (s.stage === 4 && chapterScopeDraft ? '只写 ' + chapterScopeDraft : '')" @click="runStage(s.stage, chapterScopeDraft)">运行</UiButton>
+            <UiButton  :disabled="isRunning" @click="runStageStream(s.stage)" title="实时流式输出，可随时中断">流式运行</UiButton>
+            <UiButton v-if="agentMode && STAGE_TASK_INFO[s.stage] && models.engine !== 'dsh'"  @click="copyStagePrompt(s.stage)" title="复制“执行本阶段”的任务简报给外部 Agent（项目根 + 命令 + 要生成的文件 + 退出码）。复制是只读操作，运行中也可用。阶段 7/8 是确定性步骤、无提示词模板，但同样可以复制任务。">复制任务</UiButton>
+            <UiButton v-if="s.status === 'done' && !s.approved && isGate(s.stage)"  @click="approve(s.stage, false, false)" title="只确认这一阶段，不自动往下跑（主流程在“审批收件箱”里：确认放行并继续）">确认</UiButton>
             <button v-else-if="s.approved && isGate(s.stage)" class="mini" @click="approve(s.stage, true)">撤销</button>
             <!-- 2026-10-11 #9 收口：stage1 陪跑闸是合法审批点，后端 /reject 本就收 1-7，
                  这里不再用 >=2 把 stage1 的打回入口挡在门外 -->
-            <button v-if="s.status !== 'pending'" class="mini danger" :disabled="isRunning" @click="openReject(s.stage)">打回</button>
+            <UiButton v-if="s.status !== 'pending'" variant="danger-ghost"  :disabled="isRunning" @click="openReject(s.stage)">打回</UiButton>
             <!-- 2026-11-08（0.9.1 验收第 6 条）：作者问“我想跳过某些阶段，软件里有没有入口”。
                  原先只有**失败/打回之后**的恢复区才有“跳过此阶段”，正常待办的阶段找不到入口。
                  这里给待办阶段补一个显式入口，仍走同一套确认框（勾选护栏 + 事后回报缺了哪些产物）。 -->
-            <button v-if="s.status === 'pending'" class="mini" :disabled="isRunning"
+            <UiButton v-if="s.status === 'pending'"  :disabled="isRunning"
                     title="跳过这一阶段：只标记“完成 + 已审批”，不会生成任何文件；下游缺什么就没什么（确认框会先列出这一跳会缺哪些东西）"
-                    @click="openSkipDlg(s.stage)">跳过</button>
+                    @click="openSkipDlg(s.stage)">跳过</UiButton>
           </div>
           <!-- 错误恢复一级入口（UX-3）：失败/被打回/跳过的恢复动作直接摆在卡片上 -->
           <div v-if="s.status === 'failed' || s.status === 'rejected' || s.skipped || (s.needs_rewrite && s.needs_rewrite.length)"
@@ -6785,15 +6785,15 @@ onUnmounted(() => {
               ✍ 第 {{ s.needs_rewrite.join('、') }} 章未达质量线
             </span>
             <span class="spacer"></span>
-            <button class="mini primary" :disabled="isRunning || agentRunLocked" :title="agentRunLocked ? AGENT_LOCK_HINT : ''" @click="retryStage(s.stage)">重试</button>
-            <button class="mini" :disabled="isRunning" @click="openSkipDlg(s.stage)">跳过此阶段</button>
-            <button class="mini" :disabled="isRunning" @click="openReject(s.stage)">回退（清下游）</button>
+            <UiButton variant="primary"  :disabled="isRunning || agentRunLocked" :title="agentRunLocked ? AGENT_LOCK_HINT : ''" @click="retryStage(s.stage)">重试</UiButton>
+            <UiButton  :disabled="isRunning" @click="openSkipDlg(s.stage)">跳过此阶段</UiButton>
+            <UiButton  :disabled="isRunning" @click="openReject(s.stage)">回退（清下游）</UiButton>
             <!-- 2026-11-25：失败行里也要有刷新 —— 作者在这一行找不到“再看一眼状态”的入口，
                  只能去顶栏找。动作与顶栏 ↻ 完全相同。 -->
-            <button class="mini" @click="globalRefresh"
-                    title="重新读一遍阶段状态（不会重跑任何阶段）">↻ 刷新状态</button>
-            <button class="mini" @click="openRunLog">查看日志</button>
-            <button v-if="s.needs_rewrite && s.needs_rewrite.length" class="mini" @click="switchTab('review')">去批量精修</button>
+            <UiButton  @click="globalRefresh"
+                    title="重新读一遍阶段状态（不会重跑任何阶段）">↻ 刷新状态</UiButton>
+            <UiButton  @click="openRunLog">查看日志</UiButton>
+            <UiButton v-if="s.needs_rewrite && s.needs_rewrite.length"  @click="switchTab('review')">去批量精修</UiButton>
           </div>
         </div>
       </div>
@@ -6808,8 +6808,8 @@ onUnmounted(() => {
                再提：判据统一由后端按盘上事实上报 `exists`，前端不再自己猜） -->
           <span v-if="!a.exists" class="art-miss">尚未产出</span>
           <template v-else>
-            <button class="mini" @click="preview(a.path)">预览</button>
-            <button class="mini" @click="openArtifact(a.path)">打开</button>
+            <UiButton  @click="preview(a.path)">预览</UiButton>
+            <UiButton  @click="openArtifact(a.path)">打开</UiButton>
           </template>
         </div>
         <div class="meta">
@@ -6828,13 +6828,13 @@ onUnmounted(() => {
         <!-- 2026-11-21（问题表 P1-4）：原来这里并排两个按钮“审阅台 / 打开审阅台”，
              做的是同一件事，只差“从第几章开始”。合成一个：进审阅台就接着上次那一章，
              想从第一章开始就点列表里第 1 章的“审阅”。 -->
-        <button class="mini" :class="{ primary: chapterView !== 'desk' }"
+        <UiButton  :variant="(chapterView !== 'desk') ? 'primary' : 'default'"
                 title="三栏审阅台：章列表 + 正文编辑/批注 + 本章大纲与七维评审（七个角度的检查）"
                 @click="toggleChapterView">
           {{ chapterView === "desk" ? "回到列表" : "打开审阅台" }}
-        </button>
-        <button class="mini" @click="loadChapters">重新探测</button>
-        <button class="mini" @click="loadChapterQuality" title="刷新质量评分">质量</button>
+        </UiButton>
+        <UiButton  @click="loadChapters">重新探测</UiButton>
+        <UiButton  @click="loadChapterQuality" title="刷新质量评分">质量</UiButton>
       </div>
 
       <ChapterDesk v-if="chapterView === 'desk'" :api="api" :chapters="chapters" :self-engine="selfEngine"
@@ -6869,7 +6869,7 @@ onUnmounted(() => {
           <input v-model="importPath" class="import-path"
                  placeholder="把 .docx 的完整路径粘在这里（或点“浏览…”挑文件）"
                  @keyup.enter="previewDocxImport" />
-          <button class="mini" @click="pickImportDocx" title="用系统对话框挑文件">浏览…</button>
+          <UiButton  @click="pickImportDocx" title="用系统对话框挑文件">浏览…</UiButton>
           <select v-model="importTier" class="model-select" title="落位档 = 起点：导入到哪一层，就从哪道工序开始用">
             <option value="raw">原稿（从“逻辑检查”这步开始就能用）</option>
             <option value="checked">检查稿（从“润色”这步开始就能用）</option>
@@ -6881,8 +6881,8 @@ onUnmounted(() => {
           <label class="import-opt" title="目标层已有同名章节时才用得上；覆盖前会先打 before-import 快照">
             <input type="checkbox" v-model="importOverwrite" /> 允许覆盖同名章节
           </label>
-          <button class="mini" :disabled="docxBusy || !importPath.trim()" @click="previewDocxImport">预检（只看清单，不写入文件）</button>
-          <button class="mini primary" :disabled="docxBusy || !importPreview" @click="confirmDocxImport">确认导入</button>
+          <UiButton  :disabled="docxBusy || !importPath.trim()" @click="previewDocxImport">预检（只看清单，不写入文件）</UiButton>
+          <UiButton variant="primary"  :disabled="docxBusy || !importPreview" @click="confirmDocxImport">确认导入</UiButton>
         </div>
         <div v-if="importPreview" class="import-preview">
           <div class="meta">
@@ -6910,11 +6910,11 @@ onUnmounted(() => {
         <div class="import-row">
           <input v-model="extractPath" class="import-path"
                  placeholder="把书稿 .txt 的完整路径粘在这里（或点“浏览…”挑文件）" />
-          <button class="mini" @click="pickExtractBook" title="用系统对话框挑文件">浏览…</button>
+          <UiButton  @click="pickExtractBook" title="用系统对话框挑文件">浏览…</UiButton>
           <input v-model="extractName" class="import-split" placeholder="目录名（可空，默认文件名）" />
-          <button class="mini" :disabled="extractBusy || !extractPath.trim()" @click="previewExtractBook">预演（零 token）</button>
-          <button class="mini primary" :disabled="extractBusy || !extractPreview || !extractPreview.ok || !!extractCamp"
-                  @click="startExtractBook">开始提炼</button>
+          <UiButton  :disabled="extractBusy || !extractPath.trim()" @click="previewExtractBook">预演（零 token）</UiButton>
+          <UiButton variant="primary"  :disabled="extractBusy || !extractPreview || !extractPreview.ok || !!extractCamp"
+                  @click="startExtractBook">开始提炼</UiButton>
         </div>
         <div v-if="extractPreview" class="import-preview">
           <div class="meta">
@@ -6928,10 +6928,10 @@ onUnmounted(() => {
           <div class="meta">{{ extractStatus.detail }}</div>
         </div>
         <div v-if="extractCamp" class="import-row">
-          <button class="mini" @click="previewExtractMerge">合并预览（不写入文件）</button>
-          <button v-if="extractMerge && !extractMerge.written" class="mini primary" @click="confirmExtractMerge">
+          <UiButton  @click="previewExtractMerge">合并预览（不写入文件）</UiButton>
+          <UiButton v-if="extractMerge && !extractMerge.written" variant="primary"  @click="confirmExtractMerge">
             确认并进设定集
-          </button>
+          </UiButton>
         </div>
         <div v-if="extractMerge" class="import-preview">
           <div class="meta">
@@ -6983,44 +6983,44 @@ onUnmounted(() => {
         <span v-else-if="c.files.raw" class="pill st-pending">未评分</span>
         <span class="spacer"></span>
         <!-- 编辑（2026-10-26，用户第 1 条）：此前只有只读预览，改一个字都要开外部编辑器 -->
-        <button class="mini primary" :class="{ ghost: !(c.files.raw || c.files.checked || c.files.refined) }"
+        <UiButton  :variant="(!(c.files.raw || c.files.checked || c.files.refined)) ? 'ghost' : 'default'"
                 title="就地编辑 / 段落批改（自带编辑器，写前自动备份）"
-                @click="openEditor(c.n)">编辑</button>
-        <button class="mini" title="在这一章打开三栏审阅台：左章列表 / 中正文 / 右大纲与评审"
-                @click="openDesk(c.n)">审阅</button>
+                @click="openEditor(c.n)">编辑</UiButton>
+        <UiButton  title="在这一章打开三栏审阅台：左章列表 / 中正文 / 右大纲与评审"
+                @click="openDesk(c.n)">审阅</UiButton>
         <!-- 自任务草稿（2026-11-08）：外部写完不一定合格 —— 判据过没过在这里一眼看到，
              采用才换正式稿，放弃则一个字不动。 -->
         <template v-if="selfDrafts[c.n]">
           <span class="pill" :class="selfDrafts[c.n].ok ? 'st-gate' : ''"
                 :title="selfDrafts[c.n].ok ? '草稿已通过检查，可以采用' : ('草稿还不合格：' + (selfDrafts[c.n].reasons || []).join('；'))">
             草稿 {{ selfDrafts[c.n].words || 0 }} 字{{ selfDrafts[c.n].ok ? "" : "（未过）" }}</span>
-          <button class="mini primary" :disabled="!selfDrafts[c.n].ok" @click="applySelfDraft(c.n)"
-                  title="用这份草稿替换正式稿（旧稿先备份到 rewrite_backup）">采用草稿</button>
-          <button class="mini" @click="dropSelfDraft(c.n)" title="丢掉草稿，正式稿一个字不动">放弃</button>
+          <UiButton variant="primary"  :disabled="!selfDrafts[c.n].ok" @click="applySelfDraft(c.n)"
+                  title="用这份草稿替换正式稿（旧稿先备份到 rewrite_backup）">采用草稿</UiButton>
+          <UiButton  @click="dropSelfDraft(c.n)" title="丢掉草稿，正式稿一个字不动">放弃</UiButton>
         </template>
         <!-- 重写本章：走阶段 4 重写整章（会花 token）。旧稿先备份到 rewrite_backup/
              ⚠️ 只换正文（2026-11-04 澄清文案）：检查稿/润色稿仍是旧的 —— 要连下游一起换用“重跑”。 -->
         <!-- 2026-11-08（0.9.1 验收第 13/16 条）：self 下这条必然失败 —— 直接禁用并说清原因，
              不再让作者点一次才被告知“用不了”。 -->
-        <button class="mini" :disabled="rewriting === c.n || isRunning || agentRunLocked"
+        <UiButton  :disabled="rewriting === c.n || isRunning || agentRunLocked"
                 :title="selfEngine ? '自任务模式：出一份重写任务书给外部执行方，写完回来点“采用草稿”（正式稿在你采纳前不动）' : (agentRunLocked ? AGENT_LOCK_HINT : (isRunning ? '流水线正在跑，等它结束再重写' : '只重写正文（走阶段 4；旧稿先备份；检查稿/润色稿不动）'))"
                 @click="rewriteChapter(c.n)">
           {{ rewriting === c.n ? "重写中…" : "重写" }}
-        </button>
+        </UiButton>
         <!-- 重跑本章（2026-11-04，task-20261104-002）：正文/检查/润色按范围一起重算，
              别的章一个字节不动。影响面先列出来再确认（不靠用户猜）。 -->
-        <button class="mini" :disabled="isRunning || agentRunLocked || selfEngine"
+        <UiButton  :disabled="isRunning || agentRunLocked || selfEngine"
                 :title="selfEngine ? SELF_ENGINE_HINT : (agentRunLocked ? AGENT_LOCK_HINT : (isRunning ? '流水线正在跑，等它结束再重跑' : '重跑本章：正文/检查/润色按范围重算，别的章不动（会花 token）'))"
-                @click="openRerunDialog(c.n)">重跑…</button>
+                @click="openRerunDialog(c.n)">重跑…</UiButton>
         <!-- 外部 Agent 的入口：复制**任务简报**（说清调哪个工具/端点、产物在哪、禁止直接写文件）。
              Agent 模式下 GUI 的运行类按钮会锁，但这份简报仍可复制（只读操作）。 -->
-        <button v-if="agentMode" class="mini" @click="copyRewriteBrief(c.n)"
-                title="复制给外部 Agent 的重写任务简报（含 MCP 工具 / HTTP 端点 / 禁止项）">复制重写任务</button>
-        <button class="mini" :class="{ ghost: !c.files.raw }" @click="openDoc('第' + c.n + '章 原稿', c.files.raw)">原稿</button>
-        <button class="mini" :class="{ ghost: !c.files.checked }" @click="openDoc('第' + c.n + '章 检查稿', c.files.checked)">检查稿</button>
-        <button class="mini" :class="{ ghost: !c.files.refined }" @click="openDoc('第' + c.n + '章 润色稿', c.files.refined)">润色稿</button>
-        <button class="mini" :class="{ ghost: !(c.files.raw && c.files.refined) }" @click="openDiff('第' + c.n + '章 润色对比', c.files.raw, c.files.refined)">对比</button>
-        <button class="mini" @click="openHistory(c.n)">历史</button>
+        <UiButton v-if="agentMode"  @click="copyRewriteBrief(c.n)"
+                title="复制给外部 Agent 的重写任务简报（含 MCP 工具 / HTTP 端点 / 禁止项）">复制重写任务</UiButton>
+        <UiButton  :variant="(!c.files.raw) ? 'ghost' : 'default'" @click="openDoc('第' + c.n + '章 原稿', c.files.raw)">原稿</UiButton>
+        <UiButton  :variant="(!c.files.checked) ? 'ghost' : 'default'" @click="openDoc('第' + c.n + '章 检查稿', c.files.checked)">检查稿</UiButton>
+        <UiButton  :variant="(!c.files.refined) ? 'ghost' : 'default'" @click="openDoc('第' + c.n + '章 润色稿', c.files.refined)">润色稿</UiButton>
+        <UiButton  :variant="(!(c.files.raw && c.files.refined)) ? 'ghost' : 'default'" @click="openDiff('第' + c.n + '章 润色对比', c.files.raw, c.files.refined)">对比</UiButton>
+        <UiButton  @click="openHistory(c.n)">历史</UiButton>
       </div>
 
       <!-- 残稿（2026-10-20）：截断的正文一直隔离在盘上，但人看不见 -->
