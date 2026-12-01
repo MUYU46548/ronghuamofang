@@ -700,6 +700,29 @@ class Handler(BaseHTTPRequestHandler):
                 ],
                 "hint": "",
             })
+        if p == "/review/products/pending":
+            # 产物待批清单（真后端：nf_api_domains/products.py handle_products_list）。
+            # 没有它 → 审稿页那块「等你点头的版本」永远只剩空态，
+            # 而「批准要二次确认」这条路根本走不到（也就没人验得到）。
+            return self._send(200, {
+                "ok": True,
+                "items": [
+                    {"stage": 2, "label": "全局大纲", "rel": "data/outline/global.md",
+                     "state": "pending", "candidate": "data/outline/global.md.cand",
+                     "sha256": "abc123", "why": "（mock）大纲有一版新候选"},
+                    {"stage": 4, "label": "章节正文", "rel": "data/chapters/raw/03.md",
+                     "state": "pending", "candidate": "data/chapters/raw/03.md.cand",
+                     "sha256": "def456", "why": "（mock）第 3 章有一版新候选"},
+                ],
+                "counts": {"pending": 2},
+            })
+        if p == "/review/products/content":
+            # 「批准前先看一眼」的候选正文（只读）。
+            return self._send(200, {
+                "ok": True, "rel": "data/outline/global.md",
+                "text": "（mock 候选正文）\n\n这是执行方写的一版新大纲，还没进你的稿子。",
+                "stage": 2, "changed": 0,
+            })
         if p == "/judge/events":
             # 作者勾选记录（`?chapter=n&outline=1` 附带章纲事件）。
             # 分章页（ChapterBlueprint）与判定页共用这条轻读；mock 缺它 →

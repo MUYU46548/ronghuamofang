@@ -134,6 +134,15 @@ SUITES = {
         "env": {"NF_E2E_SITE": "http://127.0.0.1:{site}",
                 "NF_E2E_MOCK": "http://127.0.0.1:{mock}"},
     },
+    # 2026-12-01：审稿页 21 个按钮，此前只有 3 个选择器被任何 e2e 碰过。
+    "review-console": {
+        "script": "e2e_review_console.py",
+        "desc": "审稿页（主按钮唯一 / 批准二次确认 / 折叠区开关 / 30px / 定位钩子）",
+        "stack": True,
+        "browser": True,
+        "env": {"NF_E2E_SITE": "http://127.0.0.1:{site}",
+                "NF_E2E_MOCK": "http://127.0.0.1:{mock}"},
+    },
     "plan-board": {
         "script": "e2e_plan_board.py",
         "desc": "规划四态（清单/画布双视图 + 拖拽落点即状态 + 状态真写回 mock）",

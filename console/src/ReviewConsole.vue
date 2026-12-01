@@ -5,6 +5,7 @@ import { loadDraft, saveDraft, clearDraft, hasDraft, draftKey } from "./draftSto
 
 import { API } from "./apiBase.js";
 import UiToast from "./components/ui/UiToast.vue";
+import UiButton from "./components/ui/UiButton.vue";
 // 写请求必须走 guiApi（2026-11-11）：`agent_mode: true` 时写端点要双因子
 // （来源头 + 主进程签发的 token）。本文件原来的 api() 只带 Content-Type，
 // 于是"批准"在真实 GUI 里也会 403 —— 正是用户最恨的"点了没用"。
@@ -612,13 +613,13 @@ onMounted(() => { loadProducts(); });
       <h3 class="m-0 flex-1">审稿 → 修稿（一路走完）</h3>
       <div class="head-actions flex gap-2">
         <!-- 这一页只有一个主操作：运行审查。其余一律次级，别再让“刷新”跟它长得一样。 -->
-        <button class="mini primary" :disabled="loading || props.selfEngine"
+        <UiButton variant="primary" :disabled="loading || props.selfEngine"
                 :title="props.selfEngine ? '当前引擎是自任务（engine: self，不调模型），审查要用模型。切到 direct / DSH 再用，或在外部执行方里跑。' : ''"
                 @click="runReview">
           {{ loading ? "审查中…" : "运行审查" }}
-        </button>
+        </UiButton>
         <!-- 有报告才需要“刷新报告”：空态下它跟“还没有报告”正面打架（2026-11-14）。 -->
-        <button v-if="report" class="mini" @click="loadReport">刷新报告</button>
+        <UiButton v-if="report" @click="loadReport">刷新报告</UiButton>
       </div>
     </div>
 
@@ -642,19 +643,18 @@ onMounted(() => { loadProducts(); });
           <code class="prod-path break-all text-[13px] text-[color:var(--muted)]">{{ it.rel }}</code>
           <span class="prod-state text-[13px]" :class="'prod-st-' + it.state">{{ stateLabel(it.state) }}</span>
           <span class="spacer flex-1"></span>
-          <button class="mini" :disabled="prodViewBusy === prodKey(it)"
+          <UiButton :disabled="prodViewBusy === prodKey(it)"
                   @click="togglePreview(it)">
             {{ prodView[prodKey(it)] ? "收起" : (prodViewBusy === prodKey(it) ? "读取中…" : "看一眼") }}
-          </button>
-          <button class="mini primary"
+          </UiButton>
+          <UiButton :variant="prodConfirm === prodKey(it) + '|approve' ? 'danger' : 'primary'"
                   :disabled="prodBusy === prodKey(it)"
-                  :class="{ danger: prodConfirm === prodKey(it) + '|approve' }"
                   :title="it.why || ''"
                   @click="decideProduct(it, 'approve')">
             {{ prodConfirm === prodKey(it) + "|approve" ? "确认批准？" : "批准" }}
-          </button>
-          <button class="mini" :disabled="prodBusy === prodKey(it)"
-                  @click="decideProduct(it, 'reject')">驳回</button>
+          </UiButton>
+          <UiButton :disabled="prodBusy === prodKey(it)"
+                  @click="decideProduct(it, 'reject')">驳回</UiButton>
         </div>
         <div v-if="prodView[prodKey(it)]" class="prod-view pb-2.5 pt-0">
           <div class="meta">{{ viewMeta(prodView[prodKey(it)]) }}</div>
@@ -668,10 +668,10 @@ onMounted(() => { loadProducts(); });
       <div class="ts-head row-wrap">
         <h4 class="m-0 text-[14px]">三份稿对照<span class="meta ml-1.5">（原稿 → 检查稿 → 润色稿）</span></h4>
         <span class="spacer flex-1"></span>
-        <button class="mini" :disabled="tsBusy" @click="toggleThreeState">
+        <UiButton :disabled="tsBusy" @click="toggleThreeState">
           {{ tsOpen ? (tsBusy ? "对照中…" : "收起") : "看哪一段被删" }}
-        </button>
-        <button v-if="tsOpen" class="mini" :disabled="tsBusy" @click="loadThreeState">重算</button>
+        </UiButton>
+        <UiButton v-if="tsOpen" :disabled="tsBusy" @click="loadThreeState">重算</UiButton>
       </div>
       <div class="meta ts-note my-1.5 leading-[1.7]">
         三份稿逐段对齐，看每一段是在检查那步没的、还是润色那步没的。
@@ -722,9 +722,9 @@ onMounted(() => { loadProducts(); });
       <div class="ts-head row-wrap">
         <h4 class="m-0 text-[14px]">读不通的句子<span class="meta ml-1.5">（不花钱，只看句子结构）</span></h4>
         <span class="spacer flex-1"></span>
-        <button class="mini" :disabled="urBusy" @click="toggleUnreadable">
+        <UiButton :disabled="urBusy" @click="toggleUnreadable">
           {{ urOpen ? (urBusy ? "扫描中…" : "收起") : "扫一遍" }}
-        </button>
+        </UiButton>
       </div>
       <div class="meta ts-note my-1.5 leading-[1.7]">
         找<b>没头没尾的句子</b>：单独成句的一个字、“包括 / 除了 / 对于……”后面没有主句的半句话。
@@ -759,9 +759,9 @@ onMounted(() => { loadProducts(); });
       <div class="ts-head row-wrap">
         <h4 class="m-0 text-[14px]">这章干成它该干的事了吗<span class="meta ml-1.5">（对照章大纲，不花钱）</span></h4>
         <span class="spacer flex-1"></span>
-        <button class="mini" :disabled="cfBusy" @click="toggleChapterFunction">
+        <UiButton :disabled="cfBusy" @click="toggleChapterFunction">
           {{ cfOpen ? (cfBusy ? "核查中…" : "收起") : "查一遍" }}
-        </button>
+        </UiButton>
       </div>
       <div class="meta ts-note my-1.5 leading-[1.7]">
         拿章节大纲对正文：<b>涉及角色 / 场景</b>是硬要求；事件 / 钩子只比人名地名与编号 ——
@@ -837,9 +837,9 @@ onMounted(() => { loadProducts(); });
             <span class="stat-pending text-[color:var(--warn)]">待定 {{ pendingCount }}</span>
           </div>
           <div class="decision-actions flex gap-1.5">
-            <button class="mini" @click="acceptAll">全接受</button>
-            <button class="mini" @click="ignoreAll">全忽略</button>
-            <button class="mini" @click="resetDecisions">重置</button>
+            <UiButton @click="acceptAll">全接受</UiButton>
+            <UiButton @click="ignoreAll">全忽略</UiButton>
+            <UiButton @click="resetDecisions">重置</UiButton>
           </div>
         </div>
       </section>
@@ -869,25 +869,21 @@ onMounted(() => { loadProducts(); });
               建议：{{ f.suggested_action }}
             </div>
             <div class="finding-actions flex flex-wrap items-center gap-1.5">
-              <button
-                class="mini"
-                :class="{ primary: decisions[`${c.n}_${f.id}`]?.action === 'accept' }"
+              <UiButton
+                :variant="decisions[`${c.n}_${f.id}`]?.action === 'accept' ? 'primary' : 'default'"
                 @click="setDecision(c.n, f.id, 'accept')"
-              >接受</button>
-              <button
-                class="mini"
-                :class="{ danger: decisions[`${c.n}_${f.id}`]?.action === 'ignore' }"
+              >接受</UiButton>
+              <UiButton
+                :variant="decisions[`${c.n}_${f.id}`]?.action === 'ignore' ? 'danger-ghost' : 'default'"
                 @click="setDecision(c.n, f.id, 'ignore')"
-              >忽略</button>
-              <button
-                class="mini"
+              >忽略</UiButton>
+              <UiButton
                 @click="toggleComment(c.n, f.id)"
-              >💬</button>
-              <button
-                class="mini"
+              >💬</UiButton>
+              <UiButton
                 @click="goToRefine(c.n)"
                 title="打开段落级精修"
-              >✏️ 精修</button>
+              >✏️ 精修</UiButton>
               <input
                 v-if="decisions[`${c.n}_${f.id}`]?.action === 'accept'"
                 v-model="decisions[`${c.n}_${f.id}`].feedback"
@@ -907,7 +903,7 @@ onMounted(() => { loadProducts(); });
               <div v-if="!commenting[`${c.n}_${f.id}`] && commentDraftPending(c.n, f.id)"
                    class="comment-draft-hint mt-2 flex flex-wrap items-center gap-2">
                 <span class="pill draft border border-[color:var(--warn)] bg-[color-mix(in_srgb,var(--warn)_24%,var(--field))] font-semibold text-[color:var(--ink-warn)]">有草稿，还没发送</span>
-                <button class="mini" @click="toggleComment(c.n, f.id)">继续写</button>
+                <UiButton @click="toggleComment(c.n, f.id)">继续写</UiButton>
               </div>
               <div v-if="commenting[`${c.n}_${f.id}`]" class="comment-input-row mt-2 flex gap-2">
                 <input
@@ -917,8 +913,8 @@ onMounted(() => { loadProducts(); });
                   @input="keepCommentDraft(c.n, f.id)"
                   @keyup.enter="submitComment(c.n, f.id)"
                 />
-                <button class="mini primary" @click="submitComment(c.n, f.id)">发送</button>
-                <button class="mini" @click="closeComment(c.n, f.id)">收起（留着草稿）</button>
+                <UiButton variant="primary" @click="submitComment(c.n, f.id)">发送</UiButton>
+                <UiButton @click="closeComment(c.n, f.id)">收起（留着草稿）</UiButton>
               </div>
             </div>
           </div>
@@ -938,17 +934,17 @@ onMounted(() => { loadProducts(); });
 
       <!-- 底部操作 -->
       <section class="card bottom-actions flex items-center gap-2.5">
-        <button class="mini primary" :disabled="saving || !hasDecision" @click="saveDecisions()">
+        <UiButton variant="primary" :disabled="saving || !hasDecision" @click="saveDecisions()">
           {{ saving ? "保存中…" : "保存决策" }}
-        </button>
-        <button
-          class="mini primary"
+        </UiButton>
+        <UiButton
+          variant="primary"
           :disabled="running || !hasDecision || props.selfEngine"
           :title="props.selfEngine ? '当前引擎是自任务（engine: self，不调模型），批量精修要逐个调用模型。切到 direct / DSH 再用。' : ''"
           @click="runBatchRefine"
         >
           {{ running ? "精修中…" : "运行批量精修" }}
-        </button>
+        </UiButton>
         <span class="hint text-[13px] text-[color:var(--muted)]">
           决策已保存（下次打开这份报告还在）<template v-if="decisionsDirty"> ·
             <b>有改动未保存，运行精修时会自动先保存</b></template>

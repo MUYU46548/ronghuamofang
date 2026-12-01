@@ -34,6 +34,7 @@
 import { ref, computed, onMounted, onUnmounted, nextTick, watch } from "vue";
 import { charDiff, splitParagraphs } from "./diff.js";
 import { humanError } from "./humanError.js";
+import UiButton from "./components/ui/UiButton.vue";
 
 const props = defineProps({
   api: { type: Function, required: true },
@@ -1181,37 +1182,37 @@ onUnmounted(() => {
                 @click="switchMode('batch')">{{ ann.drifted }} 条批注位置变了</button>
         <!-- 选中态要有两种证据（2026-11-08，0.9.1 验收第 14 条）：样式（.mini.on 实心强调色）
              + aria-pressed。此前只剩 :hover 的一点色差，作者点四次也不知道选没选中。 -->
-        <button class="btn" :disabled="refining" :class="{ 'btn-on': mode === 'edit' }"
-                :aria-pressed="mode === 'edit'" @click="switchMode('edit')">编辑</button>
+        <UiButton :variant="mode === 'edit' ? 'on' : 'default'" :disabled="refining"
+                :aria-pressed="mode === 'edit'" @click="switchMode('edit')">编辑</UiButton>
         <!-- 阅读模式（2026-11-05）：只读正文 + 设定名高亮，点名字看卡。
              单开一个模式而不是把 textarea 换成富文本：输入法/撤销不能牺牲。 -->
-        <button class="btn" :disabled="refining" :class="{ 'btn-on': mode === 'read' }"
+        <UiButton :variant="mode === 'read' ? 'on' : 'default'" :disabled="refining"
                 :aria-pressed="mode === 'read'"
                 :title="'只读正文，设定名可点（' + (settingLoad.count || 0) + ' 张卡）'"
-                @click="switchMode('read')">阅读</button>
-        <button class="btn" :disabled="refining" :class="{ 'btn-on': mode === 'batch' }"
+                @click="switchMode('read')">阅读</UiButton>
+        <UiButton :variant="mode === 'batch' ? 'on' : 'default'" :disabled="refining"
                 :aria-pressed="mode === 'batch'"
                 :title="canBatch ? '按段落挑选并提意见，让模型只重写这一段' : '批注只在当前层开放'"
-                @click="switchMode('batch')">段落批注</button>
+                @click="switchMode('batch')">段落批注</UiButton>
         <span class="spacer"></span>
         <!-- 纯净阅读（总账 F1）：一键关掉全部行内标记，正文与成稿完全一致。
              只在阅读态出现 —— 编辑态的标记是“要改的东西”，不该被藏。 -->
-        <button v-if="mode === 'read'" class="btn" :class="{ 'btn-on': pureRead }"
+        <UiButton v-if="mode === 'read'" :variant="pureRead ? 'on' : 'default'"
                 :aria-pressed="pureRead"
                 :title="pureRead ? '现在没有任何标记（复制出去的也是干净正文）' : '关掉全部行内标记，只看正文'"
-                @click="pureRead = !pureRead">{{ pureRead ? "显示标记" : "纯净阅读" }}</button>
+                @click="pureRead = !pureRead">{{ pureRead ? "显示标记" : "纯净阅读" }}</UiButton>
         <!-- 侧栏开关（B7）：内联时默认收起，正文优先；点名字看卡会自动展开它。
              批注态禁用 —— 批注框在侧栏里，收起它等于把唯一入口收没了。 -->
-        <button v-if="embedded && mode !== 'edit'" class="btn" :class="{ 'btn-on': sideOpen }"
+        <UiButton v-if="embedded && mode !== 'edit'" :variant="sideOpen ? 'on' : 'default'"
                 :disabled="mode === 'batch'"
                 :title="mode === 'batch' ? '批注框在侧栏里，这一态不能收'
                        : (sideOpen ? '收起侧栏，正文更宽' : '展开侧栏（设定卡 / 这一层 / 段落批注框）')"
-                @click="toggleSide">{{ sideOpen ? "收起侧栏" : "侧栏" }}</button>
-        <button class="btn btn-primary" :disabled="!dirty || busy" @click="save">
+                @click="toggleSide">{{ sideOpen ? "收起侧栏" : "侧栏" }}</UiButton>
+        <UiButton variant="primary" :disabled="!dirty || busy" @click="save">
           {{ busy ? "保存中…" : "保存" }}
-        </button>
-        <button class="btn" :disabled="busy" @click="loadContent">重新加载</button>
-        <button v-if="!embedded" class="btn btn-ghost" @click="tryClose">关闭</button>
+        </UiButton>
+        <UiButton :disabled="busy" @click="loadContent">重新加载</UiButton>
+        <UiButton v-if="!embedded" variant="ghost" @click="tryClose">关闭</UiButton>
         </div>
       </div>
 
@@ -1223,7 +1224,7 @@ onUnmounted(() => {
           <div class="ce-dispatch-head flex items-center gap-2 py-2.5 px-3.5 text-[13px]">
             <b>派单确认 · 第 {{ n }} 章 {{ layerLabel }}</b>
             <span class="spacer"></span>
-            <button class="btn btn-ghost" @click="dispatch = null">取消</button>
+            <UiButton variant="ghost" @click="dispatch = null">取消</UiButton>
           </div>
           <div class="ce-dispatch-body overflow-y-auto py-3 px-3.5 flex flex-col gap-3.5">
             <div class="ce-dispatch-sect">
@@ -1269,8 +1270,8 @@ onUnmounted(() => {
           </div>
           <div class="ce-dispatch-foot flex items-center gap-2 py-2.5 px-3.5 flex-wrap">
             <span class="ce-dispatch-warn flex-1 min-w-[180px] text-[12px] text-[color:var(--warn)] leading-[1.5]">执行接口还没接（总账 F7）。现在能先拿走任务书，用 CLI / DSH 跑同一份。</span>
-            <button class="btn" @click="copyTaskBook">复制任务书</button>
-            <button class="btn btn-primary" disabled title="这一步还没接上，见总账 F7">派单执行（未接）</button>
+            <UiButton @click="copyTaskBook">复制任务书</UiButton>
+            <UiButton variant="primary" disabled title="这一步还没接上，见总账 F7">派单执行（未接）</UiButton>
           </div>
         </div>
       </div>
@@ -1279,8 +1280,8 @@ onUnmounted(() => {
         <span class="ce-selbar-no text-[12px] text-[color:var(--warn)] whitespace-nowrap">第 {{ sel.para + 1 }} 段</span>
         <input v-model="selNote" class="ce-selbar-in w-[200px] h-[26px] rounded-[6px] border border-solid border-[color:var(--border)] bg-[var(--field)] text-[color:var(--ink)] text-[13px] py-0 px-2" placeholder="这段要改什么？回车记下"
                @keyup.enter="addSelNote" />
-        <button class="btn btn-primary" :disabled="selBusy" @click="addSelNote">记下</button>
-        <button class="btn btn-ghost" title="关掉" @click="clearSel">×</button>
+        <UiButton variant="primary" :disabled="selBusy" @click="addSelNote">记下</UiButton>
+        <UiButton variant="ghost" title="关掉" @click="clearSel">×</UiButton>
       </div>
 
       <div v-if="loading" class="ce-empty">读取中…</div>
@@ -1382,10 +1383,10 @@ onUnmounted(() => {
                   <span class="ce-cand-note text-[12px] text-[color:var(--muted)]">{{ it.note }}</span>
                   <div class="ce-cand-after text-[color:var(--ink)] max-h-24 overflow-auto py-1.5 px-[7px] rounded-[6px] bg-[color-mix(in_srgb,_var(--ok)_8%,_transparent)]">{{ it.after }}</div>
                   <div class="ce-cand-acts flex gap-1.5 items-center flex-wrap">
-                    <button class="btn btn-primary" :disabled="it.status !== 'open'"
-                            @click="adoptCand(it)">采用</button>
-                    <button class="btn" :disabled="it.status !== 'open'"
-                            @click="rejectCand(it)">驳回</button>
+                    <UiButton variant="primary" :disabled="it.status !== 'open'"
+                            @click="adoptCand(it)">采用</UiButton>
+                    <UiButton :disabled="it.status !== 'open'"
+                            @click="rejectCand(it)">驳回</UiButton>
                     <span v-if="it.status !== 'open'" class="ce-cand-st text-[12px] text-[color:var(--muted)]">
                       {{ it.status === "adopted" ? "已采用" : "已驳回" }}
                     </span>
@@ -1393,8 +1394,8 @@ onUnmounted(() => {
                 </div>
               </div>
               <div class="ce-queue-foot mt-auto text-[12px] text-[color:var(--muted)] leading-[1.6]">
-                <button class="btn btn-primary ce-queue-send w-full" :disabled="!annOpen.length"
-                        @click="openDispatch">派单改写（{{ annOpen.length }} 段）</button>
+                <UiButton variant="primary" class="ce-queue-send w-full" :disabled="!annOpen.length"
+                        @click="openDispatch">派单改写（{{ annOpen.length }} 段）</UiButton>
                 <span class="ce-queue-hint text-[12px] text-[color:var(--muted)] leading-[1.5]">一次调用改多段：分 3 次调用的钱，一次花完。</span>
               </div>
             </div>
