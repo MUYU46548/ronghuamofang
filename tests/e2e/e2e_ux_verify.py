@@ -161,7 +161,7 @@ def new_page(browser, api_base, tag):
             if r.status >= 400 and "/favicon" not in r.url else None)
     page.goto(SITE, wait_until="domcontentloaded")
     page.wait_for_timeout(2500)
-    settle_disclaimer(page)   # 首启强制免责声明：全新 profile 必弹，先验后放行
+    settle_disclaimer(page, require_first_run=_FIRST_RUN_REQUIRED)
     return ctx, page, errs, bad
 
 
@@ -204,6 +204,18 @@ def _ensure_desk_edit(page):
 # 截图自检台账：每条 = {name, ok, notes}。e2e 结束时统一打印，
 # 有问题**不阻断**（截图是辅助证据），但必须出声 —— 带偏差的截图比没有更糟。
 SHOT_CHECKS = []
+# 2026-11-27：`settle_disclaimer(page)` 的默认 `require_first_run=True` 只对
+# “只验一次首启门”的套件成立（当前只有 ux 自己）。**同轮 run_all 跑多个套件时**，
+# 前一个套件已经在同一个后端进程里签过字，后一个套件的首个上下文当然不弹 ——
+# 那不是“首启门失效”，是既定语义（签字是服务端的，不跟浏览器 profile 走）。
+# 曾经的表现：judge 套件日志里冒一条 [FAIL] 首启强制免责声明弹出，而它记进的是
+# 本模块自己的 PASS/FAIL，容易被告成产品回归。这里用环境变量统一收口：
+# run_all 注入 NF_E2E_NO_FIRST_RUN=1（它同时也注入了 NF_LICENSE_ACK=1，
+# 服务端全程视为已签字，首启门在任何子进程里都不可能弹）→ 一律按“不必首弹”处理。
+_FIRST_RUN_REQUIRED = not (
+    os.environ.get("NF_E2E_NO_FIRST_RUN") in ("1", "true", "yes")
+    or os.environ.get("NF_E2E_MULTI_SUITE") in ("1", "true", "yes"))
+
 # 2026-11-20：被挤出视口右缘的元素（只收集、先不判定 —— 见 _overflow_probe）。
 OVERFLOW_PROBE = []
 

@@ -12,6 +12,7 @@ import { ref, computed, onMounted, nextTick } from "vue";
 import { API } from "./apiBase.js";
 import { postJSON } from "./guiApi.js";
 import JudgeEvents from "./JudgeEvents.vue";
+import UiButton from "./components/ui/UiButton.vue";
 
 // archived：归档搬空了工作区 —— 外层要重载项目列表/阶段/章节（2026-10-31）
 const emit = defineEmits(["say", "archived", "goto-paragraph", "open-discuss"]);
@@ -465,13 +466,13 @@ onMounted(loadReport);
         <span v-if="report && report.exists" class="meta">
           v{{ report.caliber.version }} · {{ report.run.at }}
         </span>
-        <button class="mini primary" :disabled="busy" @click="runBacktest">
-          {{ report && report.exists ? "重跑判定" : "开始回测" }}</button>
-        <button class="mini" :disabled="busy" @click="openCaliber">改标准</button>
-        <button class="mini" :disabled="busy" @click="jumpJ22"
-                title="“这一章发生的事改变了什么”那几类（人物处境/信息占有/关系/目标…）就在这里加删改">事件分类表</button>
-        <button class="mini" :disabled="busy || !report || !report.exists"
-                @click="exportList">导出清单</button>
+        <UiButton variant="primary" :disabled="busy" @click="runBacktest">
+          {{ report && report.exists ? "重跑判定" : "开始回测" }}</UiButton>
+        <UiButton :disabled="busy" @click="openCaliber">改标准</UiButton>
+        <UiButton :disabled="busy" @click="jumpJ22"
+                title="“这一章发生的事改变了什么”那几类（人物处境/信息占有/关系/目标…）就在这里加删改">事件分类表</UiButton>
+        <UiButton :disabled="busy || !report || !report.exists"
+                @click="exportList">导出清单</UiButton>
       </div>
       <div class="judge-notice my-1.5 text-[13px] text-[color:var(--warn)]">{{ noticeA }} · {{ noticeB }}</div>
       <!-- R18 证据分级：能力证据 / demo 证据必须分开说，不许混 -->
@@ -496,10 +497,10 @@ onMounted(loadReport);
       <div v-if="bookReject" class="judge-bookreject my-2 rounded-lg border border-l-[3px] border-[color:var(--warn)] bg-[color:var(--field-dim)] px-3 py-2.5 text-[13px] leading-[1.8] text-[color:var(--ink)]">
         <b>你已否掉整本</b>：{{ bookReject.reason }}
         <span class="meta">（{{ bookReject.at }}）</span>
-        <button class="mini" :disabled="rejectBusy" @click="clearBookReject">撤销</button>
-        <button class="mini" :disabled="archiveBusy" @click="archiveBook">
+        <UiButton :disabled="rejectBusy" @click="clearBookReject">撤销</UiButton>
+        <UiButton :disabled="archiveBusy" @click="archiveBook">
           {{ archiveBusy ? "归档中…" : "归档这本书" }}
-        </button>
+        </UiButton>
         <div class="meta">这是一条判断记录，不会删除或改动任何稿件。
           归档 = 整本搬进书档区（同样不删），之后由你决定恢复还是删除。</div>
       </div>
@@ -543,7 +544,7 @@ onMounted(loadReport);
               <span v-if="(c.defect_count || 0) > 3" class="meta">
                 再看 {{ c.defect_count - 3 }} 处</span>
             </td>
-            <td><button class="mini" @click="openChapter(c.chapter)">看这章</button></td>
+            <td><UiButton @click="openChapter(c.chapter)">看这章</UiButton></td>
           </tr>
         </tbody>
       </table>
@@ -558,16 +559,16 @@ onMounted(loadReport);
           <input v-model="rejectReason" class="judge-reject-input flex-1 rounded-[7px] border border-[color:var(--border)] bg-[color:var(--card)] px-2 py-1.5 text-[13px] text-[color:var(--ink)] focus:outline focus:outline-1 focus:outline-[color:var(--accent)]"
                  placeholder="为什么不行（至少 8 个字 —— 半年后你得看得懂当时为什么）"
                  @keyup.enter="submitBookReject" />
-          <button class="mini" :disabled="rejectBusy || rejectReason.trim().length < 8"
-                  @click="submitBookReject">记下这个判断</button>
+          <UiButton :disabled="rejectBusy || rejectReason.trim().length < 8"
+                  @click="submitBookReject">记下这个判断</UiButton>
         </div>
         <div class="meta">只落一条记录（理由 + 时间），<b>不会删除或改动任何稿件</b>。
           之后可以撤销，旧记录留在历史里。</div>
         <div class="judge-archive-row">
           <span class="meta">不再改这本了 →</span>
-          <button class="mini" :disabled="archiveBusy" @click="archiveBook">
+          <UiButton :disabled="archiveBusy" @click="archiveBook">
             {{ archiveBusy ? "归档中…" : "归档这本书" }}
-          </button>
+          </UiButton>
           <span class="meta">搬进书档区，<b>不删任何东西</b>；之后恢复或删除都由你决定。</span>
         </div>
       </div>
@@ -576,10 +577,10 @@ onMounted(loadReport);
     <!-- 单章详情（I2 + I3） -->
     <template v-else-if="view === 'detail' && detail">
       <div class="judge-bar flex flex-wrap items-center gap-2.5">
-        <button class="mini" @click="view = 'report'">← 回整本</button>
+        <UiButton @click="view = 'report'">← 回整本</UiButton>
         <b>第 {{ detail.chapter }} 章</b>
-        <button class="mini" @click="openCompare" title="原文 / 检查稿 / 润色稿并排">
-          三稿对照</button>
+        <UiButton @click="openCompare" title="原文 / 检查稿 / 润色稿并排">
+          三稿对照</UiButton>
         <span :class="verdictClass(detail.verdict)">{{ verdictText(detail.verdict) }}</span>
         <span class="meta">这章有 {{ detail.defect_count }} 处要改</span>
         <span class="spacer"></span>
@@ -624,9 +625,9 @@ onMounted(loadReport);
           </div>
           <div class="meta judge-third-why px-0 pb-1 pl-0.5">理由：{{ p.reason }}</div>
           <div class="judge-do mt-1 flex flex-wrap items-center gap-1.5">
-            <button class="mini primary" :disabled="busy" @click="settleFeeling(p, 'accept')">采纳</button>
-            <button class="mini" :disabled="busy" @click="openFeelEditor(p, 'override')">推翻…</button>
-            <button class="mini" :disabled="busy" @click="openFeelEditor(p, 'reject')">驳回…</button>
+            <UiButton variant="primary" :disabled="busy" @click="settleFeeling(p, 'accept')">采纳</UiButton>
+            <UiButton :disabled="busy" @click="openFeelEditor(p, 'override')">推翻…</UiButton>
+            <UiButton :disabled="busy" @click="openFeelEditor(p, 'reject')">驳回…</UiButton>
           </div>
           <div v-if="feelOpen === p.id" class="judge-do mt-1 flex flex-wrap items-center gap-1.5">
             <select v-if="feelAction === 'override'" v-model="feelPick" class="judge-ev-class rounded-md border border-[color:var(--border)] bg-[color:var(--field)] text-[color:var(--ink)]">
@@ -635,8 +636,8 @@ onMounted(loadReport);
               <option>拿不准</option>
             </select>
             <input v-model="feelWhy" class="judge-reason min-w-[160px] flex-1 rounded-md border border-[color:var(--border)] bg-[color:var(--field)] px-2 py-[3px] text-[color:var(--ink)]" placeholder="理由（至少 4 个字）" />
-            <button class="mini primary" :disabled="busy" @click="confirmFeel(p)">确定</button>
-            <button class="mini" @click="feelOpen = null">取消</button>
+            <UiButton variant="primary" :disabled="busy" @click="confirmFeel(p)">确定</UiButton>
+            <UiButton @click="feelOpen = null">取消</UiButton>
           </div>
         </div>
       </div>
@@ -656,20 +657,20 @@ onMounted(loadReport);
               <div><b>为什么</b>：{{ d.why }}</div>
               <div><b>你怎么办</b>：{{ d.fix_type }}</div>
               <div class="judge-do mt-1 flex flex-wrap items-center gap-1.5">
-                <button class="mini" :class="{ primary: feel === '打中了' }" @click="feel = '打中了'">打中了</button>
-                <button class="mini" :class="{ primary: feel === '没打中' }" @click="feel = '没打中'">没打中</button>
-                <button class="mini" :class="{ primary: feel === '拿不准' }" @click="feel = '拿不准'">拿不准</button>
+                <UiButton :variant="feel === '打中了' ? 'primary' : 'default'" @click="feel = '打中了'">打中了</UiButton>
+                <UiButton :variant="feel === '没打中' ? 'primary' : 'default'" @click="feel = '没打中'">没打中</UiButton>
+                <UiButton :variant="feel === '拿不准' ? 'primary' : 'default'" @click="feel = '拿不准'">拿不准</UiButton>
                 <input v-model="note" class="judge-reason min-w-[160px] flex-1 rounded-md border border-[color:var(--border)] bg-[color:var(--field)] px-2 py-[3px] text-[color:var(--ink)]" placeholder="一句理由（必填）" />
-                <button class="mini primary" :disabled="busy" @click="saveSentence(d)">记录裁定</button>
-                <button class="mini" v-if="d.paragraph_index"
+                <UiButton variant="primary" :disabled="busy" @click="saveSentence(d)">记录裁定</UiButton>
+                <UiButton v-if="d.paragraph_index"
                         @click="gotoParagraph(d.paragraph_index)"
-                        title="带着这一段去段落精修工作台自己改">去精修这一段</button>
+                        title="带着这一段去段落精修工作台自己改">去精修这一段</UiButton>
                 <!-- C16（2026-11-16）：缺陷单原来只能"改"或"去看"，不能"商量"。
                      讨论的入口只长在章节页签的讨论面板里，作者得自己再开一次题、
                      再抄一遍判据号与原句。这里把三样东西（章号 / 判据号 / 引文）
                      直接带过去当开题上下文。 -->
-                <button class="mini" @click="emitDiscuss(d)"
-                        title="就这一条开一个讨论：带上章号、检查项与原句">就这条开讨论</button>
+                <UiButton @click="emitDiscuss(d)"
+                        title="就这一条开一个讨论：带上章号、检查项与原句">就这条开讨论</UiButton>
               </div>
             </div>
           </div>
@@ -693,7 +694,7 @@ onMounted(loadReport);
     <!-- I6 三稿对照：原文 / 检查稿 / 润色稿 -->
     <template v-else-if="view === 'compare' && compareData">
       <div class="judge-bar flex flex-wrap items-center gap-2.5">
-        <button class="mini" @click="view = 'detail'">← 回单章</button>
+        <UiButton @click="view = 'detail'">← 回单章</UiButton>
         <b>第 {{ compareData.chapter }} 章 · 三稿对照</b>
         <span class="meta" v-if="compareData.destroy && compareData.destroy.shrink">
           缩减：原→检
@@ -737,12 +738,12 @@ onMounted(loadReport);
     <!-- 合格标准（I4 精简版） -->
     <template v-else-if="view === 'caliber' && caliber">
       <div class="judge-bar flex flex-wrap items-center gap-2.5">
-        <button class="mini" @click="view = 'report'">← 回整本</button>
+        <UiButton @click="view = 'report'">← 回整本</UiButton>
         <b>合格标准</b>
         <span class="meta">现在生效：第 {{ caliber.version }} 版（{{ caliber.fingerprint }}）</span>
         <span class="spacer"></span>
-        <button class="mini" @click="jumpJ22" title="滚到 J22 事件分类表：勾选事件时那几类就是这张表">跳到事件分类表</button>
-        <button class="mini primary" :disabled="busy" @click="saveCaliber">保存（产新版本）</button>
+        <UiButton @click="jumpJ22" title="滚到 J22 事件分类表：勾选事件时那几类就是这张表">跳到事件分类表</UiButton>
+        <UiButton variant="primary" :disabled="busy" @click="saveCaliber">保存（产新版本）</UiButton>
       </div>
       <div class="judge-notice my-1.5 text-[13px] text-[color:var(--warn)]">改标准会产新版本，旧结论保留为历史；改完要在报告页点“重跑判定”。</div>
       <!-- M4 迁移（2026-11-04）：老表没有“产出方”。补登记是显式动作、产新版本。 -->
@@ -755,7 +756,7 @@ onMounted(loadReport);
           </template>
         </div>
         <div class="meta">补登记只补“谁产的 / 谁终裁”，不改任何界线；产新版本，旧版进 history。</div>
-        <button class="mini primary" :disabled="busy" @click="upgradeCaliber">补登记产出方</button>
+        <UiButton variant="primary" :disabled="busy" @click="upgradeCaliber">补登记产出方</UiButton>
       </div>
       <!-- R06 影响面预览：改数字立刻算，但点“保存”之前一个字都不写 -->
       <div v-if="preview" class="judge-preview my-1.5 rounded-lg border border-dashed border-[color:var(--accent)] px-2.5 py-1.5 text-[13px]">
@@ -784,10 +785,10 @@ onMounted(loadReport);
                          @input="onCalChange" />
                   <input v-model="row.eg" class="judge-cal-input w-[120px] rounded-md border border-[color:var(--border)] bg-[color:var(--field)] px-1.5 py-0.5 text-[color:var(--ink)]" placeholder="一句例子（可空）"
                          @input="onCalChange" />
-                  <button class="mini" title="删掉这一类" @click="removeEventClass(i)">删</button>
+                  <UiButton title="删掉这一类" @click="removeEventClass(i)">删</UiButton>
                 </div>
                 <div class="meta">勾选事件时“它改变了什么”就按这张表出选项；判定只认表里的名字。</div>
-                <button class="mini" @click="addEventClass">＋ 加一类</button>
+                <UiButton @click="addEventClass">＋ 加一类</UiButton>
               </div>
               <input v-else-if="c.editable" v-model="calEdit[c.id]" class="judge-cal-input w-[120px] rounded-md border border-[color:var(--border)] bg-[color:var(--field)] px-1.5 py-0.5 text-[color:var(--ink)]"
                      @input="onCalChange" />

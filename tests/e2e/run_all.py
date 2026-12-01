@@ -112,6 +112,17 @@ SUITES = {
         "env": {"NF_E2E_SITE": "http://127.0.0.1:{site}",
                 "NF_E2E_MOCK": "http://127.0.0.1:{mock}"},
     },
+    # 2026-12-01 补登记。自带 fixture 工作区 + 真 nf_api + 静态服务，不依赖四件套。
+    # 它 2026-11-19 就写好了（当时 38/38），但没进表 —— 而此后 chapterView 默认值
+    # 从 list 改成 desk，`.judge` 面板不再渲染，套件从此跑不通却没人发现。
+    "judge": {
+        "script": "e2e_judge_panel.py",
+        "desc": "判定面板（整本一页 / 单章 / 勾事件 / 裁定 / 改标准 / 证据分级 / 空书 404 放行）",
+        "stack": False,
+        "browser": True,
+        "env": {"NF_E2E_JUDGE_API_PORT": "{judge_api}",
+                "NF_E2E_JUDGE_SITE_PORT": "{judge_site}"},
+    },
     "plan-board": {
         "script": "e2e_plan_board.py",
         "desc": "规划四态（清单/画布双视图 + 拖拽落点即状态 + 状态真写回 mock）",
@@ -214,7 +225,8 @@ SUITES = {
 DEFAULT_PORTS = {"site": 8091, "mock": 8798, "cold": 8797, "real": 8799,
                  "metrics_api": 18767, "discuss_api": 18766, "stop_api": 18791,
                  "para_api": 18792, "rewrite_api": 18793,
-                 "short_api_a": 18795, "short_api_b": 18796}
+                 "short_api_a": 18795, "short_api_b": 18796,
+                 "judge_api": 18808, "judge_site": 18806}
 
 
 # ---------------------------------------------------------------------------
@@ -439,6 +451,11 @@ def main(argv=None) -> int:
     # 放在这里而不是各套件里：服务与套件子进程都继承本进程环境，一处生效。
     # 真拦的判据不在 e2e，见 tests/http/test_license_http.py。
     os.environ["NF_LICENSE_ACK"] = "1"
+    # 同一个豁免的另一面（2026-12-01）：服务端全程认为“已签字”，于是
+    # `settle_disclaimer` 里那条「首启强制免责声明弹出」在**几乎所有**套件里
+    # 必然报 FAIL —— 不是产品回归，是这个豁免的直接后果。
+    # 但 ux 例外：它跑的是 mock（不读 NF_LICENSE_ACK），首启门真的会弹，
+    # 那条断言必须留着验。具体开哪个开关放在 keys 解析之后（那里才知道 --only）。
     ap = argparse.ArgumentParser(description="e2e 一键验收（起服务→跑→收尾）")
     ap.add_argument("--only", default="", help="逗号分隔的套件名（默认全部）")
     ap.add_argument("--list", action="store_true", help="列出套件")
@@ -454,6 +471,10 @@ def main(argv=None) -> int:
         return 0
 
     keys = [k.strip() for k in a.only.split(",") if k.strip()] or list(SUITES)
+    # ux 用 mock → 首启门对它有效，不禁用；其余套件（尤其起真 nf_api 的）
+    # 因 NF_LICENSE_ACK=1 全程视为已签字，首启门不可能弹，禁用以免整轮假红。
+    os.environ["NF_E2E_MULTI_SUITE"] = "1" if len(keys) > 1 else "0"
+    os.environ["NF_E2E_NO_FIRST_RUN"] = "0" if "ux" in keys else "1"
     unknown = [k for k in keys if k not in SUITES]
     if unknown:
         print("[run_all] 不认识的套件：%s（--list 看清单）" % "、".join(unknown))

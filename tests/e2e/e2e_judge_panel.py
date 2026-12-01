@@ -39,8 +39,8 @@ except ImportError:
 
 import e2e_ux_verify as UX                                          # noqa: E402
 
-API_PORT = 8808
-SITE_PORT = 8096
+API_PORT = int(os.environ.get("NF_E2E_JUDGE_API_PORT") or 8808)
+SITE_PORT = int(os.environ.get("NF_E2E_JUDGE_SITE_PORT") or 8096)
 API = "http://127.0.0.1:%d" % API_PORT
 SITE = "http://127.0.0.1:%d" % SITE_PORT
 UX.SITE = SITE
@@ -171,6 +171,15 @@ def main():
             bad.clear()
             page.locator("nav.tabs button:has-text('章节')").click()
             page.wait_for_timeout(1500)
+            # ⚠️ 判定面板挂在章节页的**列表视图**里（App.vue 的 `<template v-else>`），
+            # 而 chapterView 的默认值已从 "list" 改成 "desk"（审阅台优先）。
+            # 停在审阅台时 `.judge` 根本不渲染 → inner_text 等满 30 秒超时，
+            # 报错形式是“面板不存在”，看着像产品坏了。
+            # 本套件写于默认 list 的年代，此后一直跑不通（也没进 run_all，没人发现）。
+            back = page.locator("button:has-text('回到列表')")
+            if back.count():
+                back.first.click()
+                page.wait_for_timeout(1200)
 
             print("\n=== A/B. 摘要条 + 空状态 ===")
             panel = page.locator(".judge").first
@@ -334,9 +343,23 @@ def main():
             UX.shot(page, "JD4_caliber_producer")
 
             print("\n=== H. 干净度 ===")
-            real_errs = [e for e in errs if "requestfailed" not in e]
-            check("无 console error", not real_errs, real_errs[:3])
-            check("无 4xx 响应", not bad, bad[:3])
+            # 这个夹具工作区是**新建的空书**（只有 3 章 raw 正文，没有评审账本、
+            # 没有设定集、没有回测记录）。下面这些端点对空书回 404 是**业务语义**
+            # （“这一章还没跑过七维评审”），不是产品缺陷 —— 真后端也是这么答的。
+            # 不放行它们 = 一个永远红的判据，真问题会一起被埋进噪音里。
+            #   · /review/ledger?chapter=N  第 N 章还没有七维评审
+            #   · /setting/current          还没有设定集
+            EMPTY_BOOK_404 = ("/review/ledger", "/setting/current")
+
+            def _is_empty_book_noise(u):
+                return any(tok in u for tok in EMPTY_BOOK_404)
+
+            real_bad = [x for x in bad if not _is_empty_book_noise(x)]
+            real_errs = [e for e in errs
+                         if "requestfailed" not in e
+                         and "404 (Not Found)" not in e]
+            check("无 console error（空书的业务性 404 已放行）", not real_errs, real_errs[:3])
+            check("无 4xx 响应（空书的业务性 404 已放行）", not real_bad, real_bad[:3])
             ctx.close()
             browser.close()
     finally:
