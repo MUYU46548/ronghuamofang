@@ -7104,8 +7104,8 @@ onUnmounted(() => {
         <span v-if="settingDirty" class="pill st-gate">已修改</span>
         <span v-if="settingExternalChange" class="pill st-warn">盘上已变</span>
         <span class="spacer"></span>
-        <button class="mini" @click="refreshSetting">刷新</button>
-        <button class="mini primary" :disabled="!settingDirty" @click="saveSetting">保存</button>
+        <UiButton  @click="refreshSetting">刷新</UiButton>
+        <UiButton variant="primary"  :disabled="!settingDirty" @click="saveSetting">保存</UiButton>
       </div>
 
       <div class="tabs-sub">
@@ -7140,7 +7140,7 @@ onUnmounted(() => {
         <div class="card-head">
           <h4>{{ { characters: '角色', world: '世界观', plot_fragments: '情节碎片', timeline: '时间线' }[settingTab] }}</h4>
           <span class="spacer"></span>
-          <button class="mini" @click="addSettingItem(settingTab)">+ 新增条目</button>
+          <UiButton  @click="addSettingItem(settingTab)">+ 新增条目</UiButton>
         </div>
 
         <div v-if="!settingItems(settingTab).length" class="empty">暂无条目</div>
@@ -7159,10 +7159,10 @@ onUnmounted(() => {
           </div>
           <span class="spacer"></span>
           <!-- 讨论（2026-11-05，试跑第 16 条）：想改这条设定时先商量，结论能写回状态 -->
-          <button class="mini" @click.stop="openEntryDiscuss(settingTab, item.name || '未命名',
+          <UiButton  @click.stop="openEntryDiscuss(settingTab, item.name || '未命名',
                     { characters: '角色', world: '世界观', concepts: '概念', timeline: '时间线' }[settingTab] || settingTab)"
-                  title="对这条开讨论：结论先单独存着，定稿后可写回设定集">讨论</button>
-          <button class="mini danger" @click.stop="removeSettingItem(settingTab, idx)">删除</button>
+                  title="对这条开讨论：结论先单独存着，定稿后可写回设定集">讨论</UiButton>
+          <UiButton variant="danger-ghost"  @click.stop="removeSettingItem(settingTab, idx)">删除</UiButton>
         </div>
       </div>
     </section>
@@ -7184,7 +7184,7 @@ onUnmounted(() => {
         <div class="drawer-head">
           <b>{{ settingEditor.item?.name || '编辑条目' }}</b>
           <span class="spacer"></span>
-          <button class="mini" @click="closeSettingEditor()">关闭</button>
+          <UiButton  @click="closeSettingEditor()">关闭</UiButton>
         </div>
         <div style="padding: 16px; max-height: 70vh; overflow-y: auto;">
           <label>名称 *</label>
@@ -7268,10 +7268,10 @@ onUnmounted(() => {
       <div class="card-head">
         <h3>审批收件箱</h3>
         <span v-if="gateJustHit" class="pill st-gate">刚到达</span>
-        <button class="mini" :class="{ primary: gateNotify }" @click="toggleGateNotify"
+        <UiButton  :variant="(gateNotify) ? 'primary' : 'default'" @click="toggleGateNotify"
                 title="审批门到达时弹通知；桌面版走主进程系统通知（OS 级），无需浏览器授权">
           🔔 通知 {{ gateNotify ? '已开' : '已关' }}
-        </button>
+        </UiButton>
         <span class="meta">{{ notifyChannelLabel() }} · 撞门自动跳转收件箱</span>
       </div>
       <div v-if="!pendingGates.length" class="empty">暂无待审项 —— 审批门只在阶段 {{ gateListText }}（判据：配置文件里的审批门与素材自主设置）。阶段 3（逐章大纲）不设审批门，产物在“大纲 / 分章”页签查看；其余阶段跑完直接进下一阶段</div>
@@ -7287,25 +7287,25 @@ onUnmounted(() => {
             分段 {{ segReview.approved }}/{{ segReview.total }}
           </span>
           <span class="spacer"></span>
-          <button class="mini primary" @click="approve(s.stage)"
-                  title="确认这一阶段的结果，并自动继续跑下一阶段；再遇到审批门会再停">确认放行并继续</button>
-          <button class="mini" @click="approve(s.stage, false, false)"
-                  title="只确认、先不跑。想先干别的事时用这个">只确认</button>
-          <button class="mini" v-if="s.stage === 2" @click="openOutlineTab">查看大纲结构</button>
-          <button class="mini" v-if="s.stage === 2" @click="openMultiDraftDlg">多版本对比</button>
-          <button class="mini" v-if="s.stage === 2" @click="refineOpen = true">精修意见</button>
-          <button class="mini" v-if="s.stage === 6" @click="gotoFromInbox('chapters'); loadChapters()">章节润色稿</button>
-          <button class="mini" v-if="s.stage === 6" @click="openRefineDiffDlg">逐章对比</button>
-          <button class="mini danger" @click="openReject(s.stage)">打回</button>
+          <UiButton variant="primary"  @click="approve(s.stage)"
+                  title="确认这一阶段的结果，并自动继续跑下一阶段；再遇到审批门会再停">确认放行并继续</UiButton>
+          <UiButton  @click="approve(s.stage, false, false)"
+                  title="只确认、先不跑。想先干别的事时用这个">只确认</UiButton>
+          <UiButton  v-if="s.stage === 2" @click="openOutlineTab">查看大纲结构</UiButton>
+          <UiButton  v-if="s.stage === 2" @click="openMultiDraftDlg">多版本对比</UiButton>
+          <UiButton  v-if="s.stage === 2" @click="refineOpen = true">精修意见</UiButton>
+          <UiButton  v-if="s.stage === 6" @click="gotoFromInbox('chapters'); loadChapters()">章节润色稿</UiButton>
+          <UiButton  v-if="s.stage === 6" @click="openRefineDiffDlg">逐章对比</UiButton>
+          <UiButton variant="danger-ghost"  @click="openReject(s.stage)">打回</UiButton>
         </div>
         <div class="gate-files">
-          <button class="mini" v-if="s.stage === 1" @click="preview('data/setting/setting.json')">设定集原文</button>
-          <button class="mini" v-if="s.stage === 1" @click="preview('data/setting/material_review.md')">素材检查报告</button>
-          <button class="mini" v-if="s.stage === 2" @click="preview('data/outline/global.md')">预览原文</button>
-          <button class="mini" v-if="s.stage === 2" @click="preview('data/outline/review_report.md')">检查报告</button>
+          <UiButton  v-if="s.stage === 1" @click="preview('data/setting/setting.json')">设定集原文</UiButton>
+          <UiButton  v-if="s.stage === 1" @click="preview('data/setting/material_review.md')">素材检查报告</UiButton>
+          <UiButton  v-if="s.stage === 2" @click="preview('data/outline/global.md')">预览原文</UiButton>
+          <UiButton  v-if="s.stage === 2" @click="preview('data/outline/review_report.md')">检查报告</UiButton>
           <!-- 阶段 4 的审稿门（2026-11-24 起要签字）：签之前最该看的就是这份报告 -->
-          <button class="mini" v-if="s.stage === 4" @click="preview('data/outline/review_report.md')">审稿报告</button>
-          <button class="mini" v-if="s.stage === 6" @click="preview('data/outline/polish_report.md')">润色检查报告</button>
+          <UiButton  v-if="s.stage === 4" @click="preview('data/outline/review_report.md')">审稿报告</UiButton>
+          <UiButton  v-if="s.stage === 6" @click="preview('data/outline/polish_report.md')">润色检查报告</UiButton>
         </div>
         <!-- 产物摘要（2026-10-24：改读后端 /gate/artifacts，目录阶段也给得出章节数/字数） -->
         <div v-if="gateArtifacts[s.stage] && gateArtifacts[s.stage].length" class="gate-artifacts">
@@ -7336,7 +7336,7 @@ onUnmounted(() => {
             </span>
             <span class="meta">点标题读该段 → 读完打勾；全部通过才放行阶段2</span>
             <span class="spacer"></span>
-            <button class="mini" @click="loadSegReview()">刷新</button>
+            <UiButton  @click="loadSegReview()">刷新</UiButton>
           </div>
           <div v-if="!segReview.gate_ok" class="seg-gate-msg">{{ segReview.gate_message }}</div>
           <div v-for="sg in segReview.segments" :key="sg.id"
@@ -7349,10 +7349,10 @@ onUnmounted(() => {
             <span class="pill" :class="sg.status === 'approved' ? 'st-done' : 'st-gate'">
               {{ sg.status === 'approved' ? '已通过' : '未通过' }}
             </span>
-            <button class="mini" :class="{ primary: sg.status !== 'approved' }"
+            <UiButton  :variant="(sg.status !== 'approved') ? 'primary' : 'default'"
                     @click="setSeg(sg.id, sg.status !== 'approved')">
               {{ sg.status === 'approved' ? '撤销' : '通过本段' }}
-            </button>
+            </UiButton>
             <div v-if="segOpenId === sg.id" class="seg-text">{{ sg.text }}</div>
           </div>
           <div v-if="segReview.invalidations" class="meta">
@@ -7372,7 +7372,7 @@ onUnmounted(() => {
           <button :class="{ on: costView === 'rates' }" @click="costView = 'rates'; loadRates()">定价</button>
         </div>
         <span class="spacer"></span>
-        <button class="mini" @click="refreshCosts" title="重新拉一次费用与用量">刷新</button>
+        <UiButton  @click="refreshCosts" title="重新拉一次费用与用量">刷新</UiButton>
       </div>
 
       <!-- 当前运行：实时花费 / 已用 token / 预算进度（每 2.5s 随 state 刷新） -->
@@ -7579,16 +7579,16 @@ onUnmounted(() => {
               <td><input v-model.number="rate.out" class="rate-input" type="number" step="0.01" /></td>
               <td><input v-model.number="rate.cache_read" class="rate-input" type="number" step="0.01" /></td>
               <td><span class="pill" :class="rate.source === 'custom' ? 'st-running' : 'st-done'">{{ rate.source === 'custom' ? '自定义' : '默认' }}</span></td>
-              <td><button class="mini" @click="removeRate(name)">删除</button></td>
+              <td><UiButton  @click="removeRate(name)">删除</UiButton></td>
             </tr>
           </tbody>
         </table>
         <div style="display: flex; gap: 8px; margin-top: 8px; align-items: center;">
           <input v-model="newRateName" placeholder="模型名称（如 deepseek-v4-pro）" class="rate-input" style="max-width: 240px;" />
-          <button class="mini" @click="addRate">+ 添加</button>
-          <button class="mini primary" @click="saveRates">保存定价</button>
-          <button class="mini" @click="loadRates">重置</button>
-          <button class="mini" @click="toggleImport">📋 批量导入</button>
+          <UiButton  @click="addRate">+ 添加</UiButton>
+          <UiButton variant="primary"  @click="saveRates">保存定价</UiButton>
+          <UiButton  @click="loadRates">重置</UiButton>
+          <UiButton  @click="toggleImport">📋 批量导入</UiButton>
         </div>
 
         <!-- 批量导入：粘贴整张价格表 → 解析预览 → 确认（只覆盖同名条目） -->
@@ -7601,9 +7601,9 @@ onUnmounted(() => {
           <textarea v-model="importText" class="rate-import-box" rows="6"
                     placeholder="kimi-k2.6  1.0  4.2  0.2&#10;deepseek-v4-pro  12  24  1"></textarea>
           <div style="display: flex; gap: 8px; margin-top: 6px; align-items: center;">
-            <button class="mini" @click="previewImport" :disabled="importBusy">解析预览</button>
-            <button class="mini primary" @click="confirmImport"
-                    :disabled="importBusy || !importReport || !importReport.ok">确认导入</button>
+            <UiButton  @click="previewImport" :disabled="importBusy">解析预览</UiButton>
+            <UiButton variant="primary"  @click="confirmImport"
+                    :disabled="importBusy || !importReport || !importReport.ok">确认导入</UiButton>
             <span class="meta" v-if="importReport">
               格式 {{ importReport.format }} · 解析出 {{ importReport.count }} 条
             </span>
