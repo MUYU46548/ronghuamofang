@@ -8721,10 +8721,8 @@ onUnmounted(() => {
         <!-- 2026-11-05（试跑第 22 条）：作者三次找不到“章标题长什么样在哪改”。
              成品旁边给一句路径，比只在设置页里埋一个 h4 有用。 -->
         <span class="spacer"></span>
-        <button class="mini" @click="switchTab('settings')"
-                title="章标题长什么样（第10章 潜七十二 / 第10章潜七十二）在“设置 → 章标题格式”">
-          改章标题样式
-        </button>
+        <UiButton  @click="switchTab('settings')"
+                title="章标题长什么样（第10章 潜七十二 / 第10章潜七十二）在“设置 → 章标题格式”">改章标题样式</UiButton>
       </div>
 
       <div class="export-grid">
@@ -8753,9 +8751,7 @@ onUnmounted(() => {
             </label>
           </div>
 
-          <button class="mini primary" :disabled="exporting" @click="runExport">
-            {{ exporting ? '导出中...' : '开始导出' }}
-          </button>
+          <UiButton variant="primary"  :disabled="exporting" @click="runExport">{{ exporting ? '导出中...' : '开始导出' }}</UiButton>
 
           <div v-if="exportMsg" class="meta" style="margin-top: 8px;">{{ exportMsg }}</div>
         </div>
@@ -8772,12 +8768,12 @@ onUnmounted(() => {
               {{ h.kind === 'word' ? 'Word 成品' : ('Markdown · ' + (h.files || 0) + ' 个分卷文件') }}
               · {{ h.name }}
             </span>
-            <button class="mini" @click="openExportDir(h.rel || h.path)">打开目录</button>
+            <UiButton  @click="openExportDir(h.rel || h.path)">打开目录</UiButton>
             <!-- 2026-11-02（不可用清单第 9 条）：成品比源稿旧时必须自己说出来。
                  原来只有判定报告有 stale，成品侧一声不响 —— 用户改了正文还以为导出的是新的。 -->
             <div v-if="h.stale" style="flex-basis:100%; margin-top:6px; font-size: 13px; color: var(--warn); line-height:1.6;">
               ⚠ {{ h.stale_note }}
-              <button class="mini" style="margin-left:8px;" @click="runPublish">按当前稿重新生成</button>
+              <UiButton  style="margin-left:8px;" @click="runPublish">按当前稿重新生成</UiButton>
             </div>
           </div>
         </div>
@@ -8793,12 +8789,10 @@ onUnmounted(() => {
         <h3>素材管理（materials/raw/）</h3>
         <span class="meta">{{ materials.length }} 个素材</span>
         <span class="spacer"></span>
-        <button class="mini" @click="addMaterial">添加素材</button>
-        <button class="mini" @click="importTavern"
-                title="导入酒馆（SillyTavern）角色卡 .png/.json 或世界书 .json，落成 materials/raw 的素材卡；同名不覆盖">
-          导入酒馆资料
-        </button>
-        <button class="mini" @click="newMaterialOpen = !newMaterialOpen">新建素材</button>
+        <UiButton  @click="addMaterial">添加素材</UiButton>
+        <UiButton  @click="importTavern"
+                title="导入酒馆（SillyTavern）角色卡 .png/.json 或世界书 .json，落成 materials/raw 的素材卡；同名不覆盖">导入酒馆资料</UiButton>
+        <UiButton  @click="newMaterialOpen = !newMaterialOpen">新建素材</UiButton>
         <!-- 撤回（2026-11-05，试跑第 6 条）：作者误拖后“狂按撤回键无效”。
              这里给一个真的撤回栈：移动搬回原目录、删除从回收站搬回。 -->
         <button class="mini" :disabled="matBusy || !matUndo.length"
@@ -8806,8 +8800,8 @@ onUnmounted(() => {
                 @click="matUndoLast">
           ↶ 撤回上一步<span v-if="matUndo.length" class="meta">（{{ matUndo.length }}）</span>
         </button>
-        <button class="mini primary" @click="triggerReMerge">触发重归并</button>
-        <button class="mini" @click="loadMaterials">刷新</button>
+        <UiButton variant="primary"  @click="triggerReMerge">触发重归并</UiButton>
+        <UiButton  @click="loadMaterials">刷新</UiButton>
       </div>
 
       <!-- 索引与实物对账（2026-11-05）：素材目录里常混着 `00_大纲收束索引.md`、
@@ -8821,9 +8815,7 @@ onUnmounted(() => {
         <div v-if="materialReconcile.verdict === 'mismatch'">
           <b style="color: var(--warn);">索引与实物不一致</b>
           <span class="meta" style="margin-left: 8px;">以实物为准 —— 流水线读素材只看文件夹里的文件，登记表不参与生产</span>
-          <button class="mini" style="margin-left: 8px;" @click="reconcileOpen = !reconcileOpen">
-            {{ reconcileOpen ? '收起明细' : '看明细' }}
-          </button>
+          <UiButton  style="margin-left: 8px;" @click="reconcileOpen = !reconcileOpen">{{ reconcileOpen ? '收起明细' : '看明细' }}</UiButton>
           <div class="meta" style="margin-top: 4px;">{{ materialReconcile.summary }}</div>
           <div v-if="reconcileOpen" style="margin-top: 8px; font-size: 13px;">
             <div v-for="m in materialReconcile.meta_files" :key="m.path" style="margin-bottom: 8px;">
@@ -8860,9 +8852,7 @@ onUnmounted(() => {
       <div v-if="materialSub === 'cards' && materialScan && materialScan.ok" class="material-scan">
         <div class="material-scan-head">
           <span>阶段 1 会读 <b>{{ materialScan.read_count }}</b> 篇，跳过 <b>{{ materialScan.skip_count }}</b> 篇。</span>
-          <button class="mini" @click="materialScanOpen = !materialScanOpen">
-            {{ materialScanOpen ? '收起清单' : '看清单' }}
-          </button>
+          <UiButton  @click="materialScanOpen = !materialScanOpen">{{ materialScanOpen ? '收起清单' : '看清单' }}</UiButton>
         </div>
         <div v-if="materialScanOpen" class="material-scan-body">
           <div v-if="materialScan.read.length">
@@ -8902,8 +8892,8 @@ onUnmounted(() => {
         <div class="provider-row" style="margin-top: 6px;">
           <span class="meta">须以 .md 或 .txt 结尾</span>
           <span class="spacer"></span>
-          <button class="mini" @click="newMaterialOpen = false">取消</button>
-          <button class="mini primary" @click="createMaterial">创建</button>
+          <UiButton  @click="newMaterialOpen = false">取消</UiButton>
+          <UiButton variant="primary"  @click="createMaterial">创建</UiButton>
         </div>
       </div>
 
@@ -8940,19 +8930,13 @@ onUnmounted(() => {
         <b>已选 {{ matSel.length }} 个</b>
         <span class="meta">点选 / Ctrl 加选 / Shift 连选</span>
         <span class="spacer"></span>
-        <button class="mini" :disabled="matBusy" @click="matMove('scraps')"
-                title="搬到 materials/original_scraps/（碎片：自由命名、私人数据）">
-          → 移到碎片（只存档）
-        </button>
-        <button class="mini" :disabled="matBusy" @click="matMove('cards')"
-                title="搬到 materials/raw/（素材：阶段 1 整理素材时会被读）">
-          → 移到素材（阶段 1 会读）
-        </button>
-        <button class="mini danger" :disabled="matBusy" @click="matDeleteBatch"
-                :title="matConfirmDelete ? '再点一次确认删除（进回收站，可撤回）' : '第一次点是选中确认，再点一次才真删'">
-          {{ matConfirmDelete ? "确认删除（可撤回）" : "删除" }}
-        </button>
-        <button class="mini" :disabled="matBusy" @click="matClearSel">取消选择</button>
+        <UiButton  :disabled="matBusy" @click="matMove('scraps')"
+                title="搬到 materials/original_scraps/（碎片：自由命名、私人数据）">→ 移到碎片（只存档）</UiButton>
+        <UiButton  :disabled="matBusy" @click="matMove('cards')"
+                title="搬到 materials/raw/（素材：阶段 1 整理素材时会被读）">→ 移到素材（阶段 1 会读）</UiButton>
+        <UiButton variant="danger-ghost"  :disabled="matBusy" @click="matDeleteBatch"
+                :title="matConfirmDelete ? '再点一次确认删除（进回收站，可撤回）' : '第一次点是选中确认，再点一次才真删'">{{ matConfirmDelete ? "确认删除（可撤回）" : "删除" }}</UiButton>
+        <UiButton  :disabled="matBusy" @click="matClearSel">取消选择</UiButton>
       </div>
 
       <table v-if="materials.length" class="cost-table">
@@ -8978,11 +8962,11 @@ onUnmounted(() => {
             <td>{{ fmtBytes(m.size) }}</td>
             <td>{{ m.modified }}</td>
             <td>
-              <button class="mini" v-if="m.kind === 'text'" @click.stop="openMaterialEdit(m.name)">编辑</button>
-              <button class="mini" @click.stop="openEntryDiscuss('materials', m.name, '素材')"
-                      title="对这份素材开讨论：结论先单独存着（不会自动进提示词）">讨论</button>
-              <button class="mini" @click.stop="openArtifact('materials/raw/' + m.name)">打开</button>
-              <button class="mini danger" @click.stop="deleteMaterial(m.name, idx)">删除</button>
+              <UiButton v-if="m.kind === 'text'"  @click.stop="openMaterialEdit(m.name)">编辑</UiButton>
+              <UiButton  @click.stop="openEntryDiscuss('materials', m.name, '素材')"
+                      title="对这份素材开讨论：结论先单独存着（不会自动进提示词）">讨论</UiButton>
+              <UiButton  @click.stop="openArtifact('materials/raw/' + m.name)">打开</UiButton>
+              <UiButton variant="danger-ghost"  @click.stop="deleteMaterial(m.name, idx)">删除</UiButton>
             </td>
           </tr>
         </tbody>
@@ -8996,11 +8980,9 @@ onUnmounted(() => {
     <section v-if="tab === 'project'" class="card">
       <div class="card-head">
         <h3>项目管理</h3>
-        <button class="mini" @click="loadProjects">刷新</button>
+        <UiButton  @click="loadProjects">刷新</UiButton>
         <span class="spacer"></span>
-        <button class="mini primary" @click="openNewProject" title="一键新建：归档当前 → 建空工作区 → 写 project.yaml">
-          ＋ 新建项目
-        </button>
+        <UiButton variant="primary"  @click="openNewProject" title="一键新建：归档当前 → 建空工作区 → 写 project.yaml">＋ 新建项目</UiButton>
       </div>
       <div class="meta" style="margin-bottom: 12px;">
         当前项目：<b>{{ projects.current || "（未初始化）" }}</b>
@@ -9025,7 +9007,7 @@ onUnmounted(() => {
         <span class="art-label">归档当前项目</span>
         <input v-model="archiveName" class="text-input" placeholder="留空使用当前书名" />
         <span class="spacer"></span>
-        <button class="mini" @click="archiveCurrent">归档</button>
+        <UiButton  @click="archiveCurrent">归档</UiButton>
       </div>
       <!-- 出厂测试项目一键还原（0.6.22 建，0.7.0 重做）：只对出厂测试项目渲染；
            **已是出厂状态时按钮置灰**（没有可清内容就不该摆着等人点，2026-10-24 用户点名
@@ -9046,12 +9028,10 @@ onUnmounted(() => {
              : '将清掉本书测试进度并铺回出厂素材；先自动快照' }}
         </span>
         <span class="spacer"></span>
-        <button class="mini" :disabled="!factoryResetDirty" @click="openFactoryResetDialog"
+        <UiButton  :disabled="!factoryResetDirty" @click="openFactoryResetDialog"
                 :title="factoryResetDirty
                   ? '仅还原这本出厂测试项目；他书归档、写作预设、日志与导出成品都不动'
-                  : '当前已是出厂状态，没有可还原的内容'">
-          一键还原
-        </button>
+                  : '当前已是出厂状态，没有可还原的内容'">一键还原</UiButton>
       </div>
       <div v-if="projects.archived.length" style="margin-top: 14px;">
         <h4>已归档项目</h4>
@@ -9059,11 +9039,11 @@ onUnmounted(() => {
           <span class="pill st-done">{{ b.display_name }}</span>
           <span class="art-path">{{ b.items }} 项 / {{ b.size_kb }} KB · {{ b.archived_at }}</span>
           <span class="spacer"></span>
-          <button class="mini" @click="openArchiveViewer(b)"
-                  title="只读浏览这份归档里有什么（不改动任何数据）">查看</button>
-          <button class="mini primary" @click="restoreProject(b.name)">恢复</button>
-          <button class="mini danger" @click="askDeleteArchive(b)"
-                  title="默认移入回收站 data/books/_trash，可手工找回">删除</button>
+          <UiButton  @click="openArchiveViewer(b)"
+                  title="只读浏览这份归档里有什么（不改动任何数据）">查看</UiButton>
+          <UiButton variant="primary"  @click="restoreProject(b.name)">恢复</UiButton>
+          <UiButton variant="danger-ghost"  @click="askDeleteArchive(b)"
+                  title="默认移入回收站 data/books/_trash，可手工找回">删除</UiButton>
         </div>
       </div>
       <div v-else class="empty">暂无归档项目</div>
@@ -9097,8 +9077,8 @@ onUnmounted(() => {
         </div>
       </div>
       <div class="dialog-actions">
-        <button class="mini" ref="factoryResetCancel" @click="closeFactoryResetDialog">取消</button>
-        <button class="mini danger" :disabled="!factoryResetSlid" @click="resetFactoryProject">开始还原</button>
+        <UiButton  ref="factoryResetCancel" @click="closeFactoryResetDialog">取消</UiButton>
+        <UiButton variant="danger-ghost"  :disabled="!factoryResetSlid" @click="resetFactoryProject">开始还原</UiButton>
       </div>
     </div>
   </div>
@@ -9111,8 +9091,8 @@ onUnmounted(() => {
         <b>{{ materialEdit.name }}</b>
         <span v-if="materialEditDirty" class="pill st-gate" style="margin-left: 8px;">已修改</span>
         <span class="spacer"></span>
-        <button class="mini" @click="loadMaterials">刷新列表</button>
-        <button class="mini" @click="materialEdit = null">关闭</button>
+        <UiButton  @click="loadMaterials">刷新列表</UiButton>
+        <UiButton  @click="materialEdit = null">关闭</UiButton>
       </div>
       <textarea class="prompt-text" style="min-height: 60vh; font-family: var(--mono);"
                 v-model="materialEdit.content"
@@ -9121,8 +9101,8 @@ onUnmounted(() => {
       <div class="provider-row" style="margin-top: 6px;">
         <span class="meta">{{ materialEdit.content.length }} 字符</span>
         <span class="spacer"></span>
-        <button class="mini" @click="openMaterialEdit(materialEdit.name)">放弃修改</button>
-        <button class="mini primary" :disabled="!materialEditDirty" @click="saveMaterialEdit">保存</button>
+        <UiButton  @click="openMaterialEdit(materialEdit.name)">放弃修改</UiButton>
+        <UiButton variant="primary"  :disabled="!materialEditDirty" @click="saveMaterialEdit">保存</UiButton>
       </div>
     </div>
   </div>
@@ -9133,8 +9113,8 @@ onUnmounted(() => {
       <div class="drawer-head">
         <b>{{ viewDoc ? viewDoc.title : previewPath }}</b>
         <span class="spacer"></span>
-        <button v-if="previewPath" class="mini" @click="openArtifact(previewPath)">打开所在目录</button>
-        <button class="mini" @click="viewDoc = null; previewPath = ''">关闭</button>
+        <UiButton v-if="previewPath"  @click="openArtifact(previewPath)">打开所在目录</UiButton>
+        <UiButton  @click="viewDoc = null; previewPath = ''">关闭</UiButton>
       </div>
       <pre class="preview-body">{{ viewDoc ? viewDoc.content : previewText }}</pre>
     </div>
@@ -9146,7 +9126,7 @@ onUnmounted(() => {
       <div class="drawer-head">
         <b>{{ diffView.title }}</b>
         <span class="spacer"></span>
-        <button class="mini" @click="diffView = null">关闭</button>
+        <UiButton  @click="diffView = null">关闭</UiButton>
       </div>
       <div class="diff-view">
         <div class="diff-col">
@@ -9257,10 +9237,8 @@ onUnmounted(() => {
       </template>
 
       <div class="dialog-actions">
-        <button class="mini" @click="cancelEstimate">取消</button>
-        <button class="mini primary" :disabled="estDialog.loading" @click="confirmEstimateRun">
-          确认运行
-        </button>
+        <UiButton  @click="cancelEstimate">取消</UiButton>
+        <UiButton variant="primary"  :disabled="estDialog.loading" @click="confirmEstimateRun">确认运行</UiButton>
       </div>
     </div>
   </div>
@@ -9272,8 +9250,8 @@ onUnmounted(() => {
       <div class="meta">将清理该阶段及后续阶段生成的文件（history/ 快照保留可回退），并撤销其审批。</div>
       <textarea v-model="rejectReason" rows="3" placeholder="打回原因（记录到 progress.json）"></textarea>
       <div class="dialog-actions">
-        <button class="mini" @click="rejectOpen = false">取消</button>
-        <button class="mini danger" @click="submitReject">确认打回</button>
+        <UiButton  @click="rejectOpen = false">取消</UiButton>
+        <UiButton variant="danger-ghost"  @click="submitReject">确认打回</UiButton>
       </div>
     </div>
   </div>
@@ -9285,10 +9263,8 @@ onUnmounted(() => {
       <div class="meta">不重跑阶段 2；旧版会自动留底（可找回）。</div>
       <textarea v-model="refineFeedback" rows="4" placeholder="例如：第3章侧重主角；合的部分收太快，加一场过渡"></textarea>
       <div class="dialog-actions">
-        <button class="mini" :disabled="refineBusy" @click="refineOpen = false">取消</button>
-        <button class="mini primary" :disabled="refineBusy" @click="submitRefine">
-          {{ refineBusy ? "提交中…" : "提交精修" }}
-        </button>
+        <UiButton  :disabled="refineBusy" @click="refineOpen = false">取消</UiButton>
+        <UiButton variant="primary"  :disabled="refineBusy" @click="submitRefine">{{ refineBusy ? "提交中…" : "提交精修" }}</UiButton>
       </div>
     </div>
   </div>
@@ -9314,10 +9290,8 @@ onUnmounted(() => {
       </div>
       <div class="dialog-actions">
         <span class="spacer"></span>
-        <button class="mini" :disabled="multiDraft.busy" @click="multiDraft.open = false">取消</button>
-        <button class="mini primary" :disabled="multiDraft.busy" @click="submitMultiDraft">
-          {{ multiDraft.busy ? "提交中…" : "开始生成" }}
-        </button>
+        <UiButton  :disabled="multiDraft.busy" @click="multiDraft.open = false">取消</UiButton>
+        <UiButton variant="primary"  :disabled="multiDraft.busy" @click="submitMultiDraft">{{ multiDraft.busy ? "提交中…" : "开始生成" }}</UiButton>
       </div>
     </div>
   </div>
@@ -9377,11 +9351,9 @@ onUnmounted(() => {
         润色完成前阶段 6 会显示“按范围完成”，那是如实状态，不是失败。
       </div>
       <div class="dialog-actions">
-        <button class="mini" @click="closeRerunDialog">取消</button>
+        <UiButton  @click="closeRerunDialog">取消</UiButton>
         <span class="spacer"></span>
-        <button class="mini primary" :disabled="rerunDlg.busy" @click="submitRerun">
-          {{ rerunDlg.busy ? "提交中…" : "确认重跑（会花 token）" }}
-        </button>
+        <UiButton variant="primary"  :disabled="rerunDlg.busy" @click="submitRerun">{{ rerunDlg.busy ? "提交中…" : "确认重跑（会花 token）" }}</UiButton>
       </div>
     </div>
   </div>
@@ -9402,11 +9374,9 @@ onUnmounted(() => {
         数字键只在输入框外生效；快捷键与命令面板（Ctrl+K）是同一套操作的两条路径。
       </div>
       <div class="dialog-actions">
-        <button class="mini" @click="!nextPopupDismissed ? dismissNextPopupForever() : reenableNextPopup()">
-          {{ nextPopupDismissed ? '开启“跑完自动提示下一步”' : '关闭“跑完自动提示下一步”' }}
-        </button>
+        <UiButton  @click="!nextPopupDismissed ? dismissNextPopupForever() : reenableNextPopup()">{{ nextPopupDismissed ? '开启“跑完自动提示下一步”' : '关闭“跑完自动提示下一步”' }}</UiButton>
         <span class="spacer"></span>
-        <button class="mini primary" @click="helpOpen = false">知道了</button>
+        <UiButton variant="primary"  @click="helpOpen = false">知道了</UiButton>
       </div>
     </div>
   </div>
@@ -9417,7 +9387,7 @@ onUnmounted(() => {
       <b>任务结束{{ lastFinishedKind ? '（' + lastFinishedKind + '）' : '' }}</b>
       <span v-if="lastJob?.result" class="pill st-done">{{ lastJob.result }}</span>
       <span class="spacer"></span>
-      <button class="mini" @click="nextPopup = false" title="稍后再说">✕</button>
+      <UiButton  @click="nextPopup = false" title="稍后再说">✕</UiButton>
     </div>
     <div class="np-body">
       <div v-for="a in nextActions" :key="a.id" class="np-row">
@@ -9425,14 +9395,14 @@ onUnmounted(() => {
           <div class="np-label">{{ a.label }}</div>
           <div class="meta">{{ a.desc }}</div>
         </div>
-        <button class="mini" :class="{ primary: a.kind === 'run' || a.kind === 'publish' }"
-                @click="nextPopup = false; execNextAction(a)">执行</button>
+        <UiButton  :variant="(a.kind === 'run' || a.kind === 'publish') ? 'primary' : 'default'"
+                @click="nextPopup = false; execNextAction(a)">执行</UiButton>
       </div>
     </div>
     <div class="np-foot">
-      <button class="mini" @click="dismissNextPopupForever">不再自动弹出</button>
+      <UiButton  @click="dismissNextPopupForever">不再自动弹出</UiButton>
       <span class="spacer"></span>
-      <button class="mini" @click="nextPopup = false">稍后</button>
+      <UiButton  @click="nextPopup = false">稍后</UiButton>
     </div>
   </div>
 
@@ -9454,8 +9424,8 @@ onUnmounted(() => {
         <span>我已了解，确认退出</span>
       </label>
       <div class="dialog-actions">
-        <button class="mini" @click="cancelQuit">取消</button>
-        <button class="mini danger" :disabled="!quitDlg.agreed" @click="confirmQuit">确认退出</button>
+        <UiButton  @click="cancelQuit">取消</UiButton>
+        <UiButton variant="danger-ghost"  :disabled="!quitDlg.agreed" @click="confirmQuit">确认退出</UiButton>
       </div>
     </div>
   </div>
@@ -9476,10 +9446,8 @@ onUnmounted(() => {
       <textarea v-model="skipDlg.reason" rows="2" placeholder="例如：素材不足，先放行后续阶段"></textarea>
       <div v-if="skipDlg.warn" class="meta" style="color: var(--bad); margin-top: 8px;">{{ skipDlg.warn }}</div>
       <div class="dialog-actions">
-        <button class="mini" @click="skipDlg.open = false">取消</button>
-        <button class="mini danger" :disabled="!skipDlg.agreed || skipDlg.busy" @click="submitSkipStage">
-          {{ skipDlg.busy ? '处理中…' : '确认跳过' }}
-        </button>
+        <UiButton  @click="skipDlg.open = false">取消</UiButton>
+        <UiButton variant="danger-ghost"  :disabled="!skipDlg.agreed || skipDlg.busy" @click="submitSkipStage">{{ skipDlg.busy ? '处理中…' : '确认跳过' }}</UiButton>
       </div>
     </div>
   </div>
@@ -9500,10 +9468,8 @@ onUnmounted(() => {
       </label>
       <div v-if="facDlg.warn" class="meta" style="color: var(--bad); margin-top: 8px;">{{ facDlg.warn }}</div>
       <div class="dialog-actions">
-        <button class="mini" @click="facDlg.open = false">取消</button>
-        <button class="mini danger" :disabled="!facDlg.agreed || facDlg.busy" @click="submitFactoryClean">
-          {{ facDlg.busy ? '处理中…' : '确认归档' }}
-        </button>
+        <UiButton  @click="facDlg.open = false">取消</UiButton>
+        <UiButton variant="danger-ghost"  :disabled="!facDlg.agreed || facDlg.busy" @click="submitFactoryClean">{{ facDlg.busy ? '处理中…' : '确认归档' }}</UiButton>
       </div>
     </div>
   </div>
@@ -9516,8 +9482,8 @@ onUnmounted(() => {
         <span class="meta">{{ logDlg.path }}</span>
         <span v-if="logDlg.total" class="meta">（共 {{ logDlg.total }} 行，显示末尾 {{ logDlg.lines.length }} 行）</span>
         <span class="spacer"></span>
-        <button class="mini" @click="openRunLog">刷新</button>
-        <button class="mini" @click="logDlg.open = false">关闭</button>
+        <UiButton  @click="openRunLog">刷新</UiButton>
+        <UiButton  @click="logDlg.open = false">关闭</UiButton>
       </div>
       <div v-if="logDlg.loading" class="empty">读取中…</div>
       <div v-else-if="!logDlg.lines.length" class="empty">{{ logDlg.hint || '（日志为空）' }}</div>
@@ -9569,8 +9535,8 @@ onUnmounted(() => {
       </div>
       <div class="dialog-actions">
         <span class="spacer"></span>
-        <button class="mini" @click="cancelSettingEdit">取消</button>
-        <button class="mini primary" @click="confirmSettingEdit">确认继续</button>
+        <UiButton  @click="cancelSettingEdit">取消</UiButton>
+        <UiButton variant="primary"  @click="confirmSettingEdit">确认继续</UiButton>
       </div>
     </div>
   </div>
@@ -9591,8 +9557,8 @@ onUnmounted(() => {
       ></textarea>
       <div class="dialog-actions" style="margin-top: 12px;">
         <span class="spacer"></span>
-        <button class="mini" @click="settingEditOpen = false">取消</button>
-        <button class="mini primary" @click="saveSettingEdit">保存</button>
+        <UiButton  @click="settingEditOpen = false">取消</UiButton>
+        <UiButton variant="primary"  @click="saveSettingEdit">保存</UiButton>
       </div>
     </div>
   </div>
@@ -9603,7 +9569,7 @@ onUnmounted(() => {
       <div style="display:flex; align-items:center; margin-bottom:10px;">
         <h3 style="margin:0;">第 {{ histN }} 章 · 版本历史</h3>
         <span class="spacer"></span>
-        <button class="mini" @click="histOpen = false">关闭</button>
+        <UiButton  @click="histOpen = false">关闭</UiButton>
       </div>
       <div class="meta" style="margin-bottom:10px;">
         备份目录 data/chapters/history/ch{{ String(histN).padStart(2, "0") }}_vM.md ·
@@ -9626,8 +9592,8 @@ onUnmounted(() => {
               <td>{{ v.mtime }}</td>
               <td class="title-cell">{{ v.file }}</td>
               <td>
-                <button class="mini primary" :disabled="histBusy"
-                        @click="restoreChapterVersion(v)">回退到此版</button>
+                <UiButton variant="primary"  :disabled="histBusy"
+                        @click="restoreChapterVersion(v)">回退到此版</UiButton>
               </td>
             </tr>
           </tbody>
@@ -9636,7 +9602,7 @@ onUnmounted(() => {
       <div class="dialog-actions" style="margin-top:12px;">
         <span class="meta">回退前当前稿会再存一版，不会丢稿</span>
         <span class="spacer"></span>
-        <button class="mini" @click="openHistory(histN)">刷新</button>
+        <UiButton  @click="openHistory(histN)">刷新</UiButton>
       </div>
     </div>
   </div>
@@ -9688,7 +9654,7 @@ onUnmounted(() => {
       </div>
       <div class="dialog-actions">
         <span class="spacer"></span>
-        <button class="mini primary" @click="submitInitWizard">确认初始化</button>
+        <UiButton variant="primary"  @click="submitInitWizard">确认初始化</UiButton>
       </div>
     </div>
   </div>
@@ -9701,7 +9667,7 @@ onUnmounted(() => {
         <span class="meta">{{ archViewer.count }} 个文件 · {{ fmtSize(archViewer.total) }}</span>
         <span v-if="archViewer.truncated" class="meta">（条目过多，只显示前 {{ archViewer.count }} 项）</span>
         <span class="spacer"></span>
-        <button class="mini" @click="archViewer.open = false">关闭</button>
+        <UiButton  @click="archViewer.open = false">关闭</UiButton>
       </div>
       <div class="meta" style="margin-bottom:8px;">
         {{ archViewer.root }} —— 只读预览，不改动任何数据；要动它请先“恢复”
@@ -9751,10 +9717,8 @@ onUnmounted(() => {
       <input v-model="archDelete.confirm" class="text-input" :placeholder="archDelete.name" />
       <div v-if="archDelete.warn" class="meta" style="color: var(--bad); margin-top: 8px;">{{ archDelete.warn }}</div>
       <div class="dialog-actions">
-        <button class="mini" @click="archDelete.open = false">取消</button>
-        <button class="mini danger" :disabled="!archDelete.agreed || archDelete.busy" @click="submitDeleteArchive">
-          {{ archDelete.busy ? '处理中…' : (archDelete.purge ? '彻底删除' : '移入回收站') }}
-        </button>
+        <UiButton  @click="archDelete.open = false">取消</UiButton>
+        <UiButton variant="danger-ghost"  :disabled="!archDelete.agreed || archDelete.busy" @click="submitDeleteArchive">{{ archDelete.busy ? '处理中…' : (archDelete.purge ? '彻底删除' : '移入回收站') }}</UiButton>
       </div>
     </div>
   </div>
