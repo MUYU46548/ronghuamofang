@@ -404,6 +404,20 @@ class Stack:
         if down:
             self.error = "服务未就绪：%s（日志在 Temp/e2e_run_all/）" % "、".join(down)
             return self.error
+        # ⚠️ 探活通过 ≠ 这个端口上是**我起的那个**服务（2026-12-01 实测）：
+        # `/health` 对任何绒花墨坊实例都回 200。端口被别人的 mock 占着时，
+        # 本进程的 nf_api 会启动失败退出（日志里写得清清楚楚），而下面对着
+        # 别人的 mock 探活成功 —— 于是整套 e2e 跑在**错的后端**上，
+        # 报出来的是「下一步 = 运行阶段 3 / 版本号 v0.1.0-mock」这种
+        # 既不像产品坏了、又永远复现不了的失败。
+        # 判据：起完服务要**再确认进程还活着**，死了就当场说清端口被谁占。
+        dead = [s.name for s in self.services if not s.alive()]
+        if dead:
+            self.error = (
+                "服务起来了但进程已退出：%s —— 端口多半被别的实例占用"
+                "（日志 Temp/e2e_run_all/*.log 里会写明 project_root）。"
+                "处置：关掉占用者，或让 run_all 换端口重跑。" % "、".join(dead))
+            return self.error
         return ""
 
     def stop_all(self):
@@ -517,7 +531,17 @@ def main(argv=None) -> int:
     print("e2e 一键验收 · 解释器 %s" % py)
     print("=" * 70)
 
-    ports = {k: pick_port(v) for k, v in DEFAULT_PORTS.items()}
+    # ⚠️ 必须**排除已挑过的端口**（2026-12-01 实测踩过）：
+    # 逐个独立 pick_port 时，两个服务会挑到同一个号 —— 日志里出现
+    # 「mock 8800 / 真后端 8800」，后者 bind 失败退出，而探活又对着
+    # 前者的 mock 成功，于是整套 e2e 跑在错的后端上，报出永远复现不了的失败。
+    ports, _used = {}, set()
+    for _k, _v in DEFAULT_PORTS.items():
+        _p = pick_port(_v)
+        while _p in _used:
+            _p = pick_port(_p + 1)
+        ports[_k] = _p
+        _used.add(_p)
     need_stack = any(SUITES[k]["stack"] for k in keys)
     stack = None
     if need_stack:
