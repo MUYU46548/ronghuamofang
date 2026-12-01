@@ -104,6 +104,14 @@ SUITES = {
         "env": {"NF_E2E_SITE": "http://127.0.0.1:{site}",
                 "NF_E2E_MOCK": "http://127.0.0.1:{mock}"},
     },
+    "f4b3": {
+        "script": "e2e_f4_base3.py",
+        "desc": "F4 子项二第三批（精修/审阅台/分章/审稿/账本：30px / border-style / 定位钩子 / danger 档不越界）",
+        "stack": True,
+        "browser": True,
+        "env": {"NF_E2E_SITE": "http://127.0.0.1:{site}",
+                "NF_E2E_MOCK": "http://127.0.0.1:{mock}"},
+    },
     "plan-board": {
         "script": "e2e_plan_board.py",
         "desc": "规划四态（清单/画布双视图 + 拖拽落点即状态 + 状态真写回 mock）",
@@ -173,6 +181,32 @@ SUITES = {
         "stack": False,
         "browser": False,
         "env": {},
+    },
+    # 2026-12-01 补登记：这三个套件长期是“手工跑”，没进表 = 一键验收永远跑不到它们。
+    # 它们正好覆盖 F4 子项二第三批的面板（分章蓝图 / 讨论任务书 / 定向改写）。
+    "branch-sample": {
+        "script": "e2e_branch_sample.py",
+        "desc": "分章蓝图·分支样例选向（面板开合 / 读回已选 / 提交禁用 / 切章自动收起）",
+        "stack": True,
+        "browser": True,
+        "env": {"NF_E2E_SITE": "http://127.0.0.1:{site}",
+                "NF_E2E_MOCK": "http://127.0.0.1:{mock}"},
+    },
+    "discuss-brief": {
+        "script": "e2e_discuss_brief.py",
+        "desc": "分章页·讨论此章（打包任务书到剪贴板 / 无模板占位符 / 无 console error）",
+        "stack": True,
+        "browser": True,
+        "env": {"NF_E2E_SITE": "http://127.0.0.1:{site}",
+                "NF_E2E_MOCK": "http://127.0.0.1:{mock}"},
+    },
+    "field-refine": {
+        "script": "e2e_field_refine.py",
+        "desc": "定向改写工作台（读当前值 / 生成候选 / 点卡片预填 / 就地改后提交 / 空文本禁用）",
+        "stack": True,
+        "browser": True,
+        "env": {"NF_E2E_SITE": "http://127.0.0.1:{site}",
+                "NF_E2E_MOCK": "http://127.0.0.1:{mock}"},
     },
 }
 

@@ -14,6 +14,8 @@
  *
  * 红线：候选**不直接写稿**。submit 只落提案，写回发生在你点“批准”之后。 */
 import { ref, onMounted } from "vue";
+import UiButton from "./components/ui/UiButton.vue";
+import UiToast from "./components/ui/UiToast.vue";
 import { API } from "./apiBase.js";
 
 const FIELD_DEFS = [
@@ -181,9 +183,9 @@ onMounted(() => { /* 不自动加载：用户填了章号才有意义 */ });
           {{ f.label }}
         </option>
       </select>
-      <button class="mini" :disabled="loadingValue || !chapterN" @click="loadValue">
+      <UiButton :disabled="loadingValue || !chapterN" @click="loadValue">
         {{ loadingValue ? "读取中…" : "读当前值" }}
-      </button>
+      </UiButton>
     </div>
 
     <div class="fr-note mb-2.5">
@@ -193,9 +195,9 @@ onMounted(() => { /* 不自动加载：用户填了章号才有意义 */ });
     </div>
 
     <div class="fr-actions mb-3 flex items-center gap-2.5">
-      <button class="mini primary" :disabled="generating || !chapterN" @click="generate">
+      <UiButton variant="primary" :disabled="generating || !chapterN" @click="generate">
         {{ generating ? "生成中…（约 20-60 秒）" : "生成候选" }}
-      </button>
+      </UiButton>
       <span v-if="meta" class="fr-meta text-[13px] text-[color:var(--muted)]">
         {{ meta.model }} · 约 {{ (meta.cost_yuan || 0).toFixed(2) }} 元
       </span>
@@ -231,17 +233,17 @@ onMounted(() => { /* 不自动加载：用户填了章号才有意义 */ });
       </div>
 
       <div class="fr-actions mb-3 flex items-center gap-2.5">
-        <button class="mini primary" :disabled="submitting || !editedText.trim()"
+        <UiButton variant="primary" :disabled="submitting || !editedText.trim()"
                 @click="submit">
           {{ submitting ? "提交中…" : "提交为提案（进待审队列）" }}
-        </button>
-        <button class="mini" @click="candidates = []; chosenIdx = -1; editedText = ''">
+        </UiButton>
+        <UiButton @click="candidates = []; chosenIdx = -1; editedText = ''">
           清空候选
-        </button>
+        </UiButton>
       </div>
     </div>
 
-    <div v-if="toast" class="fr-toast mt-3 rounded-lg border border-[color:var(--accent)] bg-[color:var(--accent-soft)] px-3.5 py-2.5 text-[13px]">{{ toast }}</div>
+    <UiToast :message="toast" class="fr-toast" />
   </div>
 </template>
 

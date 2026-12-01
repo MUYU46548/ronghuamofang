@@ -24,6 +24,7 @@
  */
 import { ref, computed, onMounted, onUnmounted, watch } from "vue";
 import ChapterEditor from "./ChapterEditor.vue";
+import UiButton from "./components/ui/UiButton.vue";
 
 const props = defineProps({
   api: { type: Function, required: true },
@@ -316,18 +317,18 @@ onMounted(() => {
     <section class="desk-mid flex min-w-0 flex-1 flex-col">
       <template v-if="chapterOptions.length">
         <div class="desk-mid-head mb-1.5 flex flex-wrap items-center gap-2">
-          <button class="mini desk-toggle flex-none" :title="leftOpen ? '收起章列表，正文更宽' : '展开章列表'"
-                  @click="toggleLeft">{{ leftOpen ? "⇤ 章列表" : "⇥ 章列表" }}</button>
-          <button class="mini" :disabled="!canPrev" @click="go(-1)">← 上一章</button>
+          <UiButton class="desk-toggle flex-none" :title="leftOpen ? '收起章列表，正文更宽' : '展开章列表'"
+                  @click="toggleLeft">{{ leftOpen ? "⇤ 章列表" : "⇥ 章列表" }}</UiButton>
+          <UiButton :disabled="!canPrev" @click="go(-1)">← 上一章</UiButton>
           <b>第 {{ n }} 章</b>
-          <button class="mini" :disabled="!canNext" @click="go(1)">下一章 →</button>
+          <UiButton :disabled="!canNext" @click="go(1)">下一章 →</UiButton>
           <span class="spacer"></span>
           <span v-if="autoNarrow && !rightShown" class="meta">窗口较窄，依据栏已自动收起</span>
           <!-- 这行提示原来常驻，把“依据栏”按钮挤到了第二行（2026-11-25 截图目检）。
                它说的事已经有兜底：有未保存改动时，`.desk-unsaved` 会拦住切章并给三个出口；
                编辑器头部也有“未保存”标记。常驻一句反而占掉一行高度，删掉。 -->
-          <button class="mini desk-toggle flex-none" :title="rightShown ? '收起写作依据栏，正文更宽' : '展开写作依据栏（大纲 / 出场 / 七维）'"
-                  @click="toggleRight">{{ rightShown ? "依据栏 ⇥" : "⇤ 依据栏" }}</button>
+          <UiButton class="desk-toggle flex-none" :title="rightShown ? '收起写作依据栏，正文更宽' : '展开写作依据栏（大纲 / 出场 / 七维）'"
+                  @click="toggleRight">{{ rightShown ? "依据栏 ⇥" : "⇤ 依据栏" }}</UiButton>
         </div>
         <div class="desk-mid-body flex min-h-0 flex-1">
           <!-- 未保存拦截条：切章/翻章前出现，三个按钮就是全部出口 -->
@@ -335,9 +336,9 @@ onMounted(() => {
             <b>这一章有未保存的改动</b>
             <span class="meta">切到第 {{ pendingSwitch }} 章前先决定怎么处理</span>
             <span class="spacer"></span>
-            <button class="mini" @click="pendingSwitch = null">留在这章</button>
-            <button class="mini danger" @click="discardThenSwitch">丢弃改动并切换</button>
-            <button class="mini primary" @click="saveThenSwitch">保存并切换</button>
+            <UiButton @click="pendingSwitch = null">留在这章</UiButton>
+            <UiButton variant="danger-ghost" @click="discardThenSwitch">丢弃改动并切换</UiButton>
+            <UiButton variant="primary" @click="saveThenSwitch">保存并切换</UiButton>
           </div>
           <ChapterEditor ref="editorRef" :api="api" :n="n" :self-engine="selfEngine" :epoch="epoch" embedded
                          @say="(m) => emit('say', m)" @queue="onQueueToggle" />
@@ -406,9 +407,9 @@ onMounted(() => {
             找到 {{ ctxSummary.candidates }} 条，超出字数上限没放进来 {{ ctxSummary.dropped }} 条；
             前情摘要用了 {{ ctxSummary.rolling_chapters }} 章<template v-if="ctxSummary.rolling_omitted">（另有 {{ ctxSummary.rolling_omitted }} 章被裁）</template>。
           </div>
-          <button class="mini" @click="ctxOpen = !ctxOpen">
+          <UiButton @click="ctxOpen = !ctxOpen">
             {{ ctxOpen ? "收起明细" : "看注入了哪几条" }}
-          </button>
+          </UiButton>
           <div v-if="ctxOpen" class="desk-ctx-list mt-1.5 flex flex-col gap-[5px]">
             <div v-for="(c, i) in ctx.data.recalled" :key="i" class="desk-ctx-row text-[13px] leading-[1.6]">
               <span class="pill">{{ { foreshadow: '伏笔', character: '角色', state: '状态', relation: '关系' }[c.dim] || c.dim }}</span>

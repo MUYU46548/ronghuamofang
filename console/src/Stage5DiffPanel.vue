@@ -18,6 +18,7 @@
 import { ref, computed, onMounted, nextTick } from "vue";
 import { API } from "./apiBase.js";
 import { postJSON } from "./guiApi.js";
+import UiButton from "./components/ui/UiButton.vue";
 
 const emit = defineEmits(["say"]);
 
@@ -286,7 +287,7 @@ onMounted(load);
       <h3>阶段 5 改稿裁定</h3>
       <span v-if="pending.length" class="pill warn">{{ pending.length }} 章待定</span>
       <span class="spacer"></span>
-      <button class="mini" :disabled="busy || !pending.length" @click="applyAll">合成全部已定稿</button>
+      <UiButton :disabled="busy || !pending.length" @click="applyAll">合成全部已定稿</UiButton>
     </div>
 
     <p class="meta">
@@ -321,17 +322,17 @@ onMounted(load);
           <span class="meta">· {{ current.status }} · raw {{ current.raw_sha }}</span>
           <span class="spacer"></span>
           <span class="view-toggle flex gap-1">
-            <button class="mini" :class="view === 'step' ? 'border-[color:var(--accent)] text-[color:var(--ink-accent)]' : ''" @click="view = 'step'">逐处看</button>
-            <button class="mini" :class="view === 'page' ? 'border-[color:var(--accent)] text-[color:var(--ink-accent)]' : ''" @click="showInPage">整页看（版面）</button>
+            <UiButton :class="view === 'step' ? 'border-[color:var(--accent)] text-[color:var(--ink-accent)]' : ''" @click="view = 'step'">逐处看</UiButton>
+            <UiButton :class="view === 'page' ? 'border-[color:var(--accent)] text-[color:var(--ink-accent)]' : ''" @click="showInPage">整页看（版面）</UiButton>
           </span>
-          <button
-            class="mini primary"
+          <UiButton
+            variant="primary"
             :disabled="busy || !current.can_apply"
             :title="current.can_apply ? '' : '还有没定的处'"
             @click="applyChapter"
           >
             合成本章
-          </button>
+          </UiButton>
         </div>
 
         <div v-if="!total" class="meta">模型没有改动这一章，合成结果与原文一致。</div>
@@ -343,12 +344,12 @@ onMounted(load);
           <template v-if="view === 'step'">
           <!-- 步进条：一次只看一处，上一处 / 下一处 + 计数 -->
           <div class="step-bar mb-2 flex flex-wrap items-center gap-1.5">
-            <button class="mini" :disabled="busy || idx <= 0" @click="step(-1)">‹ 上一处</button>
+            <UiButton :disabled="busy || idx <= 0" @click="step(-1)">‹ 上一处</UiButton>
             <span class="counter min-w-[86px] text-center text-[13px] tabular-nums text-[color:var(--ink)]">第 {{ idx + 1 }} / {{ total }} 处</span>
-            <button class="mini" :disabled="busy || idx >= total - 1" @click="step(1)">下一处 ›</button>
+            <UiButton :disabled="busy || idx >= total - 1" @click="step(1)">下一处 ›</UiButton>
             <span class="spacer"></span>
             <span class="meta">已定 {{ decided }} / {{ total }}</span>
-            <button v-if="remaining" class="mini" :disabled="busy" @click="jumpToUndecided">跳到没定的</button>
+            <UiButton v-if="remaining" :disabled="busy" @click="jumpToUndecided">跳到没定的</UiButton>
             <span v-else class="pill ok done-pill border border-[color:var(--ok)] bg-[color-mix(in_srgb,var(--ok)_28%,var(--field))] font-semibold text-[color:var(--ink-ok)]">全部定完，可以合成</span>
           </div>
 
@@ -385,9 +386,9 @@ onMounted(load);
               <pre>{{ item.new }}</pre>
             </div>
             <div class="actions mt-1.5 flex flex-wrap items-center gap-1.5">
-              <button class="mini ok-btn font-semibold text-[color:var(--ink-ok)]" :disabled="busy" @click="decide(item, true)">采用模型改法</button>
-              <button class="mini bad-btn font-semibold text-[color:var(--ink-bad)]" :disabled="busy" @click="decide(item, false)">保留原文</button>
-              <button class="mini" @click="showInPage">在版面里看这一处</button>
+              <UiButton class="ok-btn font-semibold text-[color:var(--ink-ok)]" :disabled="busy" @click="decide(item, true)">采用模型改法</UiButton>
+              <UiButton class="bad-btn font-semibold text-[color:var(--ink-bad)]" :disabled="busy" @click="decide(item, false)">保留原文</UiButton>
+              <UiButton @click="showInPage">在版面里看这一处</UiButton>
               <span class="meta">定完这一处，自动跳到下一处没定的</span>
             </div>
             <details v-if="foldedHere.length" class="folds mt-2 border-t border-dashed border-[color:var(--border)] pt-1.5">
@@ -429,8 +430,8 @@ onMounted(load);
                     <span v-else-if="hostAccepted(e.item) === false" class="s5p-state bad">✕ 保留原文</span>
                     <span class="s5p-text">{{ e.text }}</span>
                     <span v-if="e.item != null" class="s5p-act ml-1.5 inline-flex gap-1 opacity-0 transition-opacity duration-100 focus-within:opacity-100 group-hover:opacity-100">
-                      <button class="mini" :disabled="busy" @click.stop="decide(byId[hostId(e.item)], true)">采用</button>
-                      <button class="mini" :disabled="busy" @click.stop="decide(byId[hostId(e.item)], false)">保留</button>
+                      <UiButton :disabled="busy" @click.stop="decide(byId[hostId(e.item)], true)">采用</UiButton>
+                      <UiButton :disabled="busy" @click.stop="decide(byId[hostId(e.item)], false)">保留</UiButton>
                     </span>
                   </div>
                 </div>
@@ -449,8 +450,8 @@ onMounted(load);
                     <span v-else-if="hostAccepted(e.item) === false" class="s5p-state bad">✕ 保留原文</span>
                     <span class="s5p-text">{{ e.text }}</span>
                     <span v-if="e.item != null" class="s5p-act ml-1.5 inline-flex gap-1 opacity-0 transition-opacity duration-100 focus-within:opacity-100 group-hover:opacity-100">
-                      <button class="mini" :disabled="busy" @click.stop="decide(byId[hostId(e.item)], true)">采用</button>
-                      <button class="mini" :disabled="busy" @click.stop="decide(byId[hostId(e.item)], false)">保留</button>
+                      <UiButton :disabled="busy" @click.stop="decide(byId[hostId(e.item)], true)">采用</UiButton>
+                      <UiButton :disabled="busy" @click.stop="decide(byId[hostId(e.item)], false)">保留</UiButton>
                     </span>
                   </div>
                 </div>

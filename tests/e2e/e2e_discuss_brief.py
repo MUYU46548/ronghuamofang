@@ -16,6 +16,7 @@ e2e_ux_verify 主套不触碰分章页签的编辑器工具栏，而本次交付
 用法：python tests/e2e/e2e_discuss_brief.py
 """
 import io
+import os
 import sys
 from pathlib import Path
 
@@ -30,8 +31,9 @@ except ImportError:
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "Temp" / "gui_verify" / "discuss_brief"
 OUT.mkdir(parents=True, exist_ok=True)
-SITE = "http://127.0.0.1:8091"
-API = "http://127.0.0.1:8798"
+# 端口走环境变量：run_all.py 会挑空闲端口注入（历史默认值保留作手工跑）。
+SITE = os.environ.get("NF_E2E_SITE") or "http://127.0.0.1:8091"
+API = os.environ.get("NF_E2E_MOCK") or "http://127.0.0.1:8798"
 
 PASS, FAIL = [], []
 

@@ -5,7 +5,7 @@
     <div class="bp-sidebar flex w-[220px] shrink-0 flex-col rounded-md border border-[color:var(--border)] bg-[color:var(--field-dim)]">
       <div class="bp-list-head flex items-center justify-between border-b border-[color:var(--border)] px-2.5 py-2 text-[13px] text-[color:var(--muted-foreground)]">
         <span>章节列表</span>
-        <button class="mini" @click="loadList">刷新</button>
+        <UiButton @click="loadList">刷新</UiButton>
       </div>
       <div class="bp-chapter-list max-h-[65vh] flex-1 overflow-y-auto p-1">
         <div v-if="!chapters.length" class="bp-empty px-2 py-5 text-center text-[13px] text-[color:var(--muted-foreground)]">暂无章节大纲</div>
@@ -38,28 +38,26 @@
               <input class="m-0" type="checkbox" v-model="rawMode" />
               <span>原始 Markdown</span>
             </label>
-            <button
-              class="mini"
+            <UiButton
               title="同章生成 2-3 个方向明显不同的开头，并排对比后选一个当写作参照。不直接写稿，提交后进“改稿审核”页待审"
               @click="sampleOpen = !sampleOpen"
             >
               {{ sampleOpen ? "收起方向" : "选写作方向" }}
-            </button>
-            <button
-              class="mini"
+            </UiButton>
+            <UiButton
               title="打包本章讨论任务书（章大纲 + 设定 + 上一章 + 初稿 + 摘要）到剪贴板，粘贴给你的 Agent 开聊。结论会作为提案回到审核页签，你批准才写回大纲"
               @click="openDiscuss"
             >
               讨论此章
-            </button>
-            <button class="mini" @click="loadCurrent">重置</button>
-            <button
-              class="mini primary"
+            </UiButton>
+            <UiButton @click="loadCurrent">重置</UiButton>
+            <UiButton
+              variant="primary"
               :disabled="!isDirty || saving"
               @click="save"
             >
               {{ saving ? '保存中...' : '保存' }}
-            </button>
+            </UiButton>
           </div>
         </div>
 
@@ -106,10 +104,10 @@
                   placeholder="本章关键事件..."
                   @input="markDirty"
                 />
-                <button class="mini danger" @click="removeEvent(i)">×</button>
+                <UiButton variant="danger-ghost" @click="removeEvent(i)">×</UiButton>
               </div>
             </div>
-            <button class="mini" @click="addEvent">+ 添加事件</button>
+            <UiButton @click="addEvent">+ 添加事件</UiButton>
           </div>
 
           <!-- 涉及角色 -->
@@ -130,12 +128,11 @@
             </div>
             <div v-if="charSuggestions.length" class="bp-suggestions flex flex-wrap items-center gap-1">
               <span class="bp-sugg-label text-xs text-[color:var(--muted-foreground)]">设定集角色：</span>
-              <button
+              <UiButton
                 v-for="c in charSuggestions"
                 :key="c"
-                class="mini"
                 @click="addSuggestedRole(c)"
-              >{{ c }}</button>
+              >{{ c }}</UiButton>
             </div>
           </div>
 
@@ -192,11 +189,11 @@
         <textarea v-model="discussNote" rows="3"
                   placeholder="想讨论什么？（留空 = 让 Agent 先自己提可讨论的问题）"></textarea>
         <div class="dialog-actions">
-          <button class="mini" @click="discussOpen = false">取消</button>
-          <button class="mini primary" :disabled="discussBusy"
+          <UiButton @click="discussOpen = false">取消</UiButton>
+          <UiButton variant="primary" :disabled="discussBusy"
                   @click="discussThisChapter">
             {{ discussBusy ? '打包中…' : '打包并复制任务书' }}
-          </button>
+          </UiButton>
         </div>
       </div>
     </div>
@@ -208,6 +205,7 @@ import { ref, computed, onMounted, watch } from 'vue';
 
 import { API } from "./apiBase.js";
 import { copyToClipboard } from "./clipboard.js";
+import UiButton from "./components/ui/UiButton.vue";
 import BranchSamplePanel from "./BranchSamplePanel.vue";
 import JudgeEvents from "./JudgeEvents.vue";
 

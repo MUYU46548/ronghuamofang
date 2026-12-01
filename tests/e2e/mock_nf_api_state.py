@@ -653,6 +653,111 @@ class Handler(BaseHTTPRequestHandler):
                         if LICENSE_ACKED else None),
                 "required": {"version": "1.1", "sha": "7e2e1bd3f529"},
             })
+        if p == "/intervene":
+            # App.vue loadIntervene()：有没有待用的插话（零 token，只读一个 json）。
+            return self._send(200, {"ok": True, "pending": {}, "has_pending": False})
+        if p == "/lock":
+            # 施工权状态（L-5）：界面必须自己说出"锁在谁手里"。
+            # 形状照 nf_api.py 的 /lock 分支：locked / owner / can_takeover …
+            return self._send(200, {
+                "ok": True, "locked": False, "owner": None, "age_seconds": None,
+                "stale": False, "can_takeover": False, "note": "（mock：无锁）",
+            })
+        if p == "/pipeline/finish_chapter":
+            # “写完这章就停”的登记状态（只读）。
+            return self._send(200, {"ok": True, "on": False})
+        if p == "/ask/pending":
+            # 界面轮询“有没有待作者回答的问题”。空清单 = 没有。
+            return self._send(200, {"ok": True, "items": [], "count": 0})
+        if p == "/exports/history":
+            # 读 output/ 目录的实际内容 —— mock 没有工作区，给空清单（前端显示“暂无导出记录”）。
+            return self._send(200, {"ok": True, "items": [], "count": 0,
+                                    "note": "（mock：空清单）"})
+        if p == "/config/agent_spend":
+            # 外部 Agent 花销授权状态（读侧永不拦）。
+            return self._send(200, {
+                "ok": True, "engine": ENGINE, "guarded_endpoints": ["/stage/<1-8>/run"],
+                "status": {"enabled": False, "left": 0, "until": None},
+                "hint": ("self 引擎：不调模型，不花钱，闸不生效" if ENGINE == "self"
+                         else "其他引擎下外部 Agent 跑阶段需要作者在桌面端授权"),
+            })
+        if p == "/selftest/preflight":
+            # 自检体检（零 token）：5 件事一次说清。app 启动后会拉一次。
+            # 形状照 nf_api_domains/selftest.build_preflight。
+            return self._send(200, {
+                "ok": True, "can_run": True, "next_chapter": 3,
+                "items": [
+                    {"key": "license", "label": "许可协议", "ok": True,
+                     "level": "block", "detail": "已确认"},
+                    {"key": "engine", "label": "运行引擎", "ok": True,
+                     "level": "block", "detail": "%s（mock）" % ENGINE},
+                    {"key": "dsh", "label": "DSH 启动器", "ok": True,
+                     "level": "block", "detail": "可用（mock）"},
+                    {"key": "book", "label": "书与素材", "ok": True,
+                     "level": "block", "detail": "书名 / 素材齐（mock）"},
+                    {"key": "stages", "label": "前置阶段", "ok": True,
+                     "level": "block", "detail": "阶段 1-3 已完成（mock）"},
+                ],
+                "hint": "",
+            })
+        if p == "/judge/events":
+            # 作者勾选记录（`?chapter=n&outline=1` 附带章纲事件）。
+            # 分章页（ChapterBlueprint）与判定页共用这条轻读；mock 缺它 →
+            # 分章页一渲染就 404，套件报 console error 看着像产品坏了。
+            # 形状照 handle_judge_events_get（nf_api_domains/judge.py）。
+            return self._send(200, {
+                "ok": True, "chapter": 1, "events": {},
+                "outline_events": [
+                    {"n": 1, "text": "主角甲与主角乙争论出征规模",
+                     "checked": False, "rejected": False, "class": None,
+                     "evidence": "", "counted": False},
+                    {"n": 2, "text": "以旧创案例说服主角乙",
+                     "checked": False, "rejected": False, "class": None,
+                     "evidence": "", "counted": False},
+                ],
+                "judged": 0, "total_events": 2, "event_hint": "",
+                "event_min": 2, "event_classes": [], "event_class_source": "caliber",
+            })
+        if p == "/config/form":
+            # 文体（project.yaml 的 book.form）。App.vue 的 loadForm() 每轮都拉一次；
+            # mock 缺它 → 每次刷新多一条 404。形状照 handle_config_form
+            # （nf_api_domains/project.py）：form / effective / options / describe。
+            return self._send(200, {
+                "ok": True, "form": "narrative", "effective": "narrative",
+                "default": "narrative", "path": "config/project.yaml",
+                "field": "book.form",
+                "options": [
+                    {"code": "narrative", "label": "叙事小说", "style_wired": True,
+                     "desc": "有主线、有冲突、连续推进（默认）"},
+                    {"code": "letter", "label": "书信 / 日记体", "style_wired": True,
+                     "desc": "以信件或日记推进；时间跨度可跳跃，语气比情节重要"},
+                    {"code": "episodic", "label": "单元 / 日常流", "style_wired": True,
+                     "desc": "每章一件独立小事，弱主线；靠氛围与人物日常撑住"},
+                    {"code": "essay", "label": "散文 / 随笔集", "style_wired": True,
+                     "desc": "篇与篇独立；重感受与思辨，没有主线人物"},
+                ],
+                "warning": None,
+                "describe": "叙事小说：有主线、有冲突、连续推进（默认）",
+            })
+        if p == "/engine/check":
+            # 引擎自检（2026-11-25）：真后端有这条（nf_api_domains/project.py），
+            # App.vue onMounted 无条件拉一次 —— mock 缺它 = 每个面板套件都多一条 404。
+            # 形状照 handler：configured / resolved / valid / dsh_ok。
+            return self._send(200, {
+                "ok": True, "configured": ENGINE, "resolved": ENGINE,
+                "retired": "", "valid": ["dsh", "self"],
+                "dsh_ok": True, "dsh_bin": "(mock)",
+            })
+        if p == "/activity":
+            # 前端 refresh() 每 2.5 秒拉一次（App.vue 的 activityText / 卡住提醒）。
+            # 真后端有这条（nf_api_domains/activity.py）；mock 缺它 → 每个面板套件都会
+            # 冒一条 404，被“全程无 console error”判成失败，看着像产品坏了。
+            # 形状照 utils.activity.status()：current 为 None = 还没有执行方报过进度。
+            return self._send(200, {
+                "ok": True, "current": None, "idle_seconds": None, "stale": False,
+                "warn_seconds": 180, "kind_label": "",
+                "summary": "还没有执行方报过进度", "recent": [],
+            })
         if p == "/whoami":
             # 服务端认为“你是谁”（2026-11-04）。e2e 只关心形状，固定返回“非 GUI”。
             return self._send(200, {"ok": True, "trusted_gui": False,

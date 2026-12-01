@@ -12,6 +12,7 @@
 import { ref, computed, onMounted } from "vue";
 
 import { API } from "./apiBase.js";
+import UiButton from "./components/ui/UiButton.vue";
 
 const emit = defineEmits(["say"]);
 
@@ -57,7 +58,7 @@ defineExpose({ load });
       <h3>一致性账本</h3>
       <span class="spacer"></span>
       <span class="meta" v-if="state && state.updated_at">更新于 {{ shortTime(state.updated_at) }}</span>
-      <button class="mini" :disabled="busy" @click="load">{{ busy ? "读取中…" : "刷新" }}</button>
+      <UiButton :disabled="busy" @click="load">{{ busy ? "读取中…" : "刷新" }}</UiButton>
     </div>
     <div class="meta">
       跨章事实账本：谁死了 / 东西去哪了 / 时间点。每次写作完成后自动更新，<b>零 token、只报不拦</b>。
