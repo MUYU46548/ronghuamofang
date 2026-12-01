@@ -13,7 +13,7 @@
       <h3>两人同场</h3>
       <span class="meta">按设定里的关系，给出这两人同场时的称呼 / 禁忌 / 写法约束（零 token，不是定稿设定）</span>
       <span class="spacer"></span>
-      <button v-if="res && res.ok && res.found" class="mini" @click="copyIt">📋 复制为写作约束</button>
+      <UiButton v-if="res && res.ok && res.found"  @click="copyIt">📋 复制为写作约束</UiButton>
     </div>
 
     <div class="ix-row">
@@ -23,7 +23,7 @@
       <datalist id="ix-names">
         <option v-for="n in names" :key="n" :value="n"></option>
       </datalist>
-      <button class="mini primary" :disabled="busy" @click="run">{{ busy ? "生成中…" : "生成约束" }}</button>
+      <UiButton variant="primary"  :disabled="busy" @click="run">{{ busy ? "生成中…" : "生成约束" }}</UiButton>
     </div>
 
     <div v-if="err" class="ix-err">{{ err }}</div>
@@ -69,6 +69,7 @@
 import { onMounted, ref, computed } from "vue";
 
 import { humanError } from "./humanError.js";
+import UiButton from "./components/ui/UiButton.vue";
 const props = defineProps({ api: { type: Function, required: true } });
 const emit = defineEmits(["say"]);
 

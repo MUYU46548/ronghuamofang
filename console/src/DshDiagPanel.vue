@@ -2,9 +2,9 @@
   <div class="dsh-diag mb-1.5 mt-3.5 border-t border-[rgba(127,127,127,0.22)] pt-2.5">
     <div class="dsh-head flex items-center justify-between gap-2">
       <h4>DSH 诊断</h4>
-      <button class="mini" :disabled="loading" @click="load">
+      <UiButton :disabled="loading" @click="load">
         {{ loading ? "自检中…" : "重新自检" }}
-      </button>
+      </UiButton>
     </div>
     <div class="meta dsh-lead mb-2 mt-1">
       三端：墨坊本体 ↔ DSH 基座 ↔ dsh-novelforge 插件。只读安装包与 DSH 的配置档，不改任何配置。
@@ -35,6 +35,7 @@
 <script setup>
 import { ref, onMounted } from "vue";
 import { API } from "./apiBase.js";
+import UiButton from "./components/ui/UiButton.vue";
 
 const data = ref(null);
 const error = ref("");

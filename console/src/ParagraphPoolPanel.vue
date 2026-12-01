@@ -14,6 +14,7 @@
 import { ref, onMounted } from "vue";
 
 import { API } from "./apiBase.js";
+import UiButton from "./components/ui/UiButton.vue";
 import { postJSON } from "./guiApi.js";
 import { copyToClipboard } from "./clipboard.js";
 
@@ -110,9 +111,9 @@ onMounted(loadStats);
         <span v-if="st.built_at">· 索引于 {{ String(st.built_at).replace("T", " ") }}</span>
       </span>
       <span class="spacer"></span>
-      <button class="mini" :disabled="building" @click="rebuild">
+      <UiButton :disabled="building" @click="rebuild">
         {{ building ? "重建中…" : "重建索引" }}
-      </button>
+      </UiButton>
     </div>
 
     <div class="meta pool-note my-1.5 mb-2.5 leading-[1.7]">
@@ -135,7 +136,7 @@ onMounted(loadStats);
         <option value="">地名（不限）</option>
         <option v-for="p in facets.places" :key="'l' + p[0]" :value="p[0]">{{ p[0] }}（{{ p[1] }}）</option>
       </select>
-      <button class="mini primary" :disabled="busy" @click="search">{{ busy ? "搜索中…" : "搜索" }}</button>
+      <UiButton variant="primary" :disabled="busy" @click="search">{{ busy ? "搜索中…" : "搜索" }}</UiButton>
     </div>
 
     <div v-if="err" class="meta pool-err mt-2 text-[color:var(--bad)]">{{ err }}</div>
@@ -156,7 +157,7 @@ onMounted(loadStats);
             {{ it.tags.places.join("、") }}
           </span>
           <span class="spacer"></span>
-          <button class="mini" @click="copy(it)">{{ copied === it.id ? "已复制" : "复制这段" }}</button>
+          <UiButton @click="copy(it)">{{ copied === it.id ? "已复制" : "复制这段" }}</UiButton>
         </div>
         <div class="pool-text mt-1 max-h-[200px] overflow-auto whitespace-pre-wrap break-words text-[13px] leading-[1.75]">{{ it.text }}</div>
       </div>

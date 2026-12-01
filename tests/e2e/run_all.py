@@ -143,6 +143,18 @@ SUITES = {
         "env": {"NF_E2E_SITE": "http://127.0.0.1:{site}",
                 "NF_E2E_MOCK": "http://127.0.0.1:{mock}"},
     },
+    # 2026-12-01：剩下 400+ 裸 <button> 散布在 20 多个面板里，其中十几个没有
+    # 任何 e2e 覆盖。`mini` 与 `UiButton` 的 md 档逐项同值，所以对纯 `.mini`
+    # 按钮换基座是**等价替换** —— 这条判据在全站走一遍页签，把所有渲染出来的
+    # mini 族按钮的几何摆在一起比，一条覆盖几百个按钮。
+    "btn-geometry": {
+        "script": "e2e_btn_geometry.py",
+        "desc": "全站按钮几何等价审计（30px / 12px / 8px / solid / 1px / 同文案等价）",
+        "stack": True,
+        "browser": True,
+        "env": {"NF_E2E_SITE": "http://127.0.0.1:{site}",
+                "NF_E2E_MOCK": "http://127.0.0.1:{mock}"},
+    },
     "plan-board": {
         "script": "e2e_plan_board.py",
         "desc": "规划四态（清单/画布双视图 + 拖拽落点即状态 + 状态真写回 mock）",

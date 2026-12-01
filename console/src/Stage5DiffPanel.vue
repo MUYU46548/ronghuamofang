@@ -52,6 +52,12 @@ const foldedAll = computed(() => items.value.length - live.value.length);
    也就谈不上“不读 diff、在成书的版面上改”。现在两稿各排一遍、改过的段标出来，
    点段落能定位到那一处，点“在版面里看”能把当前这一处滚到眼前。
    版面的数据来自后端（同一份 blocks 排的），这里只负责显示与定位 —— 不自己再算 diff。 */
+// 模板里的“逐处看 / 整页看（版面）”两个按钮**不是工具按钮**，是 `.view-toggle`
+// 分段控件的一段，刻意保留裸 button。换成 UiButton 会被 style.css 的
+//   `.view-toggle button { border: none; background: var(--field); padding: 4px 12px; }`
+// 压住（特异性 0,1,1 > UiButton 基础类的 0,1,0），实测 borderStyle=none /
+// borderWidth=0px —— 整条边框消失。2026-12-01 由 btn-geometry 的 A5/A6 抓到
+// （第三批我换错了）。与 `.tabs-sub` 页签同族：分段控件有自己的形态。
 const view = ref("step");                 // step = 逐处看 · page = 整页看（版面）
 const layout = computed(() => (current.value && current.value.layout) || null);
 const byId = computed(() => {
@@ -322,8 +328,13 @@ onMounted(load);
           <span class="meta">· {{ current.status }} · raw {{ current.raw_sha }}</span>
           <span class="spacer"></span>
           <span class="view-toggle flex gap-1">
-            <UiButton :class="view === 'step' ? 'border-[color:var(--accent)] text-[color:var(--ink-accent)]' : ''" @click="view = 'step'">逐处看</UiButton>
-            <UiButton :class="view === 'page' ? 'border-[color:var(--accent)] text-[color:var(--ink-accent)]' : ''" @click="showInPage">整页看（版面）</UiButton>
+            <!-- ⚠️ 选中态不能靠 `:class` 塞 border 工具类：UiButton 的基础串里已经有
+                 `border` + `border-solid`，cn() 的 tailwind-merge 会把后传的
+                 `border-[color:…]` 判成冲突并**丢掉**，结果整条边框消失
+                 （2026-12-01 被 btn-geometry 的 A5/A6 实测抓到：borderStyle=none）。
+                 改用内联 style —— 优先级最高，且不与 merge 打架。 -->
+            <button class="mini" :class="view === 'step' ? 'on' : ''" @click="view = 'step'">逐处看</button>
+            <button class="mini" :class="view === 'page' ? 'on' : ''" @click="showInPage">整页看（版面）</button>
           </span>
           <UiButton
             variant="primary"

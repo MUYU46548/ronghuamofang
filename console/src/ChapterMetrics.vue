@@ -20,12 +20,12 @@
           <option v-for="r in rounds" :key="r.name" :value="r.name">{{ r.name }}（{{ r.goal }}）</option>
         </select>
       </label>
-      <button class="mini" @click="reload">重算</button>
-      <button class="mini primary" :disabled="busy || !loaded" @click="annotate"
+      <UiButton @click="reload">重算</UiButton>
+      <UiButton variant="primary"  :disabled="busy || !loaded" @click="annotate"
               @pointerup="annotatePointer"
               title="把结构问题变成段落批注：批注带段号与原句，改哪一段由你点">
         把命中项变成批注
-      </button>
+      </UiButton>
       <span data-metrics="msg" class="muted" v-if="msg">{{ msg }}</span>
     </div>
 
@@ -95,6 +95,7 @@
 
 <script setup>
 import { computed, ref, watch } from "vue";
+import UiButton from "./components/ui/UiButton.vue";
 
 const props = defineProps({
   api: { type: Function, required: true },

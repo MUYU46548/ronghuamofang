@@ -5,7 +5,7 @@
       <select v-model.number="n" class="model-select" style="max-width: 140px;">
         <option v-for="c in chapters" :key="c.n" :value="c.n">第 {{ c.n }} 章</option>
       </select>
-      <button class="mini" :disabled="busy" @click="load">{{ busy ? "读取中…" : "查看候选" }}</button>
+      <UiButton :disabled="busy" @click="load">{{ busy ? "读取中…" : "查看候选" }}</UiButton>
       <span class="spacer"></span>
       <span class="meta">重写时多写</span>
       <select v-model.number="mode" class="model-select" style="max-width: 120px;" @change="saveMode">
@@ -104,6 +104,7 @@
 
 <script setup>
 import { computed, onMounted, ref, watch } from "vue";
+import UiButton from "./components/ui/UiButton.vue";
 
 const props = defineProps({
   api: { type: Function, required: true },

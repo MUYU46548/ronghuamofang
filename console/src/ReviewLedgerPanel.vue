@@ -13,6 +13,7 @@
 import { ref, computed, onMounted } from "vue";
 
 import { API } from "./apiBase.js";
+import UiButton from "./components/ui/UiButton.vue";
 
 const emit = defineEmits(["say"]);
 
@@ -125,7 +126,7 @@ defineExpose({ load });
       <span class="spacer"></span>
       <!-- 举证数与均分只在下面的“逻辑七维（流程）”块里显示一次 ——
            卡片头再说一遍会和块内重复，同屏两个“均分”反而让人以为是两个分。 -->
-      <button class="mini" :disabled="busy" @click="load">{{ busy ? "读取中…" : "刷新" }}</button>
+      <UiButton :disabled="busy" @click="load">{{ busy ? "读取中…" : "刷新" }}</UiButton>
     </div>
     <div class="meta">
       这一页有两件事，别混着看：<b>七维流程</b>（七个角度的检查）=流程（引句能不能对上原文、维缺不缺）；
@@ -200,7 +201,7 @@ defineExpose({ load });
         <div v-if="structNeed.length" class="rl-need">
           <div class="meta" style="margin-bottom: 4px;">需人工抽样（点章号看七维明细）：</div>
           <div v-for="c in structRows" :key="c.chapter" class="rl-need-row my-1 flex flex-wrap items-baseline gap-2">
-            <button class="mini" @click="openChapter(c.chapter)">第 {{ c.chapter }} 章</button>
+            <UiButton @click="openChapter(c.chapter)">第 {{ c.chapter }} 章</UiButton>
             <span class="meta">{{ c.triggered.map(triggerText).join("；") }}</span>
           </div>
         </div>
