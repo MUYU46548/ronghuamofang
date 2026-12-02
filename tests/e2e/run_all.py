@@ -124,8 +124,8 @@ SUITES = {
                 "NF_E2E_JUDGE_SITE_PORT": "{judge_site}"},
     },
     # 2026-12-01：OutlineView 与 StylePanel 此前几乎零覆盖（ux 只碰了 .ov-multi
-    # 那一小片）。这两块是剩余裸 <button> 最多的面板之一，按「没覆盖的先补套件
-    # 再迁」先补在这里。
+    # 那一小片）。这两块是剩余裸 <button> 最多的面板之一，按“没覆盖的先补套件
+    # 再迁”先补在这里。
     "outline-style": {
         "script": "e2e_outline_style.py",
         "desc": "大纲页 + 文风页（子页签切换 / .on 选中态钩子 / 30px / border-style / pageerror）",
@@ -408,7 +408,7 @@ class Stack:
         # `/health` 对任何绒花墨坊实例都回 200。端口被别人的 mock 占着时，
         # 本进程的 nf_api 会启动失败退出（日志里写得清清楚楚），而下面对着
         # 别人的 mock 探活成功 —— 于是整套 e2e 跑在**错的后端**上，
-        # 报出来的是「下一步 = 运行阶段 3 / 版本号 v0.1.0-mock」这种
+        # 报出来的是“下一步 = 运行阶段 3 / 版本号 v0.1.0-mock”这种
         # 既不像产品坏了、又永远复现不了的失败。
         # 判据：起完服务要**再确认进程还活着**，死了就当场说清端口被谁占。
         dead = [s.name for s in self.services if not s.alive()]
@@ -498,7 +498,7 @@ def main(argv=None) -> int:
     # 真拦的判据不在 e2e，见 tests/http/test_license_http.py。
     os.environ["NF_LICENSE_ACK"] = "1"
     # 同一个豁免的另一面（2026-12-01）：服务端全程认为“已签字”，于是
-    # `settle_disclaimer` 里那条「首启强制免责声明弹出」在**几乎所有**套件里
+    # `settle_disclaimer` 里那条“首启强制免责声明弹出”在**几乎所有**套件里
     # 必然报 FAIL —— 不是产品回归，是这个豁免的直接后果。
     # 但 ux 例外：它跑的是 mock（不读 NF_LICENSE_ACK），首启门真的会弹，
     # 那条断言必须留着验。具体开哪个开关放在 keys 解析之后（那里才知道 --only）。
@@ -533,7 +533,7 @@ def main(argv=None) -> int:
 
     # ⚠️ 必须**排除已挑过的端口**（2026-12-01 实测踩过）：
     # 逐个独立 pick_port 时，两个服务会挑到同一个号 —— 日志里出现
-    # 「mock 8800 / 真后端 8800」，后者 bind 失败退出，而探活又对着
+    # “mock 8800 / 真后端 8800”，后者 bind 失败退出，而探活又对着
     # 前者的 mock 成功，于是整套 e2e 跑在错的后端上，报出永远复现不了的失败。
     ports, _used = {}, set()
     for _k, _v in DEFAULT_PORTS.items():

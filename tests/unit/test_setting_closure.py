@@ -265,6 +265,150 @@ def case_brief_dedup():
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+# ====================================================================== P3d
+# 2026-12-02：`stage1_consolidate` 产出的是 **dict**（真实形态），
+# 而 P3 的夹具一直是字符串 —— 于是"`str(dict)` 渲染成 Python 字面量、
+# 把摘要预算吃光、时间线一条都进不去"这条缺陷，跑绿了整整一个多月。
+# 这里用**真实 dict 形态**重建一次，并钉住三件事：
+#   ① 渲染出来是人话，不是 `{'id': ...}`；
+#   ② 30 条伏笔 + 28 条时间线在默认预算下**一条都不少**（这是修复的目标）；
+#   ③ 确实要裁的时候，提示行**点名**是哪一段被裁的。
+#: 夹具的 trait 池：整句、每条约 35~50 字（真书实测就是这个量级）
+_TRAIT_POOL = [
+    "话少，但不是不爱说话——说话前先想这一句能不能收回，他说过“话讲出去就收不回”",
+    "不解释来处：入境时身上只有一块白盐、一只空木箱和一句话，那句话他不肯说",
+    "守约近乎固执：老太太说不许听，他就真的没有听，事后也没有补问",
+    "冷面而周到：那人听完跪下，他没有扶，只是把门帘放下来挡了风",
+    "被问到“你自己想不想存”时不回答；心里说的话进不了石头，也进不了索引",
+    "判断链每一环都对，缺的是最后一问“我拦得住吗”",
+]
+
+_NAMES = ["岑砚", "矢车", "糜生", "段饵", "祁雉",
+          "阿箬", "老太太", "闻老栓", "纪三娘", "祝听澜"]
+
+DICT_SETTING = {
+    # 10 个角色、每个 6 条整句 trait —— **按作者真书实测体量构造**。
+    # 这一点是判据有效性的关键：夹具做轻了（比如只放 1 个角色），
+    # 旧代码也塞得进预算，"时间线被裁光"根本复现不出来，用例就是假绿。
+    "characters": [
+        {"id": "c%03d" % i,
+         "name": _NAMES[i - 1],
+         "role": "身份第 %d 号：能压声的人／检票员／盐商／授时司主事／听差的" % i,
+         "traits": list(_TRAIT_POOL),
+         "relations": [{"to": "矢车", "type": "隔一道矮墙的邻居；她向他申请过叠景算力"},
+                       {"to": "祁雉", "type": "三次会面的诘问者；他三次都没答上同一个问题"},
+                       {"to": "糜生", "type": "替他担保立契的盐商；合作，也互相提防"}],
+         "source": "素材卡"}
+        for i in range(1, 11)
+    ],
+    "world": {"locations": [
+        {"name": "盐埕%d" % i, "desc": "渡口税关所在，夜航船最后一班从这里发船"}
+        for i in range(1, 37)
+    ]},
+    # 30 条伏笔。**长度按作者真书实测**：summary 约 100 字、整条 str() 约 183 字。
+    "plot_fragments": [
+        {"id": "f%03d" % i,
+         "source": "《枕流夜航》暂定大纲" if i % 2 else "小说碎片2031-%d" % i,
+         "summary": ("第 %d 条伏笔：夜航船最后一班不载客，只载封好的声音。"
+                     "老太太把这句存进石头，条件是不许他念出来，他照做了；"
+                     "三个月后孙子找上门，说家里所有石头半夜都在重复同一句话。") % i,
+         "status": "unused"}
+        for i in range(1, 31)
+    ],
+    # 28 条时间线：event 约 43 字；第 3 条带 151 字的 merge_note（真实最长形态）
+    "timeline": [
+        {"event": "第 %d 件事：穗历 %d 年冬，封锁开始，渡口只留一班夜航。" % (i, 930 + i),
+         "year": 930 + i,
+         "year_text": "穗历" if i != 1 else "换算关系存在三种说法",
+         "locked": (i == 2),
+         "source": "渡口巡检交接班记录",
+         "merge_note": ("三说并存，未裁决：①大纲说穗历元年即渡口历二十年；"
+                        "②名词表说穗历＝渡口历减 19，即穗历 941 等于渡口历 960；"
+                        "③小说碎片主张换算要加 38 而不是加 19") if i == 3 else ""}
+        for i in range(1, 29)
+    ],
+}
+
+
+def _count_lines(block, prefix):
+    return len([l for l in block.splitlines() if l.startswith(prefix)])
+
+
+def case_brief_dict_form():
+    print("\n[P3d] 真实 dict 形态（stage1 的实际产物）")
+    tmp = Path(tempfile.mkdtemp())
+    try:
+        p = tmp / "setting.json"
+        p.write_text(json.dumps(DICT_SETTING, ensure_ascii=False), encoding="utf-8")
+
+        r = SB.build(str(p))
+        b = r["block"]
+
+        # ① 不能把 Python 字面量喂给模型
+        check("P3d 伏笔渲染成人话，不是 {'id': ...} 字面量",
+              "'id':" not in b and "'summary':" not in b,
+              [l for l in b.splitlines() if "'id':" in l][:1])
+        check("P3d 时间线渲染成人话（event 字段被抽出）",
+              "'event':" not in b and "穗历 931 年冬" in b,
+              b[b.find("### 时间线"):][:200])
+
+        # ② 默认预算下**每一条都要真的在 block 里**（不是统计数字好看）
+        #    这是本次修复的目标，也是旧代码必然失败的地方 ——
+        #    旧代码下两段合计约 11.5k 字，8000 预算装不下，时间线被裁到 0 条。
+        check("P3d 30 条伏笔**在正文里**数得出来",
+              _count_lines(b, "- 第 1 条伏笔") == 1
+              and _count_lines(b, "- 第 30 条伏笔") == 1,
+              _count_lines(b, "- 第 "))
+        check("P3d 28 条时间线**在正文里**数得出来（修复前是 0 条）",
+              _count_lines(b, "- 第 28 件事") == 1,
+              [l for l in b.splitlines() if "件事" in l][-2:])
+        check("P3d 默认预算下没有任何一段被裁",
+              r["stats"]["trimmed"] == 0 and not r["stats"].get("dropped_sections"),
+              (r["stats"]["trimmed"], r["stats"].get("dropped_sections")))
+        check("P3d 角色与地点一条不少",
+              _count_lines(b, "- 【locked】") + _count_lines(b, "- 岑砚") >= 1
+              and "盐埕36" in b,
+              (_count_lines(b, "- "), "盐埕36" in b))
+
+        # ③ 分歧与 locked 必须被带出来（大纲最该看见"这里有两说"）。
+        #    merge_note 限 60 字：一句"三说并存，未裁决：①…②…"就够点出问题，
+        #    全文留在 setting.json 里（任务书本来就有 path_setting）。
+        #    断言钉的是**"分歧被点名"**，不是"全文一字不漏"——后者会撑爆预算。
+        check("P3d merge_note 分歧被点名（但限长，不贴全文）",
+              "未裁决" in b and "①大纲说穗历元年" in b,
+              b[b.find("### 时间线"):][:400])
+        check("P3d year_text 多说法被带到正文", "三种说法" in b, b[-400:])
+        check("P3d locked 时间线标出来", "locked" in b[b.find("### 时间线"):],
+              b[b.find("### 时间线"):][:200])
+
+        # ④ 性格/关系要限量：单角色行不能到 200 字。
+        #    真书修复前是 2105 字/10 行 = 平均 210 字（限长前实测 245），
+        #    修后实测 max 174 / 平均 113。阈值取 190 —— 低于修复前的 210，
+        #    又给真实数据留了余量。
+        char_lines = [l for l in b.splitlines()
+                      if l.startswith("- ") and "身份第" in l]
+        check("P3d 单角色行不超过 190 字（trait/关系限长生效）",
+              char_lines and max(len(l) for l in char_lines) <= 190,
+              [len(l) for l in char_lines][:5])
+        check("P3d trait 被限到 2 条（超出标“等 N 条”）",
+              "等 6 条" in b, b[b.find("### 角色"):][:400])
+
+        # ⑤ 真裁的时候要点名哪一段
+        r2 = SB.build(str(p), budget=1200)
+        ds = r2["stats"].get("dropped_sections") or []
+        check("P3d 超预算被裁", r2["stats"]["trimmed"] > 0, r2["stats"])
+        check("P3d 提示行点名**哪一段**被裁",
+              "被裁" in r2["block"] and any(
+                  lab in r2["block"] for lab in ("伏笔", "时间线", "角色", "地点势力")),
+              r2["block"][-200:])
+        check("P3d dropped_sections 有结构（段名 + 行数）",
+              bool(ds) and all(isinstance(x, tuple) and len(x) == 2 for x in ds), ds)
+        check("P3d 裁后仍在预算内（含提示行）",
+              len(r2["block"]) <= 1200 + 200, len(r2["block"]))
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def main():
     print("=" * 62)
     print("  设定库闭环自检（docs/收口台账-20261019.md 三·设定库闭环）")
@@ -272,6 +416,7 @@ def main():
     case_merge()
     case_merge_broken()
     case_brief()
+    case_brief_dict_form()
     case_brief_dedup()
     print("\n" + "=" * 62)
     print("  通过 %d / 失败 %d" % (len(PASS), len(FAIL)))

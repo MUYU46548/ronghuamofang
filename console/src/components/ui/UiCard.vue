@@ -37,7 +37,7 @@ import { cn } from "../../lib/cn";
 defineOptions({ inheritAttrs: false });
 
 const props = defineProps({
-  // 默认 div；语义是「一个独立区块」时可传 section
+  // 默认 div；语义是“一个独立区块”时可传 section
   as: { type: String, default: "div" },
   // 标题（渲染成 h3，与 style.css 的 `.card h3` 同源）
   title: { type: String, default: "" },
@@ -55,7 +55,7 @@ const classes = computed(() => cn(
   attrs.class,
 ));
 
-// 只把「非 class」的属性透到根元素上：class 已并入 classes，
+// 只把“非 class”的属性透到根元素上：class 已并入 classes，
 // 再随 v-bind 透一次就会在真机上重复（`mt-3 card mt-3 mt-3`）。
 const passthrough = computed(() => {
   const { class: _cls, ...rest } = attrs;

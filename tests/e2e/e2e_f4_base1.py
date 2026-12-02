@@ -12,14 +12,14 @@
    `border-width:1px`），preflight 关了、style.css 里也没有全局 `border-style`，
    于是真浏览器量出来是 `border-style: outset`（UA 默认）。视觉上还能看见一条线，
    但颜色/粗细的合成规则与 `solid` 不同，且 `border-color: transparent` 那几档
-   （primary / ghost / danger）算出的是「outset 透明框」—— 一旦哪天有人调
+   （primary / ghost / danger）算出的是“outset 透明框”—— 一旦哪天有人调
    border-color 就会显形。**构建、静态判据、几何断言全都抓不到**，只有
    `getComputedStyle` 能证明。本套件的 A1 就是这条。
 2. **`.mini` → `UiButton` 的 2px 退化是静默的**（上一批四个面板全踩过）：
    `size="sm"` 是 28px，`.mini` 是 30px。而同一行里还有 30px 的输入框/下拉。
    本套件逐块量按钮与同行控件的高度。
 3. **`.mini.danger` 是描边式、`variant="danger"` 是实心** —— 两者不是同一个语义。
-   直接换会把「删除碎片」这种入口按钮画成满屏红块。本套件的 B4 量底色：
+   直接换会把“删除碎片”这种入口按钮画成满屏红块。本套件的 B4 量底色：
    `danger-ghost` 必须**不是**实心 `--bad`。
 4. **`UiCard` 的类名必须还在**：`card` / `card-head` 是 e2e 的定位钩子
    （`div.card:has(...)` / `.card-head` / `section.card`）。组件化之后若把类名
@@ -82,7 +82,7 @@ def main():
 
         # ============================================================ A · 基座自身
         print("\n[A] 基座自身（UiButton 边框 / UiCard 类名 / UiToast）")
-        # A1：UiButton 必须是 solid。它不是「好看的偏好」——`border-color: transparent`
+        # A1：UiButton 必须是 solid。它不是“好看的偏好”——`border-color: transparent`
         # 的三档（primary / ghost / danger）在 outset 下与 solid 的合成规则不同，
         # 而 outset 是 UA 默认值：项目里既没有 preflight，也没有全局 border-style。
         page.locator("nav.tabs button", has_text="文风").first.click()
@@ -180,7 +180,7 @@ def main():
             check("C3 碎片面板按钮全 30px", sph and all(abs(h - 30) <= 0.5 for h in sph), sph)
             shot(page, "F4B1_scraps")
         else:
-            # 没数据时仍要验「头部那个刷新按钮」的几何（它是无条件渲染的）
+            # 没数据时仍要验“头部那个刷新按钮”的几何（它是无条件渲染的）
             rb = page.locator("button").filter(has_text="刷新")
             found = [round(box(rb.nth(i))["height"], 1) for i in range(rb.count())
                      if box(rb.nth(i))]

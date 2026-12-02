@@ -702,8 +702,8 @@ class Handler(BaseHTTPRequestHandler):
             })
         if p == "/review/products/pending":
             # 产物待批清单（真后端：nf_api_domains/products.py handle_products_list）。
-            # 没有它 → 审稿页那块「等你点头的版本」永远只剩空态，
-            # 而「批准要二次确认」这条路根本走不到（也就没人验得到）。
+            # 没有它 → 审稿页那块“等你点头的版本”永远只剩空态，
+            # 而“批准要二次确认”这条路根本走不到（也就没人验得到）。
             return self._send(200, {
                 "ok": True,
                 "items": [
@@ -717,7 +717,7 @@ class Handler(BaseHTTPRequestHandler):
                 "counts": {"pending": 2},
             })
         if p == "/review/products/content":
-            # 「批准前先看一眼」的候选正文（只读）。
+            # “批准前先看一眼”的候选正文（只读）。
             return self._send(200, {
                 "ok": True, "rel": "data/outline/global.md",
                 "text": "（mock 候选正文）\n\n这是执行方写的一版新大纲，还没进你的稿子。",

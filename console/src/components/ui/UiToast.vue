@@ -6,7 +6,7 @@
  *   · App.vue：`<div v-if="toast" class="toast" :class="toastKind">`（全局，走 say()）
  *   · 四个面板：`<div v-if="localToast" class="toast">`（自己起 ref + 定时器）
  *   · 两个面板：`class="toast fixed bottom-5 right-5 z-[100] ... text-white"`（就地重设样式）
- * 其中 `text-white` 那两处在暗色主题下是「浅底白字」—— `.toast` 的底色是 --ink
+ * 其中 `text-white` 那两处在暗色主题下是“浅底白字”—— `.toast` 的底色是 --ink
  * （暗色主题下是浅色），写死白字正好把提示条读成一片白。这类错不会报错、截图不容易发现。
  *
  * **类名 `toast` 必须保留**：e2e 用 `page.locator(".toast")` 读提示（agent_lock、关于弹窗、

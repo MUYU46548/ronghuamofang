@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""迁移时的「类名钩子」守卫（2026-11-29，F4 连踩三次后加的）。
+"""迁移时的“类名钩子”守卫（2026-11-29，F4 连踩三次后加的）。
 
 ## 为什么需要它
 
@@ -11,7 +11,7 @@
 | 类名 | 丢在哪 | 后果 |
 |---|---|---|
 | `forced` | `:class="{ forced }"` 改成只加背景色 | e2e 判不出首启门 → 后续所有点击被遮罩拦死（33.7s 就崩） |
-| `chg` | `pageClass()` 从返回对象改成返回工具类字符串 | 「原稿栏标出 7 处改动」数到 0 |
+| `chg` | `pageClass()` 从返回对象改成返回工具类字符串 | “原稿栏标出 7 处改动”数到 0 |
 | `on` | `chipClass()` 同上 | 选中态判据失效 |
 
 规则很简单：**条件类里必须同时带上原类名**，
@@ -45,7 +45,7 @@ def check(name, cond, detail=""):
 
 
 # 这些类名由运行时/第三方创建，不在源码里出现是正常的。
-# 登记要有理由，不是「找不到就加进来」。
+# 登记要有理由，不是“找不到就加进来”。
 ALLOW = {
     "sc-input": "ScrapsPanel 的输入框类，历史上只在测试里用过；组件已改 UiInput，判据随之失效（另案处理）",
     "rg-link": "d3 动态创建的 SVG 元素类名（RoleGraph 用 attr('class') 设置）",
@@ -104,7 +104,7 @@ def missing_hooks(sels, src):
     只看这两种上下文，避免把 'x.dll' / 'y.bak-caliber' 这类文件名当成类名
     （实测粗扫 369 条里近一半是假阳性）。
     """
-    # 收集源码里所有「像类名」的 token。
+    # 收集源码里所有“像类名”的 token。
     # 关键是 cls.push("chg ...") 这种：类名在双引号字符串**开头**，
     # 后面跟着一串工具类。只抽单引号会漏掉它（实测 chg 就是这样漏的）。
     in_source = set()
@@ -130,7 +130,7 @@ def missing_hooks(sels, src):
         # 明显不是 UI 类名的：文件扩展名、备份文件名（.bak-xxx）
         if s in ("dll", "exe", "gif", "png", "json", "yaml", "md", "py", "bat", "sh",
                  "log", "docx", "zip", "toml", "cfg", "ini") or s.startswith("bak-"):
-            allowed.append(s)          # 记进放行，但不算「源码里在」
+            allowed.append(s)          # 记进放行，但不算“源码里在”
             continue
         miss.append(s)
     return miss, allowed
@@ -146,7 +146,7 @@ def main():
     src = collect_source()
     miss, allowed = missing_hooks(sels, src)
     check("抽到了足够多的选择器（不是一条都没扫到）", len(sels) >= 40, len(sels))
-    # 硬判据只认「条件类」这三处（G3）—— 它们是真踩过的坑。
+    # 硬判据只认“条件类”这三处（G3）—— 它们是真踩过的坑。
     # 全量点选类名的宽扫假阳性太高（实测一半是文件名/扩展名），
     # 做成硬判据只会让下一个人去加白名单，而不是去修问题。
     print("      共 %d 条点选类名；源码里找不到 %d 条（仅供参考）：%s"

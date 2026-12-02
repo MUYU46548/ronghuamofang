@@ -60,13 +60,13 @@ const VARIANTS = {
   danger: "border-transparent bg-[var(--bad)] enabled:hover:brightness-[1.06]",
   // danger-ghost = style.css 的 `.mini.danger`：**描边式**（平时只是红字，hover 才红框）。
   // 与实心 danger 不是一个语义，不能合并：
-  //   · danger-ghost 用于「删除 / 否决」这类入口按钮 —— 满屏红块会让每一行都在报警；
-  //   · danger（实心）只用于「确认删除」这一步的最终动作（弹窗里的那一下）。
+  //   · danger-ghost 用于“删除 / 否决”这类入口按钮 —— 满屏红块会让每一行都在报警；
+  //   · danger（实心）只用于“确认删除”这一步的最终动作（弹窗里的那一下）。
   // 2026-11-30 实测：`.mini.danger` 全仓 28 处，全是入口型，直接换成实心 danger 会整屏变红。
   "danger-ghost": "border-[var(--border)] bg-[var(--field)] text-[color:var(--ink-bad)] enabled:hover:border-[color:var(--bad)]",
   // on = style.css 的 `.mini.on`：**选中态**，中性反色（--ink 底 + --bg 字）。
-  // 作者 2026-11-25 原话：「选中改浅底描边看起来像是没选中，建议选中态单开一种颜色」。
-  // 为什么不直接用 primary：那样「我在这一页」和「现在该点这个」长得一模一样。
+  // 作者 2026-11-25 原话：“选中改浅底描边看起来像是没选中，建议选中态单开一种颜色”。
+  // 为什么不直接用 primary：那样“我在这一页”和“现在该点这个”长得一模一样。
   on: "border-[var(--ink)] bg-[var(--ink)] text-[color:var(--bg)] enabled:hover:brightness-[1.06]",
 };
 // md 档与 `.mini` / `.btn` **逐项同值**：高度 30px、内边距 `0 12px`、gap 6px。

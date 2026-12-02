@@ -156,7 +156,7 @@ def main():
     check("卡片在侧栏出现（ce-card）", "ce-card" in editor and "cardNow" in editor)
     # 2026-11-29（F4 迁 Tailwind）：原来是 `class="ce-textarea"` 精确匹配。
     # 迁完之后同一个属性里还有工具类，精确匹配必然假红 —— 判据要的是
-    # 「编辑态仍是 textarea、没被换成 contenteditable」这件事，与类名后面的工具类无关。
+    # “编辑态仍是 textarea、没被换成 contenteditable”这件事，与类名后面的工具类无关。
     # ⚠️ 反向断言要看**模板**而不是全文：全文里 `contenteditable` 出现在
     # “刻意不动编辑态（contenteditable ...）”那条注释里，全文匹配会恒假红。
     _tpl = editor.split("<template>", 1)[1] if "<template>" in editor else ""

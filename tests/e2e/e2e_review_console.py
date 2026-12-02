@@ -3,24 +3,24 @@
 
 ## 为什么要有它
 
-审稿页是「审稿 → 修稿一路走完」的主工作区，21 个按钮，而此前**只有 3 个
+审稿页是“审稿 → 修稿一路走完”的主工作区，21 个按钮，而此前**只有 3 个
 选择器**被任何 e2e 碰过（`.prod-state` / `.prod-row` / `.prod-msg`）。
 换句话说：这块面板的主体（审查报告、三份稿对照、章节功能核查、不可读清单、
 裁定面板）从来没被断言过。F4 换基座前必须先把防线补上。
 
 ## 反证（已实测）
 
-- 摘掉「批准」的 `:class="{ danger: … }"` → **B6 红**
-- 给「全接受」注 `h-[28px]` → **C2c 红**（`[28,30,30]`）
+- 摘掉“批准”的 `:class="{ danger: … }"` → **B6 红**
+- 给“全接受”注 `h-[28px]` → **C2c 红**（`[28,30,30]`）
   注：这条第一次**打不红** —— 21 个按钮里的大批都在 `v-else`（有报告）
-  分支里，mock 不喂报告就整段不渲染。补了「等报告分支渲染」之后才红。
+  分支里，mock 不喂报告就整段不渲染。补了“等报告分支渲染”之后才红。
   **只测空态 = 只验到一个报错框**，这话这轮是实测出来的。
 
 ## 它钉什么
 
 1. **入口按钮唯一**：`visual-evidence` 的硬规矩 —— 一页只有一个实心主按钮
    （运行审查）。其余必须是描边，不许和它长得一样。
-2. **产物待批的「批准」二次确认**：`:class="{ danger: prodConfirm === … }"`
+2. **产物待批的“批准”二次确认**：`:class="{ danger: prodConfirm === … }"`
    是**类名当数据**的第三个实例（前两个是 PlanBoardPanel 的 ACTIONS 与
    JudgePanel 的 primary）。换基座时它会被扫不到 → 二次确认的红框静默消失。
    本套件量它：点一次进确认态，再点一次才真批。
@@ -97,7 +97,7 @@ def main():
                 btns = head.locator("button")
                 names = [" ".join((btns.nth(i).text_content() or "").split())
                          for i in range(btns.count())]
-                check("A3 头部有「运行审查」入口",
+                check("A3 头部有“运行审查”入口",
                       any("运行审查" in n for n in names), names)
                 # 主按钮唯一性（visual-evidence 的判据）。
                 # ⚠️ 口径：`.mini` 的基础规则本来就是 `background: var(--field)`
@@ -134,13 +134,13 @@ def main():
                     check("B3 状态列显示人话（不是原始 state 串）",
                           states.count() == 1, states.count())
                     approve = first.locator("button").filter(has_text="批准")
-                    check("B4 有「批准」按钮", approve.count() >= 1, approve.count())
+                    check("B4 有“批准”按钮", approve.count() >= 1, approve.count())
                     if approve.count():
-                        # 第一下：进入确认态（文案变「确认批准？」）
+                        # 第一下：进入确认态（文案变“确认批准？”）
                         approve.first.click()
                         page.wait_for_timeout(500)
                         txt1 = " ".join((approve.first.text_content() or "").split())
-                        check("B5 第一下进入确认态（文案变「确认批准？」）",
+                        check("B5 第一下进入确认态（文案变“确认批准？”）",
                               "确认批准" in txt1, txt1)
                         # `:class="{ danger: prodConfirm === … }"` —— 类名当数据，
                         # 换基座时最容易被扫掉。这里直接查类名还在不在。
@@ -167,7 +167,7 @@ def main():
             # ---- C2 · 有报告时的裁定操作栏 ----
             # ⚠️ 21 个按钮里的大批（接受/忽略/重置、逐条裁定、评论框、保存决策…）
             # 全在 `v-else`（report 存在）分支里。只测空态等于一个字都没验到 ——
-            # 2026-12-01 实测：给「全接受」注 h-[28px] 打不红，正是因为那段没渲染。
+            # 2026-12-01 实测：给“全接受”注 h-[28px] 打不红，正是因为那段没渲染。
             print("\n  --- C2 有报告时的裁定操作栏 ---")
             page.wait_for_timeout(1200)
             bar = rc.locator(".decision-bar")
