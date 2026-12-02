@@ -371,8 +371,25 @@ class Service:
             except Exception:                               # noqa: BLE001
                 try:
                     self.proc.kill()
+                    self.proc.wait(timeout=5)
                 except Exception:                           # noqa: BLE001
                     pass
+        # ⚠️ 收尾必须**确认它真的死了**（2026-12-02 实测）：
+        # 跑了六七轮完整验收之后，机器上留下了 4 个 `http.server`（8091-8094）
+        # 与 2 个 mock（8797/8798）。它们不会自己退，会一直占着端口与连接，
+        # 累积到一定程度后 Windows 报 `net::ERR_NO_BUFFER_SPACE` ——
+        # 表现是 e2e 随机在某些页面报“console 有错”，而**单跑那套就全绿**，
+        # 极容易被误判成产品回归（我为此多查了一轮）。
+        # 这里再确认一次；还活着就 kill 并打日志（不静默）。
+        if self.proc is not None and self.proc.poll() is None:
+            try:
+                self.proc.kill()
+                self.proc.wait(timeout=5)
+            except Exception:                               # noqa: BLE001
+                pass
+            if self.proc.poll() is None:
+                print("[run_all] WARN 服务 %s（PID %s）收尾没停掉，请手动检查"
+                      % (self.name, getattr(self.proc, "pid", "?")))
         try:
             if self.fh is not None:
                 self.fh.close()
