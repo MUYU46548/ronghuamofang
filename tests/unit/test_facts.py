@@ -191,6 +191,35 @@ def main():
         os.chdir(old)
         shutil.rmtree(d, ignore_errors=True)
 
+    # ---------------------------------------------------------------- F9 确定性（缓存友好）
+    print("\n[F9] 同样的盘上内容 → 同样的输出（提示词前缀缓存要靠这个）")
+    root = mkroot()
+    try:
+        fdir = root / "materials" / "facts"
+        for name in ("丙.md", "甲.md", "乙.md"):
+            (fdir / name).write_text("内容" + name, encoding="utf-8")
+        t1, _ = F.block(root=str(root))
+        t2, _ = F.block(root=str(root))
+        check("F9 连续两次调用输出完全一致", t1 == t2, (len(t1), len(t2)))
+        # 顺序由**文件名**决定，不是目录遍历顺序（后者在 Windows 上不保证稳定）。
+        # 具体是 Python 默认的 str 排序 = Unicode 码点序：
+        #   丙 U+4E19 < 乙 U+4E59 < 甲 U+7532
+        # 所以实际顺序是 丙 → 乙 → 甲。**这不是我一开始以为的按拼音/笔画**，
+        # 但判据只要求"确定且可复现"，不要求"符合人类直觉的排序"——
+        # 缓存看的是"同输入同输出"，不是"排序好不好看"。
+        i_jia = t1.find("甲")
+        i_yi = t1.find("乙")
+        i_bing = t1.find("丙")
+        check("F9 顺序按文件名（码点序：丙<乙<甲）稳定",
+              0 < i_bing < i_yi < i_jia, (i_bing, i_yi, i_jia))
+        # 改一个文件 → 输出必须变（否则说明读了缓存/没读到）
+        (fdir / "甲.md").write_text("换过的内容", encoding="utf-8")
+        t3, _ = F.block(root=str(root))
+        check("F9 文件变了输出也变（真读盘，不是缓存）",
+              t3 != t1 and "换过的内容" in t3, t3[-60:])
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+
     print("\n" + "=" * 68)
     print("  通过 %d / 失败 %d" % (OK, BAD))
     for f in FAILS:
