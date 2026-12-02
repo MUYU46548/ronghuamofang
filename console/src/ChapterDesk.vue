@@ -359,7 +359,11 @@ onMounted(() => {
     </section>
 
     <!-- 右：写作依据（大纲 + 七维评审）。可收起：窗口不宽时它会把正文挤到 27 字/行。 -->
-    <aside v-if="rightShown" class="desk-right flex w-[250px] flex-none flex-col gap-2.5 overflow-auto">
+    <!-- 右栏宽度 250 → 300（2026-12-02）：250px 时里面“用到 6 条 · 未回收伏笔 1”
+         这种 meta 和后置的“0/2600 字 · 检索 0/2400 字”会被压成两行甚至拆字
+         （“检/索”）。右栏装的是资料/摘要/评审三块内容，250px 确实不够。
+         用 min-w 而不是写死 w-：窄窗口下允许它先缩到 280 再触发整体换行。 -->
+    <aside v-if="rightShown" class="desk-right flex w-[300px] min-w-[280px] flex-none flex-col gap-2.5 overflow-auto">
       <div class="desk-block rounded-lg border border-[color:var(--border)] px-3 py-2.5">
         <div class="desk-block-title mb-1.5 flex items-center gap-1.5 font-semibold">
           本章出场
@@ -378,7 +382,10 @@ onMounted(() => {
       </div>
 
       <div class="desk-block rounded-lg border border-[color:var(--border)] px-3 py-2.5">
-        <div class="desk-block-title mb-1.5 flex items-center gap-1.5 font-semibold">
+        <!-- 2026-12-02：加 flex-wrap。原来只有 flex（不换行），标题文字和后面
+             那个长 meta（“用到 6 条 · 未回收伏笔 1”）挤在一行里，
+             右栏一窄就把“这一章带了哪些资料”压成两行、“检索”拆成“检/索”。 -->
+        <div class="desk-block-title mb-1.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 font-semibold">
           这一章带了哪些资料
           <span class="meta" v-if="ctxSummary">用到 {{ ctxSummary.recalled }} 条 · 未回收伏笔 {{ ctxSummary.open_foreshadows }}</span>
         </div>
