@@ -33,6 +33,28 @@ def check(name, cond, detail=""):
                            ("  → " + str(detail)[:200]) if detail else ""))
 
 
+#: 高亮样式可以出现在两种地方（写哪种都算数）：
+#:   ① `<style>` 块里的 CSS 规则（2026-11 之前的旧写法：`.judge-para-body.judge-para-focus{…}`）
+#:   ② 模板上的 Tailwind 工具类（F4 迁移后的现写法：
+#:      `'judge-para-focus -ml-1.5 rounded bg-[color:var(--viz-note-bg)] …'`）
+#: 判据要守的是**"滚过去看得见"**，不是"必须写在 CSS 块里" ——
+#: 只认 ① 会让 F4 迁移后的正确实现被判红（2026-12-02 实测就是这么红的）。
+_FOCUS_CLASS_ATTR = "judge-para-focus"
+
+
+def _has_focus_style(src):
+    """`judge-para-focus` 旁边是否真的挂了视觉样式（不是只有一个裸类名）。"""
+    if "judge-para-body.judge-para-focus" in src or ".judge-para-focus {" in src:
+        return True
+    # ② 模板工具类：在含 judge-para-focus 的那一行里，必须出现至少一个视觉工具类
+    visual = ("bg-", "shadow-", "outline", "ring-", "border-", "rounded")
+    for line in src.splitlines():
+        if _FOCUS_CLASS_ATTR in line and "judge-para-body" not in line.split(_FOCUS_CLASS_ATTR)[0]:
+            if any(v in line for v in visual):
+                return True
+    return False
+
+
 def main():
     print("=" * 66)
     print("指到即到")
@@ -47,7 +69,7 @@ def main():
           ':data-para="p.paragraph_index"' in judge)
     check("J2 会滚到那一段", "scrollIntoView" in judge)
     check("J3 命中的段落有高亮样式",
-          "judge-para-focus" in judge and "judge-para-body.judge-para-focus" in judge,
+          "judge-para-focus" in judge and _has_focus_style(judge),
           "只有 class 没有样式，等于滚过去看不见")
     check("J4 能带着这一段去精修", "去精修这一段" in judge and 'emit("goto-paragraph"' in judge)
 

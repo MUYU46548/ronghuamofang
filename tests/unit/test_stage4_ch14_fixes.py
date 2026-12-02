@@ -368,10 +368,15 @@ def case_sweep_stale_running():
 def case_app_vue_fixes():
     print("\n【6】App.vue 三处前端修复（源码级断言）")
     src = (ROOT / "console" / "src" / "App.vue").read_text(encoding="utf-8")
+    # 2026-12-02：原写法 `"<button" in ln` 只认裸 button。
+    # F4 换基座后这一行成了 `<UiButton … @click="copyStagePrompt(s.stage)" …>`，
+    # 于是 `copy_line` 恒空 → 判据恒红；而它要守的"复制是只读操作、运行中也能用"
+    # 这件事根本没变。改成认两种写法（裸 button / UiButton）。
     copy_line = next((ln for ln in src.splitlines()
-                      if "copyStagePrompt(s.stage)" in ln and "<button" in ln), "")
+                      if "copyStagePrompt(s.stage)" in ln
+                      and ("<button" in ln or "<UiButton" in ln)), "")
     check("复制任务按钮不再被 isRunning 禁用",
-          copy_line != "" and ":disabled=\"isRunning\"" not in copy_line, copy_line[:150])
+          copy_line != "" and ':disabled="isRunning"' not in copy_line, copy_line[:150])
     check("补救弹窗有复制按钮（现名“复制全部”：含运行态+体检+建议）",
           "copyRemedy" in src and "复制全部" in src)
     check("remedyAsText 拼装函数存在", "function remedyAsText()" in src)

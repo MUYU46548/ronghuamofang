@@ -151,7 +151,12 @@ def main():
     print("\n[C6] 阅读模式（点名字看卡）")
     editor = (ROOT / "console" / "src" / "ChapterEditor.vue").read_text(encoding="utf-8")
     desk = (ROOT / "console" / "src" / "ChapterDesk.vue").read_text(encoding="utf-8")
-    check("有“阅读”按钮", ">阅读</button>" in editor)
+    # 2026-12-02：原断言是 `">阅读</button>" in editor` —— 只认**裸 button**。
+    # F4 换基座后它变成 `<UiButton …>阅读</UiButton>`，于是这条恒假红；
+    # 但“有没有一个叫‘阅读’的按钮”这件事根本没变。判据要守的是**按钮存在且文案对**，
+    # 不是“必须写成裸 button”（同 C6 下面那条 textarea 的口径）。
+    check("有“阅读”按钮",
+          re.search(r'>\s*阅读\s*</(?:UiButton|button)>', editor) is not None)
     check("名字可点（ce-name + pickName）", "ce-name" in editor and "pickName" in editor)
     check("卡片在侧栏出现（ce-card）", "ce-card" in editor and "cardNow" in editor)
     # 2026-11-29（F4 迁 Tailwind）：原来是 `class="ce-textarea"` 精确匹配。
