@@ -140,6 +140,48 @@ def handle_apply(h, body):
         return 500, {"ok": False, "error": "%s: %s" % (type(e).__name__, str(e)[:200])}
 
 
+def handle_merge_discuss(h, body):
+    """`POST /briefing/merge-discuss` —— 把**已定稿**的书级讨论并进规格书。
+
+    ## 为什么要这一步（2026-12-02）
+
+    讨论能聊、能定稿；问询台能出 `setting.json`。但两条路之间原本没有桥 ——
+    聊透了还得再填一遍 15 题问卷，而且聊出来的结论永远流不进设定集。
+    本端点补上那一段：定稿结论 → `spec.brain` → （再由 `/briefing/apply`）→ `setting.json`。
+
+    ## 为什么它也要 GUI 双因子
+
+    它**改写规格书**（用户的创作决策）。放给外部 Agent 等于让它替你决定
+    "这本书是什么故事"——与 `/briefing/apply` 同一档，不是可读接口。
+
+    ## 参数
+
+    无（body 可空）。合并对象是盘上已定稿的讨论，不接受调用方指定，
+    免得"从别处塞一段结论进来"绕过定稿这道人工闸。
+    """
+    from utils.agent_guard import is_trusted_gui
+    if not is_trusted_gui(getattr(h, "headers", None) or {}):
+        try:
+            api._log_audit("/briefing/merge-discuss", "POST", 403, source="agent",
+                           detail="merge-discuss-denied")
+        except Exception:                                      # noqa: BLE001
+            pass
+        return 403, {"ok": False, "error": "合并讨论结论会改写规格书，只能在桌面端里做",
+                     "hint": "外部 Agent 可以读 /briefing/preview 看结果，不能替你拍板"}
+    try:
+        from utils import discuss_to_spec as d2s
+        ok, msg, stats = d2s.merge_into_spec(root=str(api.ROOT))
+        if not ok:
+            return 400, {"ok": False, "error": msg, "stats": stats}
+        hint = ("下一步：`POST /briefing/apply` 把它写进设定集，然后就能从阶段 1 开跑"
+                if not stats.get("conflicts")
+                else "有 %d 处冲突（规格书已填 vs 讨论结论）：已保留规格书原值，"
+                     "冲突明细见 stats.conflict_detail，请你决定后再改" % stats["conflicts"])
+        return 200, {"ok": True, "message": msg, "stats": stats, "hint": hint}
+    except Exception as e:                                     # noqa: BLE001
+        return 500, {"ok": False, "error": "%s: %s" % (type(e).__name__, str(e)[:200])}
+
+
 # 本模块负责的端点（供自检与文档）
 ROUTES = (
     ("GET", "/briefing/questionnaire", handle_questionnaire),
@@ -147,4 +189,5 @@ ROUTES = (
     ("GET", "/briefing/preview", handle_spec_preview),
     ("POST", "/briefing/spec", handle_spec_save),
     ("POST", "/briefing/apply", handle_apply),
+    ("POST", "/briefing/merge-discuss", handle_merge_discuss),
 )

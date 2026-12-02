@@ -344,6 +344,38 @@ def case_guard():
           "/briefing/spec" not in forbidden)
 
 
+def case_spec_md_human():
+    print("\n[K] 规格书正文必须是人话（brain 不许 str 成 Python 字面量）")
+    # 2026-12-02：`spec_md` 原来把 `spec["brain"]`（dict）直接 str() 塞进去，
+    # 于是规格书里出现 `{'premise': '', 'rules': ['写作讨论：x｜y']}` —— 
+    # 用户看不懂，内部字段名也漏出去了。这与 setting_brief 那次是同一个病。
+    spec = {
+        "brain": {
+            "premise": "一个人回到故乡却发现家没了",
+            "genre": "历史",
+            "rules": ["写作讨论：内核｜每章推进一件具体的事",
+                      "写作讨论：内核｜主角每次选择都要付代价"],
+            "taboos": ["写作讨论：内核｜不写超自然设定"],
+            "voice": [], "plant": [], "payoff": [], "audience": "",
+        },
+        "answers": {}, "plan": {}, "characters": [], "relations": [],
+    }
+    md = B.spec_to_markdown(spec)
+    check("K1 正文里没有 Python 字面量痕迹",
+          "{'premise'" not in md and "'rules':" not in md, md[:200])
+    check("K2 不出现内部字段名 premise/rules/taboos",
+          ("premise" not in md and "taboos" not in md), md[:300])
+    check("K3 内核内容真的在里面", "一个人回到故乡却发现家没了" in md, md[:200])
+    check("K4 约束内容真的在里面",
+          "每章推进一件具体的事" in md and "不写超自然设定" in md, md[:400])
+    check("K5 用的是人话小标题",
+          "一句话内核" in md and "必须做到" in md, md[:400])
+    # 空 brain 不该渲染空标题
+    md2 = B.spec_to_markdown({"brain": {}, "answers": {}, "plan": {},
+                      "characters": [], "relations": []})
+    check("K6 brain 为空时不渲染空段", "故事内核" not in md2, md2[:200])
+
+
 def main():
     print("=" * 66)
     print("  写前问询台（briefing）—— 数据层判据，零 token")
@@ -357,6 +389,7 @@ def main():
     case_placeholder()
     case_roundtrip_guard()
     case_guard()
+    case_spec_md_human()
     print("\n" + "=" * 66)
     print("  通过 %d / 失败 %d" % (len(PASS), len(FAIL)))
     for f in FAIL:

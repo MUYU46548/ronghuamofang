@@ -242,6 +242,18 @@ SUITES = {
         "env": {"NF_E2E_SITE": "http://127.0.0.1:{site}",
                 "NF_E2E_MOCK": "http://127.0.0.1:{mock}"},
     },
+    "discuss-loop": {
+        "script": "e2e_discuss_loop.py",
+        "desc": "写作讨论闭环（开题 → 定稿 → 并进规格书 → 写进设定集，走真后端）",
+        "stack": True,
+        "browser": True,
+        # 页面上走**静态站**，API 走**真后端**（两个端口，不能混：
+        # 真后端不提供静态页面，拿它当 site 会 404 —— 2026-12-02 踩过）。
+        # 必须真后端：mock 不实现 /discuss/decide、/briefing/merge-discuss、
+        # /briefing/apply（三条都真写盘），给 mock 等于测了个假的闭环。
+        "env": {"NF_E2E_SITE": "http://127.0.0.1:{site}",
+                "NF_E2E_REAL": "http://127.0.0.1:{real}"},
+    },
     "discuss-brief": {
         "script": "e2e_discuss_brief.py",
         "desc": "分章页·讨论此章（打包任务书到剪贴板 / 无模板占位符 / 无 console error）",

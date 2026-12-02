@@ -207,11 +207,102 @@ async function stopAi() {
 
 async function compress() {
   try {
-    const r = await call("/discuss/ai_turn", "POST",
-      { chapter: "book", topic: picked.value, compress: true });
+    const r = await call("/discuss/compress", "POST",
+      { chapter: "book", topic: picked.value });
     say("压缩结果：" + (payload(r).message || "已处理"));
   } catch (e) {
     say("压缩失败：" + String(e).slice(0, 80));
+  }
+}
+
+/**
+ * 定稿（作者拍板）：把讨论收敛成写作约束。
+ *
+ * 2026-12-02：这一步此前**界面里没有入口** —— 后端 `POST /discuss/decide` 一直在，
+ * 但用户点不到，于是"聊得很透"永远停在聊。定稿是整条闭环的闸门：
+ * 只有定稿过的讨论才会被 `merge-discuss` 搬进规格书（未定稿的只作提示）。
+ *
+ * 为什么在界面里收三个输入框而不是让 AI 自动总结：
+ * 定稿 = 作者拍板（`decide` 端点在 Agent 禁名单外但走 GUI 双因子），
+ * AI 可以建议，但不能替作者决定"这本书必须做到什么"。
+ */
+const decideForm = ref({ must: "", must_not: "", voice: "", summary: "" });
+const decideOpen = ref(false);
+
+function toggleDecide() {
+  decideOpen.value = !decideOpen.value;
+  if (decideOpen.value && cur.value) {
+    // ⚠️ 表单在抽屉里（抽屉 = 结论区），抽屉默认是收着的。
+    // 点“定稿”必须**同时展开抽屉**，否则用户点下去什么都不会发生 ——
+    // 这正是 2026-12-02 真机验收抓到的第一个 bug（.db-decide 恒为 0）。
+    drawerOpen.value = true;
+    // 从已有结论回填（定过稿再改，不该从空白开始）
+    // ⚠️ 约束在 `constraints` 子对象里，不在顶层 —— `discussion.decide` 的写入口径是
+    // `state.update({"constraints": cons})`。按顶层读会永远回填空串，
+    // 用户以为"上次的结论丢了"（2026-12-02 实测）。
+    const c = cur.value.constraints || {};
+    decideForm.value = {
+      must: (c.must || []).join("\n"),
+      must_not: (c.must_not || []).join("\n"),
+      voice: (c.voice || []).join("\n"),
+      summary: cur.value.summary || "",
+    };
+  }
+}
+
+async function submitDecide() {
+  const lines = (s) => String(s || "").split("\n").map((x) => x.trim()).filter(Boolean);
+  const body = {
+    chapter: "book",
+    topic: picked.value,
+    must: lines(decideForm.value.must),
+    must_not: lines(decideForm.value.must_not),
+    voice: lines(decideForm.value.voice),
+    summary: String(decideForm.value.summary || "").trim(),
+  };
+  if (!body.must.length && !body.must_not.length && !body.voice.length) {
+    say("至少写一条约束（必须做到 / 绝不出现 / 人物口吻）—— 只写概括不算结论");
+    return;
+  }
+  busy.value = true;
+  try {
+    const r = await call("/discuss/decide", "POST", body);
+    const d = payload(r);
+    if (r.status !== 200) {
+      say(d.error || ("定稿失败：HTTP " + r.status));
+      return;
+    }
+    say(d.message || "已定稿");
+    decideOpen.value = false;
+    await loadList();
+    await loadThread();
+  } finally {
+    busy.value = false;
+  }
+}
+
+async function mergeDiscussions() {
+  busy.value = true;
+  try {
+    const r = await call("/briefing/merge-discuss", "POST", {});
+    const d = payload(r);
+    if (r.status === 403) {
+      say(d.error || "合并结论会改规格书，只能在桌面端里做");
+      return;
+    }
+    if (r.status !== 200) {
+      say(d.error || ("合并失败：HTTP " + r.status));
+      return;
+    }
+    const st = d.stats || {};
+    let m = d.message || "已并进规格书";
+    if (st.conflicts) {
+      m += "（有 " + st.conflicts + " 处与已填内容冲突，已保留你填的值）";
+    }
+    say(m);
+    await loadSpec();
+  } finally {
+    busy.value = false;
   }
 }
 
@@ -305,7 +396,14 @@ function switchTo(t) { openThread(t); }
         </span>
         <span style="flex:1"></span>
         <UiButton v-if="cur" @click="compress">压缩老轮次</UiButton>
-        <UiButton v-if="cur" @click="writeSpec" title="把聊出来的结论写进设定集（只能你本人做）">
+        <UiButton v-if="cur" @click="toggleDecide" title="把这一轮聊出来的东西收敛成写作约束（你拍板）">
+          {{ decideOpen ? "收起定稿" : (decided ? "改定稿" : "定稿") }}
+        </UiButton>
+        <UiButton v-if="cur && decided" @click="mergeDiscussions"
+                  title="把已定稿的讨论并进规格书（只能你本人做）">
+          并进规格书
+        </UiButton>
+        <UiButton v-if="cur" @click="writeSpec" title="规格书 → 设定集（只能你本人做）">
           写进设定集
         </UiButton>
       </header>
@@ -353,6 +451,39 @@ function switchTo(t) { openThread(t); }
           <span class="meta">{{ drawerOpen ? "收起" : "点开看" }}</span>
         </button>
         <div v-if="drawerOpen" class="db-drawer-body">
+          <!-- 定稿表单：作者拍板的地方。放在抽屉里是因为抽屉就是“结论区”。 -->
+          <div v-if="decideOpen" class="db-decide">
+            <div class="db-decide-title">
+              <b>定稿</b>
+              <span class="meta">写清“必须做到什么 / 绝不出现什么”—— 只有定稿过的讨论才会进规格书</span>
+            </div>
+            <label class="db-decide-row">
+              <span>一句话概括</span>
+              <input v-model="decideForm.summary" class="db-input"
+                     placeholder="这本书讲的是一个什么样的故事" />
+            </label>
+            <label class="db-decide-row">
+              <span>必须做到（一行一条）</span>
+              <textarea v-model="decideForm.must" class="db-textarea" rows="3"
+                        placeholder="每章至少推进一件具体的事&#10;主角每次选择都要付代价"></textarea>
+            </label>
+            <label class="db-decide-row">
+              <span>绝不出现（一行一条）</span>
+              <textarea v-model="decideForm.must_not" class="db-textarea" rows="2"
+                        placeholder="不写超自然设定&#10;不出现现代网络用语"></textarea>
+            </label>
+            <label class="db-decide-row">
+              <span>人物口吻（一行一条）</span>
+              <textarea v-model="decideForm.voice" class="db-textarea" rows="2"
+                        placeholder="短句为主，少形容词"></textarea>
+            </label>
+            <div class="db-decide-foot">
+              <UiButton variant="primary" :disabled="busy" @click="submitDecide">
+                就这样定稿
+              </UiButton>
+              <span class="meta">定稿之后才能“并进规格书”</span>
+            </div>
+          </div>
           <!-- 抽屉内容自己滚动，不撑高对话区 -->
           <div class="db-drawer-scroll">
             <div v-if="!specInfo || !specInfo.exists" class="meta">
@@ -492,6 +623,28 @@ function switchTo(t) { openThread(t); }
   display: flex; align-items: center; gap: 8px;
   padding: 8px 12px; border-top: 1px solid var(--border);
   background: var(--field-dim);
+}
+
+/* ---------- 定稿表单（作者拍板区） ----------
+   放在抽屉内部：抽屉本来就是“结论区”，定稿是它唯一的写入口，
+   分成两个地方会长出“我该在哪填”的问题。 */
+.db-decide {
+  display: flex; flex-direction: column; gap: 6px;
+  padding: 10px 12px; border-bottom: 1px solid var(--border);
+  background: var(--card);
+  max-height: 52vh; overflow: auto;
+}
+.db-decide-title { display: flex; align-items: baseline; gap: 8px; margin-bottom: 2px; }
+.db-decide-row {
+  display: grid; grid-template-columns: 104px minmax(0, 1fr);
+  gap: 8px; align-items: start;
+}
+.db-decide-row > span { font-size: var(--fs-cap); color: var(--muted); padding-top: 5px; }
+.db-decide-row .db-textarea { min-height: 44px; }
+.db-decide-foot { display: flex; align-items: center; gap: 10px; padding-top: 2px; }
+@media (max-width: 620px) {
+  .db-decide-row { grid-template-columns: 1fr; }
+  .db-decide-row > span { padding-top: 0; }
 }
 
 .db-err {

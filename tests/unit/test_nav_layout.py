@@ -322,6 +322,34 @@ def case_group_names():
           not any(b == lab for lab in labels for b in bad), labels)
 
 
+def case_drawer_entry():
+    print("\n[N10] 抽屉入口（asks）不许当页签切")
+    src = APP.read_text(encoding="utf-8")
+    import re
+
+    # ⚠️ 必须先剥注释再判（2026-12-02 实测踩到）：注释里写着
+    # “没有 tab === 'asks' 这个页面”，直接 grep 会把**这句注释本身**当成页面存在，
+    # 判据于是恒红 —— 判据自己成了噪音源。
+    code = re.sub(r"<!--.*?-->", "", src, flags=re.S)      # HTML/Vue 模板注释
+    code = re.sub(r"/\*.*?\*/", "", code, flags=re.S)      # 块注释
+    code = re.sub(r"^\s*//.*$", "", code, flags=re.M)      # 行注释
+
+    has_page = bool(re.search(r"tab === ['\"]asks['\"]", code))
+    check("N10 App.vue 里 asks 确实没有独立页面（所以它必须是抽屉）",
+          not has_page, "真的出现 tab === 'asks' 了？那要重新设计导航分组")
+
+    # 取 switchTab 的函数体：从声明到下一个顶层 function（比 "\n}" 可靠 ——
+    # 函数里有嵌套对象/模板串，第一个 "\n}" 未必是函数结尾）。
+    m = re.search(r"function switchTab\(t\) \{([\s\S]*?)\n(?=function |const |let )", code)
+    body = m.group(1) if m else ""
+    check("N10 switchTab 里对 asks 有显式分流",
+          't === "asks"' in body or "t === 'asks'" in body,
+          body[:150] if body else "没定位到 switchTab 函数体")
+    check("N10 switchTab 分流后立刻 return（不会继续设 tab）",
+          bool(re.search(r't === ["\']asks["\'][\s\S]{0,200}?return', body)),
+          body[:220])
+
+
 def case_preset_not_capped():
     print("\n[N9] 预设不被上限夹取（“全量”不许名不副实）")
     allids = call("allIds")
@@ -356,6 +384,7 @@ def main():
     case_matches_app()
     case_group_names()
     case_preset_not_capped()
+    case_drawer_entry()
     print("\n" + "=" * 68)
     print("  通过 %d / 失败 %d" % (len(PASS), len(FAIL)))
     for f in FAIL:

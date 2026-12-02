@@ -4395,6 +4395,10 @@ class Handler(BaseHTTPRequestHandler):
             elif p == "/briefing/apply":
                 # 规格书 → setting.json。**写设定集 = 定稿动作**，端点内要求 GUI 双因子。
                 self._send(*_dom(dom_briefing.handle_apply(self, body)))
+            elif p == "/briefing/merge-discuss":
+                # 已定稿的书级讨论 → 规格书 brain。同样是**定稿动作**（改创作决策），
+                # 端点内要求 GUI 双因子，并列入 agent_guard 禁名单。
+                self._send(*_dom(dom_briefing.handle_merge_discuss(self, body)))
             elif p == "/config/vault_dirs":
                 self._send(*_dom(dom_vdirs.handle_config_vault_dirs_save(self, body)))
             elif p == "/config/vault_skip_dirs":

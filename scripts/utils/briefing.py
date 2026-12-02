@@ -290,6 +290,47 @@ def save_spec(spec, root=None):
 
 # ---------------------------------------------------------------- 规格书 → setting.json
 
+#: brain 字段 → 人话标题。顺序即渲染顺序。
+#: `source` 之类的内部键不在表里就不渲染（不把内部字段名漏给作者）。
+_BRAIN_LABELS = (
+    ("premise", "一句话内核"),
+    ("genre", "类型"),
+    ("audience", "写给谁"),
+    ("rules", "必须做到"),
+    ("taboos", "绝不出现"),
+    ("voice", "语言风格"),
+    ("plant", "要埋的伏笔"),
+    ("payoff", "要回收的伏笔"),
+)
+
+
+def _brain_section(brain):
+    """把 `spec["brain"]` 渲染成人读的 Markdown（2026-12-02）。
+
+    为什么要单开一个函数而不是 `str(brain)`：后者会把
+    `{'premise': '', 'genre': '', 'rules': ['写作讨论：x｜y']}` 原样贴进规格书，
+    作者看到的是内部字段名和 Python 语法 —— 这不是"未整理"，是**没做**。
+    """
+    out = []
+    for key, label in _BRAIN_LABELS:
+        v = brain.get(key)
+        if isinstance(v, (list, tuple)):
+            items = [str(x).strip() for x in v if str(x).strip()]
+            if not items:
+                continue
+            out.append("- **%s**：" % label)
+            for it in items:
+                out.append("  - %s" % it)
+        else:
+            s = str(v or "").strip()
+            if not s:
+                continue
+            out.append("- **%s**：%s" % (label, s))
+    if not out:
+        return []
+    return ["", "### 故事内核（来自写作讨论 / 脑暴）", ""] + out + [""]
+
+
 def _answer_text(qid, answer, qmap):
     """把一条答案翻成人读的结论（规格书正文用）。未答 / 否决都如实写。"""
     q = qmap[qid]
@@ -315,8 +356,14 @@ def spec_to_markdown(spec):
     lines.append("- **方案**：%s" % (plan.get("title") or "未选"))
     if plan.get("tags"):
         lines.append("- **标签**：%s" % "、".join(plan["tags"]))
-    if spec.get("brain"):
-        lines += ["- **脑暴原话**（未整理）：", "", "  " + str(spec["brain"]).strip(), ""]
+    # ⚠️ `spec["brain"]` 是 dict，**不许 `str()` 直接塞进来**（2026-12-02 实测）：
+    # 那会在规格书里显示成一整坨 Python 字面量
+    # （`{'premise': '', 'genre': '', 'rules': ['写作讨论：…｜…']}`），
+    # 用户看不懂，而且把内部字段名（premise/rules/taboos）暴露给了作者。
+    # 这与 `setting_brief` 之前那个"dict 当 str 渲染"是同一个病，别再犯第三次。
+    brain = spec.get("brain")
+    if isinstance(brain, dict) and brain:
+        lines += _brain_section(brain)
 
     for layer in LAYERS:
         qs = [q for q in QUESTIONS if q["layer"] == layer["id"]]

@@ -342,7 +342,11 @@ function resetNavLayout() {
   try { localStorage.setItem(NAV_LAYOUT_KEY, JSON.stringify(next)); } catch (e) { /* 忽略 */ }
   say("导航已恢复默认");
 }
-/** 点击“更多”里的项：切过去并收起菜单。 */
+/** 点击“更多”里的项：切过去并收起菜单。
+ *
+ * `asks`（要你定的事）不是页签而是抽屉入口，由 `switchTab` 统一分流
+ * （那里是唯一入口，别在两个地方各写一份判断 —— 分散的分流迟早会不一致）。
+ */
 function switchTabFromMore(t) {
   navMoreOpen.value = false;
   switchTab(t);
@@ -695,6 +699,15 @@ function switchToRefine(chapterNo) {
 }
 
 function switchTab(t) {
+  // `asks` 不是页签（App.vue 里没有 `tab === 'asks'` 这个页面），
+  // 它是右侧抽屉的入口。任何调用方误传它都只开抽屉、不换页 ——
+  // 否则 tab 被设成 'asks'，主内容区渲染不出任何 section = 白屏
+  // （2026-12-02 导航重做后从“更多”点它就是这个后果）。
+  if (t === "asks") {
+    asksOpen.value = !asksOpen.value;
+    loadAgentAsks();
+    return;
+  }
   tab.value = t;
   if (t === "inbox") cameFromInbox.value = false;   // 回到收件箱即清掉"来路"标记
   if (t === "cost") {

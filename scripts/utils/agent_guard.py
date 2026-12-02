@@ -196,6 +196,10 @@ FORBIDDEN_IN_AGENT_MODE = frozenset({
     # 读侧（/briefing/questionnaire、/briefing/spec、/briefing/preview）不拦：
     # 外部 Agent 可以读题面、读规格书、看预览。
     "/briefing/apply",
+    # 已定稿的讨论 → 规格书（2026-12-02）：改的是**创作决策**（这本书是什么故事），
+    # 与 /briefing/apply 同一档。讨论本身可以由 Agent 陪聊（那是协作），
+    # 但“把哪些结论并进规格书”是作者拍板的结果，外部 Agent 不得代劳。
+    "/briefing/merge-discuss",
     # 采用 Best-of-N 候选（B2，2026-11-06）：同样是零 token 直接覆盖正文，
     # 只是内容来自“多写几版”里的另一版。候选可以由 Agent 生成，
     # “哪一版进书里”必须作者自己拍板 —— 与本条完全同族，故一并拦。
