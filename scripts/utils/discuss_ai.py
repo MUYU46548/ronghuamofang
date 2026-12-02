@@ -152,45 +152,32 @@ def build_messages(chapter, topic, hint="", root=".", cfg=None):
     背景用**第二条 system** 而不是 user：这样历史里第一条即使是作者发言，
     也不会出现"两条 user 连着"的歧义（哪句才是作者的话）。
     前缀缓存：前两条 system 在开题后逐字不变，历史只往后追加。
+
+    ## 2026-12-02（方案 D）：上下文装配外包给“语境”
+
+    这一函数原先自己拼背景（本章大纲 + 正文 + 章约束）。现在背景段由
+    `discuss_context.for_chapter(chapter)` 决定：
+      - 章级（正整数）→ `ChapterContext`，**与原实现逐字一致**
+      - 书级（`BOOK_SCOPE` / 0 / None）→ `BookContext`：开写前谈"写什么"，
+        读已答内容 + 设定/大纲（常为空）+ 旧结论，且**禁止 quote 证据**
+    多轮跑、历史、压缩摘要、本轮指令全不变 —— 那是**怎么跑**，与"给它看什么"分开。
     """
-    chapter = int(chapter)
+    from utils import discuss_context
+
+    ctx = discuss_context.for_chapter(chapter, root)
+    chapter_key = discussion.scope_key(chapter)
     msgs = [{"role": "system", "content": system_prompt(root)}]
 
-    bg = ["**当前讨论**：第 %d 章 · %s" % (chapter, topic or "未命名")]
-    md, js = discussion.thread_paths(chapter, topic, root)
-    state = discussion._read_json(js)
-    if state.get("summary"):
-        bg.append("**已有结论**：%s" % state.get("summary"))
-    # 被压缩掉的老轮次（C11）：摘要锚点进**低频/中频**段，最近 K 轮仍走 messages。
-    # 没有压缩过的讨论这里为空串，不占提示词。
-    sess = discussion.load_session(chapter, topic, root)
-    if str(sess.get("summary") or "").strip():
-        bg.append("**更早轮次的摘要**：\n%s" % str(sess.get("summary")).strip())
-    cons = discussion.render_for_prompt(chapter, root)
-    if cons:
-        bg.append(cons.replace("## 本章讨论结论（作者已拍板，必须落实）",
-                               "**这一章已经拍板的约束**"))
+    bg_text = ctx.background(topic, root=root, cfg=cfg)
+    # 2026-12-02：先建一次，仅为拿到 meta 里的 body 信息（章级才有）。
+    # 书级没有正文/大纲，这两个量就是 0。
+    body_layer, body_chars = "", 0
+    if ctx.scope == "chapter":
+        body, body_layer = chapter_body(chapter, root)
+        body_chars = len(body)
+    msgs.append({"role": "system", "content": bg_text})
 
-    outline = chapter_outline(chapter, root)
-    if outline.strip():
-        bg.append("**本章大纲**：\n" + outline.strip()[:3000])
-
-    body, layer = chapter_body(chapter, root)
-    if body.strip():
-        cut = body.strip()
-        note = ""
-        if len(cut) > BODY_CAP:
-            cut = cut[:BODY_CAP]
-            note = "\n（正文过长，只给了前 %d 字；后面的内容你引用不到就不要引）" % BODY_CAP
-        bg.append("**本章正文（%s 层，引用必须逐字来自这里）**：\n"
-                  "<<<本章正文开始>>>\n%s\n<<<本章正文结束>>>%s" % (layer, cut, note))
-    else:
-        bg.append("**本章还没有正文**。这一轮只能谈大纲与设定："
-                  "不要写 `kind: quote` 的证据（没有原文可引），用 outline/setting/judge。")
-
-    msgs.append({"role": "system", "content": "\n\n".join(bg)})
-
-    hist, omitted = discussion.session_messages(chapter, topic, root,
+    hist, omitted = discussion.session_messages(chapter_key, topic, root,
                                                keep=session_keep(cfg))
     if omitted:
         msgs.append({"role": "system",
@@ -205,8 +192,9 @@ def build_messages(chapter, topic, hint="", root=".", cfg=None):
         ask += "\n\n作者没有给提示 —— 你按上面讨论停下的地方接着往下说。"
     ask += "\n\n只输出 JSON 对象（字段见你的系统提示），不要解释文字。"
     msgs.append({"role": "user", "content": ask})
-    return msgs, {"chapter": chapter, "topic": topic, "body_layer": layer,
-                  "body_chars": len(body), "history": len(hist),
+    return msgs, {"chapter": discussion.scope_value(chapter), "topic": topic,
+                  "scope": ctx.scope, "body_layer": body_layer,
+                  "body_chars": body_chars, "history": len(hist),
                   "omitted_rounds": omitted}
 
 

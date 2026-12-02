@@ -38,6 +38,26 @@ def _int(body, key, default=None):
         return default
 
 
+def _scope(body, key="chapter"):
+    """取讨论作用域：章级返回 int，书级返回 `discussion.BOOK_SCOPE`。
+
+    ## 为什么不能只靠 `_int`
+    2026-12-02（方案 D）：写作讨论发生在开写之前，没有章号。前端传
+    `chapter: "book"`；`_int("book")` 会静默变成 None，再被 `chapter < 1` 拒掉，
+    用户看到"chapter 必须是正整数" —— 而他要做的正是"开写前的讨论"。
+
+    传 `"book"` / `0` / 不传 → 书级；正整数 → 章级。
+    """
+    from utils import discussion
+    raw = body.get(key) if isinstance(body, dict) else None
+    if isinstance(raw, str) and raw.strip().lower() == discussion.BOOK_SCOPE:
+        return discussion.BOOK_SCOPE
+    v = _int(body, key)
+    if v is None or v < 1:
+        return discussion.BOOK_SCOPE
+    return v
+
+
 def handle_discuss_list(h):
     """`GET /discuss/list?chapter=3` —— 讨论清单（零 token）。"""
     import nf_api as api
@@ -80,10 +100,8 @@ def handle_discuss_open(h, body):
     from utils import discussion
 
     body = body if isinstance(body, dict) else {}
-    chapter = _int(body, "chapter")
+    chapter = _scope(body)
     topic = str(body.get("topic") or "").strip()
-    if not chapter or chapter < 1:
-        return _bad("chapter 必须是正整数")
     if not topic:
         return _bad("topic 必填（这个讨论在讨论什么）")
     md, js = discussion.open_thread(chapter, topic,
@@ -100,10 +118,10 @@ def handle_discuss_say(h, body):
     from utils import discussion
 
     body = body if isinstance(body, dict) else {}
-    chapter = _int(body, "chapter")
+    chapter = _scope(body)
     topic = str(body.get("topic") or "").strip()
     text = str(body.get("text") or "").strip()
-    if not chapter or not topic:
+    if not topic:
         return _bad("chapter / topic 必填")
     if not text:
         return _bad("text 不能为空（说了一句空话不算一轮）")
@@ -141,9 +159,9 @@ def handle_discuss_decide(h, body):
         return 403, {"ok": False, "code": _code, "error": "定稿（拍板）被拒：" + _why}
 
     body = body if isinstance(body, dict) else {}
-    chapter = _int(body, "chapter")
+    chapter = _scope(body)
     topic = str(body.get("topic") or "").strip()
-    if not chapter or not topic:
+    if not topic:
         return _bad("chapter / topic 必填")
 
     def _list(key):
@@ -245,10 +263,8 @@ def handle_discuss_ai_turn(h, body):
     from utils.engine import resolve_engine
 
     body = body if isinstance(body, dict) else {}
-    chapter = _int(body, "chapter")
+    chapter = _scope(body)
     topic = str(body.get("topic") or "").strip()
-    if not chapter or chapter < 1:
-        return _bad("chapter 必须是正整数")
     if not topic:
         return _bad("topic 必填（这个讨论在讨论什么）")
     md, _js = discussion.thread_paths(chapter, topic, str(api.ROOT))
@@ -380,10 +396,10 @@ def handle_discuss_action_apply(h, body):
     from utils import discuss_actions
 
     body = body if isinstance(body, dict) else {}
-    chapter = _int(body, "chapter")
+    chapter = _scope(body)
     topic = str(body.get("topic") or "").strip()
     sid = str(body.get("id") or "").strip()
-    if not chapter or not topic or not sid:
+    if not topic or not sid:
         return _bad("chapter / topic / id 必填")
     sug = discuss_actions.get_suggestion(chapter, topic, sid, str(api.ROOT))
     if not sug:
@@ -452,10 +468,10 @@ def handle_discuss_action_annotate(h, body):
     from utils import discuss_actions
 
     body = body if isinstance(body, dict) else {}
-    chapter = _int(body, "chapter")
+    chapter = _scope(body)
     topic = str(body.get("topic") or "").strip()
     sid = str(body.get("id") or "").strip()
-    if not chapter or not topic or not sid:
+    if not topic or not sid:
         return _bad("chapter / topic / id 必填")
     ok, msg, item, anchor = discuss_actions.annotate_suggestion(
         chapter, topic, sid, str(api.ROOT))
@@ -473,10 +489,10 @@ def handle_discuss_action_dismiss(h, body):
     from utils import discuss_actions
 
     body = body if isinstance(body, dict) else {}
-    chapter = _int(body, "chapter")
+    chapter = _scope(body)
     topic = str(body.get("topic") or "").strip()
     sid = str(body.get("id") or "").strip()
-    if not chapter or not topic or not sid:
+    if not topic or not sid:
         return _bad("chapter / topic / id 必填")
     hit = discuss_actions.set_status(chapter, topic, sid, "dismissed",
                                      root=str(api.ROOT),
@@ -498,9 +514,9 @@ def handle_discuss_compress(h, body):
     from utils import discussion
 
     body = body if isinstance(body, dict) else {}
-    chapter = _int(body, "chapter")
+    chapter = _scope(body)
     topic = str(body.get("topic") or "").strip()
-    if not chapter or not topic:
+    if not topic:
         return _bad("chapter / topic 必填")
     md, _js = discussion.thread_paths(chapter, topic, str(api.ROOT))
     if not md.exists():

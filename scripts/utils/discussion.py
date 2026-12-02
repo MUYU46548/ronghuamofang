@@ -55,8 +55,53 @@ def _slug(topic: str) -> str:
     return s[:60] or "讨论"
 
 
+#: “写作讨论”在目录里的段名（2026-12-02 方案 D）。
+#: ## 为什么不用 chapter=0 占位
+#: 章级讨论与写作讨论**语境完全不同**：前者读本章大纲/正文/已拍板约束，证据必须
+#: `quote` 命中原文；后者发生在开写之前 —— **没有章、没有正文、常常连素材都没有**，
+#: 它讨论的是"写什么"，产出是素材/设定/大纲草案。用 0 当章号会让 13 个函数里
+#: 到处长出 `if chapter == 0: 跳过…` 的特判（本项目最忌的"做了一半"）。
+#: 所以给它一个**独立的段名** `book`，与两位章号（`01`…）在目录上不会撞。
+BOOK_SCOPE = "book"
+
+
+def is_book_scope(chapter) -> bool:
+    """这一路讨论是不是“写作讨论”（整本书层面，不属于任何一章）。
+
+    约定：`chapter` 传 `BOOK_SCOPE`（字符串 "book"）或 `None`/`0` 都算书级 ——
+    前者是正路，后两个是给调用方留的宽进（免得每个调用点都要转一遍）。
+    """
+    if chapter is None:
+        return True
+    if isinstance(chapter, str):
+        return chapter.strip().lower() == BOOK_SCOPE
+    return int(chapter) <= 0
+
+
+def scope_key(chapter):
+    """→ 目录名。章级两位数字（`01`），书级 `book`。"""
+    if is_book_scope(chapter):
+        return BOOK_SCOPE
+    return "%02d" % int(chapter)
+
+
+def scope_label(chapter) -> str:
+    """→ 给人看的作用域名（写进讨论背景第一行）。"""
+    return "整本书" if is_book_scope(chapter) else "第 %d 章" % int(chapter)
+
+
+def scope_value(chapter):
+    """→ 写进讨论状态 JSON 的 `chapter` 值。
+
+    章级仍是**整数章号**（既有数据与判据都按 int 比，不许改成字符串）；
+    书级写 `"book"`。所有 `int(chapter)` 硬转都必须先过这一层，
+    否则书级讨论一开就 `ValueError`（2026-12-02 实测：8 处硬转）。
+    """
+    return BOOK_SCOPE if is_book_scope(chapter) else int(chapter)
+
+
 def thread_dir(chapter, root="."):
-    return Path(root) / DISCUSS_DIR / ("%02d" % int(chapter))
+    return Path(root) / DISCUSS_DIR / scope_key(chapter)
 
 
 def thread_paths(chapter, topic, root="."):
@@ -151,7 +196,7 @@ def load_session(chapter, topic, root="."):
     if not data or not isinstance(data.get("messages"), list):
         md, _js = thread_paths(chapter, topic, root)
         msgs = _rounds_from_md(md) if md.exists() else []
-        data = {"version": SESSION_VERSION, "chapter": int(chapter),
+        data = {"version": SESSION_VERSION, "chapter": scope_value(chapter),
                 "topic": topic or "", "messages": msgs,
                 "archived_rounds": [], "summary": "", "updated_at": _now()}
     data.setdefault("version", SESSION_VERSION)
@@ -164,7 +209,7 @@ def save_session(chapter, topic, data, root="."):
     p = session_path(chapter, topic, root)
     data = dict(data or {})
     data["version"] = SESSION_VERSION
-    data["chapter"] = int(chapter)
+    data["chapter"] = scope_value(chapter)
     data["topic"] = topic or ""
     data["updated_at"] = _now()
     _write_json(p, data)
@@ -283,7 +328,7 @@ def compress_session(chapter, topic, root=".", keep=None, threshold=None, force=
     data["compressed_at"] = _now()
     data["compression_count"] = int(data.get("compression_count") or 0) + 1
     save_session(chapter, topic, data, root)
-    return {"chapter": int(chapter), "topic": topic, "archived": archived,
+    return {"chapter": scope_value(chapter), "topic": topic, "archived": archived,
             "archived_total": len(merged), "kept": len(data["messages"]),
             "compressed_at": data["compressed_at"],
             "summary_chars": len(data["summary"])}
@@ -299,13 +344,13 @@ def open_thread(chapter, topic, question="", root="."):
     md.parent.mkdir(parents=True, exist_ok=True)
     state = _read_json(js)
     if not md.exists():
-        head = ("# 第 %d 章讨论：%s\n\n" % (int(chapter), topic or "未命名")) + \
+        head = ("# %s讨论：%s\n\n" % (scope_label(chapter), topic or "未命名")) + \
                ("**待解决的问题**：%s\n\n" % question if question else "") + \
                ("> 只追加：每轮一行，作者与 AI 都写在下面。定稿时由作者拍板写【结论】。\n\n")
         from utils.file_io import write_text
         write_text(md, head)
     if not state:
-        state = {"chapter": int(chapter), "topic": topic or "未命名",
+        state = {"chapter": scope_value(chapter), "topic": topic or "未命名",
                  "status": _STATUS_OPEN, "created_at": _now(), "rounds": 0,
                  "md": md.as_posix(), "decided_at": None, "constraints": None}
         _write_json(js, state)
@@ -362,7 +407,7 @@ def decide(chapter, topic, must=(), must_not=(), voice=(), foreshadow_plant=(),
     if not any(cons.values()):
         return False, ("结论里一条约束都没有 —— 讨论不是结论。至少要写清"
                        "“必须发生 / 绝不发生 / 人物口吻 / 伏笔处置”中的一条。")
-    state = _read_json(js) or {"chapter": int(chapter), "topic": topic}
+    state = _read_json(js) or {"chapter": scope_value(chapter), "topic": topic}
     state.update({"status": _STATUS_DECIDED, "decided_at": _now(),
                   "decided_by": by, "constraints": cons,
                   "summary": str(summary or "").strip()})
@@ -415,13 +460,27 @@ def open_threads(chapter=None, root="."):
 
 
 def list_threads(chapter=None, root="."):
-    """列出讨论（按章或全书）。零 token。"""
+    """列出讨论（按章 / 书级 / 全书）。零 token。
+
+    `chapter` 三种传法：
+      - 正整数  → 只列那一章
+      - `BOOK_SCOPE`（"book"）/ 0 / None 里**显式点名的书级** → 只列写作讨论
+      - 不传（None）→ **全书**（章级 + 书级都列）
+    ⚠️ None 同时表示"全书"和"书级"，二者冲突。这里的取舍：
+    **None = 全书**（保持既有语义，章级调用方一个字不用改）；
+    要**只**取书级就显式传 `BOOK_SCOPE`。`is_book_scope(None)` 因此只用于
+    路径推导，不用来判"要不要筛成书级"。
+    """
     base = Path(root) / DISCUSS_DIR
     out = []
     if not base.is_dir():
         return out
-    dirs = [base / ("%02d" % int(chapter))] if chapter else sorted(
-        [d for d in base.iterdir() if d.is_dir() and d.name.isdigit()])
+    if chapter is None:
+        # 全书：章级目录（两位数字）+ 书级目录
+        dirs = sorted([d for d in base.iterdir()
+                       if d.is_dir() and (d.name.isdigit() or d.name == BOOK_SCOPE)])
+    else:
+        dirs = [base / scope_key(chapter)]
     for d in dirs:
         if not d.is_dir():
             continue
@@ -431,7 +490,19 @@ def list_threads(chapter=None, root="."):
             st = _read_json(js)
             if st:
                 out.append(st)
-    return sorted(out, key=lambda s: (int(s.get("chapter") or 0), s.get("topic") or ""))
+
+    def _sort_key(s):
+        # 2026-12-02：书级讨论的 `chapter` 是 "book"，直接 int() 会崩。
+        # 书级排在最前（它先于任何章），章级按号。
+        raw = s.get("chapter")
+        if isinstance(raw, str) and raw.strip().lower() == BOOK_SCOPE:
+            return (-1, s.get("topic") or "")
+        try:
+            return (int(raw or 0), s.get("topic") or "")
+        except (TypeError, ValueError):
+            return (-1, s.get("topic") or "")
+
+    return sorted(out, key=_sort_key)
 
 
 def load_constraints(chapter, root=".", only_decided=True):
