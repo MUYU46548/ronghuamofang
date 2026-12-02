@@ -46,6 +46,13 @@ DIST = ROOT / "console" / "renderer" / "dist"
 #   ports       {环境变量名: 默认端口}，由本入口挑空闲端口后注入
 # ---------------------------------------------------------------------------
 SUITES = {
+    "nav-groups": {
+        "script": "e2e_nav_groups.py",
+        "desc": "导航分组与写作讨论（分组标题人话 / 更多下拉 / 抽屉不挤对话区 / 布局设置 / 窄屏回退）",
+        "stack": True,
+        "browser": True,
+        "env": {"NF_E2E_SITE": "http://127.0.0.1:{site}"},
+    },
     "ux": {
         "script": "e2e_ux_verify.py",
         "desc": "全站 UX（工作流条 / 命令面板 / 快捷键 / 暗色 / 候选人 / 截图自检）",

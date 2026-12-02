@@ -33,6 +33,7 @@
   --card: #ffffff;
   --border: #e4e2ee;
   --shadow: 0 1px 2px rgba(60, 65, 80, 0.04), 0 10px 24px -14px rgba(70, 75, 100, 0.18);
+  --shadow-up: 0 -10px 24px -4px rgba(60, 65, 80, 0.22);
   --radius: 14px;
   --ok: #7fae8f;
   --warn: #c9a26a;
@@ -94,6 +95,7 @@
   --ink-mute: #a3a8bd;
   --ink-accent: #b3b9ec;
   --shadow: 0 8px 32px rgba(0, 0, 0, 0.30);
+  --shadow-up: 0 -8px 28px rgba(0, 0, 0, 0.36);
   --radius: 14px;
   --ok: #6bbd8e;
   --warn: #d4a85c;
@@ -109,6 +111,7 @@
   --card: #ffffff;
   --border: #f2dde3;
   --shadow: 0 8px 32px rgba(180, 100, 130, 0.12);
+  --shadow-up: 0 -8px 28px rgba(0, 0, 0, 0.36);
   --radius: 14px;
   --ok: #7fae8f;
   --warn: #c9a26a;
@@ -124,6 +127,7 @@
   --card: #ffffff;
   --border: #dde6f2;
   --shadow: 0 8px 32px rgba(90, 130, 180, 0.12);
+  --shadow-up: 0 -10px 24px -4px rgba(60, 65, 80, 0.22);
   --radius: 14px;
   --ok: #7fae8f;
   --warn: #c9a26a;
@@ -139,6 +143,7 @@
   --card: #ffffff;
   --border: #dce8e0;
   --shadow: 0 8px 32px rgba(100, 150, 120, 0.12);
+  --shadow-up: 0 -10px 24px -4px rgba(60, 65, 80, 0.22);
   --radius: 14px;
   --ok: #6ba87e;
   --warn: #c9a26a;
@@ -154,6 +159,7 @@
   --card: #ffffff;
   --border: #f0e2d2;
   --shadow: 0 8px 32px rgba(180, 130, 70, 0.14);
+  --shadow-up: 0 -10px 24px -4px rgba(60, 65, 80, 0.22);
   --radius: 14px;
   --ok: #7fae8f;
   --warn: #c9a26a;
@@ -169,6 +175,7 @@
   --card: #ffffff;
   --border: #e4e4ea;
   --shadow: 0 8px 32px rgba(100, 100, 120, 0.10);
+  --shadow-up: 0 -10px 24px -4px rgba(60, 65, 80, 0.22);
   --radius: 14px;
   --ok: #7fae8f;
   --warn: #c9a26a;
@@ -199,6 +206,7 @@
   --ink-mute: #9fb0c6;
   --ink-accent: #9cc0ee;
   --shadow: 0 8px 32px rgba(0, 0, 0, 0.35);
+  --shadow-up: 0 -10px 24px -4px rgba(60, 65, 80, 0.22);
   --radius: 14px;
   --ok: #5cb88e;
   --warn: #d4a85c;
@@ -227,6 +235,7 @@
   --ink-mute: #a0bfae;
   --ink-accent: #9adcba;
   --shadow: 0 8px 32px rgba(0, 0, 0, 0.35);
+  --shadow-up: 0 -10px 24px -4px rgba(60, 65, 80, 0.22);
   --radius: 14px;
   --ok: #5cb88e;
   --warn: #d4a85c;
@@ -255,6 +264,7 @@
   --ink-mute: #b0aaa4;
   --ink-accent: #d6c2ae;
   --shadow: 0 8px 32px rgba(0, 0, 0, 0.35);
+  --shadow-up: 0 -10px 24px -4px rgba(60, 65, 80, 0.22);
   --radius: 14px;
   --ok: #6bbd8e;
   --warn: #d4a85c;
@@ -402,6 +412,66 @@ body {
   border: 1px dashed var(--border); color: var(--ink);
 }
 .tabs button.tab-drawer::after { content: "▾"; font-size: 11px; margin-left: 4px; opacity: .65; }
+/* “更多”容器（2026-12-02）：收起项都归到这里，与普通页签组同样式，
+   但标题写明“更多”并给它一个虚框按钮（与既有 tab-drawer 一致）。 */
+.tab-group.tab-more { }
+/* 抽屉入口的内层 span（2026-12-02 导航重做）：按钮本身不再绑 tab-drawer，
+   标记移到内层，避免与“更多”那个真按钮的样式串。 */
+.tabs button .tab-drawer-inner { cursor: pointer; }
+
+/* ---------------------------------------------------------------- “更多”下拉
+   绝对定位覆盖，不占导航行高（导航行高度不变 → 下面内容不跳）。
+
+   ⚠️ 两种形态要分开放（2026-12-02）：同一个 `<nav class="tabs">` 在宽屏下被媒体查询
+   变成**左侧 216px 竖排**，在窄屏下是顶部横排。用一套 top/left 必然在另一边错位。
+     · 窄屏（顶部横排）：从顶栏下沿、左边 12px 展开
+     · 宽屏（左侧竖排）：贴着侧栏右沿展开（像 VS Code 的溢出菜单） */
+.nav-more-pop {
+  position: absolute;
+  z-index: 60;
+  top: calc(var(--topbar-h) - 6px);
+  left: 12px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  box-shadow: var(--shadow);
+  padding: 10px 12px;
+  max-width: min(680px, 90vw);
+}
+@media (min-width: 900px) {
+  /* 宽屏：侧栏固定在左边，弹出层贴它右沿 */
+  .nav-more-pop {
+    position: fixed;
+    top: auto;
+    bottom: 96px;
+    left: 216px;
+    max-width: 320px;
+    max-height: 60vh;
+    overflow: auto;
+  }
+  .nav-more-inner { flex-direction: column; gap: 10px; }
+  .nav-more-group { min-width: 0; }
+}
+.nav-more-inner { display: flex; flex-wrap: wrap; gap: 14px; }
+.nav-more-group { display: flex; flex-direction: column; gap: 2px; min-width: 96px; }
+.nav-more-title {
+  font-size: var(--fs-cap); color: var(--muted); margin-bottom: 2px; font-weight: 600;
+}
+.nav-more-group button {
+  border: 0; background: transparent; text-align: left; cursor: pointer;
+  font: inherit; font-size: var(--fs-ui); color: var(--ink);
+  padding: 3px 8px; border-radius: var(--r-sm);
+}
+.nav-more-group button:hover { background: var(--field-hover); }
+/* 当前页用**浅底 + 深字**，不用强调色实心 —— 强调色实心只留给唯一主操作
+   （判据 test_ui_style_rules【2】会拦；这里也说得通：导航项不是"该点的动作"）。 */
+.nav-more-group button.active {
+  background: var(--field-on); color: var(--accent-strong); font-weight: 600;
+}
+.nav-more-foot {
+  flex-basis: 100%; display: flex; align-items: center; gap: 10px;
+  border-top: 1px solid var(--border); margin-top: 8px; padding-top: 8px;
+}
 /* 页签分组（2026-11-04 用户拍板 A）：边框挂在组上，换行时跟着组走；
    不用独立分隔线 —— 那条线换行时会被甩到行尾，看着像“组结束”而不是“组开始”。 */
 .tab-group {

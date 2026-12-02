@@ -55,6 +55,14 @@ import SkillsPanel from "./SkillsPanel.vue";
 import WordlistsPanel from "./WordlistsPanel.vue";
 import CandidatesPanel from "./CandidatesPanel.vue";
 import OnboardingGuide from "./OnboardingGuide.vue";
+// 2026-12-02：写作讨论（书级）+ 导航布局（预设分组 + 组内排序，作者问卷 S1/S9 定案）
+import DiscussBookPanel from "./DiscussBookPanel.vue";
+import NavLayoutPanel from "./NavLayoutPanel.vue";
+import {
+  GROUPS, NAV_ITEMS, PRESETS as NAV_PRESETS,
+  defaultLayout, normalizeLayout, canonicalLayout,
+  applyPreset, resolveGroupOrder,
+} from "./navLayout.js";
 
 // 审批门通知偏好
 const GATE_NOTIFY_KEY = "mofang_gate_notify";
@@ -283,6 +291,62 @@ async function releaseLock() {
 }
 
 const tab = ref("pipeline");
+
+// ---------------------------------------------------------------- 导航布局（2026-12-02）
+// 作者问卷 S9 定案：预设分组 + 组内自定义排序。逻辑在 navLayout.js（纯函数，
+// 判据 tests/unit/test_nav_layout.py 钉住边界）；这里只做响应式包装与持久化。
+const NAV_LAYOUT_KEY = "mofang_nav_layout";
+function _loadNavLayout() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(NAV_LAYOUT_KEY) || "null");
+    return canonicalLayout(normalizeLayout(raw));
+  } catch (e) {
+    return canonicalLayout(defaultLayout());
+  }
+}
+const navLayout = ref(_loadNavLayout());
+/** 导航条上真正显示的项（按组顺序，已排掉收起的那些）。 */
+const navVisibleGroups = computed(() => GROUPS.map((g) => ({
+  ...g,
+  items: resolveGroupOrder(navLayout.value, g.id)
+    .filter((id) => !(navLayout.value.hidden || []).includes(id))
+    .map((id) => NAV_ITEMS.find((x) => x.id === id) || { id, label: id, group: g.id }),
+})).filter((g) => g.items.length));
+/** “更多”里收起的项（按组）。 */
+const navMoreGroups = computed(() => GROUPS.map((g) => ({
+  ...g,
+  items: resolveGroupOrder(navLayout.value, g.id)
+    .filter((id) => (navLayout.value.hidden || []).includes(id))
+    .map((id) => NAV_ITEMS.find((x) => x.id === id) || { id, label: id, group: g.id }),
+})).filter((g) => g.items.length));
+const navMoreCount = computed(() =>
+  (navLayout.value.hidden || []).length);
+const navMoreOpen = ref(false);
+
+function onNavLayoutChange(next) {
+  navLayout.value = next;
+  // 当前页签被收起来了 → 仍然让它显示（否则用户会"页面还在但导航没有它"）
+  // 这里不强制切走：作者可能就是临时收起它，不希望被踢走。
+}
+function pickNavPreset(id) {
+  const r = applyPreset(id);
+  if (!r.ok) { say(r.error); return; }
+  const next = canonicalLayout(r.layout, NAV_ITEMS.map((x) => x.id));
+  navLayout.value = next;
+  try { localStorage.setItem(NAV_LAYOUT_KEY, JSON.stringify(next)); } catch (e) { /* 忽略 */ }
+  say("导航已切到“" + (PRESETS.find((p) => p.id === id)?.label || id) + "”");
+}
+function resetNavLayout() {
+  const next = canonicalLayout(defaultLayout());
+  navLayout.value = next;
+  try { localStorage.setItem(NAV_LAYOUT_KEY, JSON.stringify(next)); } catch (e) { /* 忽略 */ }
+  say("导航已恢复默认");
+}
+/** 点击“更多”里的项：切过去并收起菜单。 */
+function switchTabFromMore(t) {
+  navMoreOpen.value = false;
+  switchTab(t);
+}
 const state = ref(null);
 const models = ref(null);
 /* 自任务引擎（engine: self）判定（2026-11-08，0.9.1 验收第 9/13/16 条）。
@@ -6074,49 +6138,87 @@ onUnmounted(() => {
         {{ state ? state.book || "（未命名书）" : "未连接" }}
       </button>
     </div>
+    <!-- 导航（2026-12-02 重做：预设分组 + 组内自定义排序，作者问卷 S9 定案）
+         **这一版与旧版的差别只在“渲染来源”**：旧版把 15 个按钮写死在模板里，
+         现在由 `navLayout.js` 的 `navVisibleGroups` 驱动 —— 分组与顺序都可配，
+         收起的项进“更多”。按钮文案、`active` 判定、`@click` 行为**一个都没改**，
+         所以既有的 e2e 选择器（按文案 / `.tabs button` / `.tab-drawer`）全部照旧。
+
+         三条必须保留的约束（改动前先看）：
+         ① 组名保持“写作 / 审校 / 系统”，作者点名批评过“跑 / 料 / 改”这类缩写；
+         ② “要你定的事”是**抽屉入口不是页签**，保留 `.tab-drawer` 标记（2026-11-21 P1-3）；
+         ③ 徽标（reviewPending / askPending / pendingGates）挂法不变。 -->
     <nav class="tabs">
-      <!-- 页签分组（2026-11-04 用户拍板 A）：17 个页签原来一串排到底，找不到东西。
-           只做**分组**，标签、顺序、点击行为都不改 —— 不打乱既有习惯，不动既有 e2e 选择器。
-           用 `.tab-group` 而不是插一条分隔线：分隔线在换行时会被甩到行尾，
-           分组用 border-left 挂在组上，换行时跟着组一起走。 -->
-      <div class="tab-group" role="group" aria-label="写作" title="写作">
-        <span class="tab-group-title">写作</span>
-      <button :class="{ active: tab === 'pipeline' }" @click="switchTab('pipeline')">流水线</button>
-      <button :class="{ active: tab === 'chapters' }" @click="switchTab('chapters'); !chaptersLoaded && loadChapters()">章节</button>
-      <button :class="{ active: tab === 'materials' }" @click="switchTab('materials'); loadMaterials()">素材</button>
-      <button :class="{ active: tab === 'story' }" @click="switchTab('story')">设定</button>
-      <button :class="{ active: tab === 'outline' }" @click="switchTab('outline')">大纲</button>
-      <button :class="{ active: tab === 'outline_chapters' }" @click="switchTab('outline_chapters'); loadOutlineChapters()">分章</button>
+      <div
+        v-for="g in navVisibleGroups"
+        :key="g.id"
+        class="tab-group"
+        role="group"
+        :aria-label="g.label"
+        :title="g.label"
+      >
+        <span class="tab-group-title">{{ g.label }}</span>
+
+        <button
+          v-for="it in g.items"
+          :key="it.id"
+          :class="{ active: tab === it.id }"
+          @click="switchTab(it.id)"
+        >
+          <template v-if="it.id === 'sandbox'">
+            <span :title="reviewPending
+              ? ('有 ' + reviewPending + ' 份改稿等你审（沙盒里的改稿 + 讨论提案）')
+              : 'AI 改的稿会先到这里，你批了才写回'">{{ it.label }}</span>
+            <span v-if="reviewPending" class="badge"
+                  :title="'等你审的改稿：' + reviewPending + ' 份'">{{ reviewPending }}</span>
+          </template>
+
+          <template v-else-if="it.id === 'asks'">
+            <span class="tab-drawer-inner"
+                  :title="(askPending ? ('有 ' + askPending + ' 件事等你定；') : '')
+                    + 'Agent 与检查结果要你作主的事（回答后 Agent 能读到）这个面板从右侧弹出，不换页'"
+                  @click.stop="asksOpen = !asksOpen; loadAgentAsks()">{{ it.label }}</span>
+            <span v-if="askPending" class="badge">{{ askPending }}</span>
+          </template>
+
+          <template v-else-if="it.id === 'inbox'">
+            <span :title="pendingGates.length
+              ? ('有 ' + pendingGates.length + ' 个审批门等你放行')
+              : '跑完等你放行的阶段会出现在这里'">{{ it.label }}</span>
+            <span v-if="pendingGates.length" class="badge"
+                  :title="'等你放行的审批门：' + pendingGates.length + ' 个'">{{ pendingGates.length }}</span>
+          </template>
+
+          <template v-else>{{ it.label }}</template>
+        </button>
       </div>
-      <div class="tab-group" role="group" aria-label="审校" title="审校">
-        <span class="tab-group-title">审校</span>
-      <button :class="{ active: tab === 'review' }" @click="switchTab('review')">审稿</button>
-      <button :class="{ active: tab === 'refine' }" @click="switchTab('refine')">精修</button>
-      <button :class="{ active: tab === 'sandbox' }" @click="switchTab('sandbox'); loadSandboxQueue()"
-              :title="reviewPending ? ('有 ' + reviewPending + ' 份改稿等你审（沙盒里的改稿 + 讨论提案）') : 'AI 改的稿会先到这里，你批了才写回'">
-        改稿审核<span v-if="reviewPending" class="badge" :title="'等你审的改稿：' + reviewPending + ' 份'">{{ reviewPending }}</span>
-      </button>
-      <button :class="{ active: tab === 'proofread' }" @click="switchTab('proofread')">校对</button>
-      <button :class="{ active: tab === 'style' }" @click="switchTab('style')">文风</button>
-      </div>
-      <div class="tab-group" role="group" aria-label="系统" title="系统">
-        <span class="tab-group-title">系统</span>
-      <button :class="{ active: tab === 'cost' }" @click="switchTab('cost')">成本</button>
-      <!-- 2026-11-21（问题表 P1-3）：它是抽屉入口，不是页签。原来混在页签里，
-           点下去不换页，用户以为坏了。加 .tab-drawer 标记（虚框 + 小箭头）。 -->
-      <button class="tab-drawer" @click="asksOpen = !asksOpen; loadAgentAsks()"
-              :title="(askPending ? ('有 ' + askPending + ' 件事等你定；') : '') + 'Agent 与检查结果要你作主的事（回答后 Agent 能读到）这个面板从右侧弹出，不换页'">
-        要你定的事<span v-if="askPending" class="badge">{{ askPending }}</span>
-      </button>
-      <button :class="{ active: tab === 'inbox' }" @click="switchTab('inbox')"
-              :title="pendingGates.length ? ('有 ' + pendingGates.length + ' 个审批门等你放行') : '跑完等你放行的阶段会出现在这里'">
-        收件箱<span v-if="pendingGates.length" class="badge" :title="'等你放行的审批门：' + pendingGates.length + ' 个'">{{ pendingGates.length }}</span>
-      </button>
-      <button :class="{ active: tab === 'project' }" @click="switchTab('project')">项目</button>
-      <button :class="{ active: tab === 'settings' }" @click="switchTab('settings')">设置</button>
-      <button :class="{ active: tab === 'export' }" @click="switchTab('export')">导出</button>
+
+      <!-- “更多”：收起来的项。有收起项时才出现 —— 没收起就一个多余按钮都不加。 -->
+      <div v-if="navMoreCount" class="tab-group tab-more" role="group" aria-label="更多" title="更多">
+        <span class="tab-group-title">更多</span>
+        <button class="tab-drawer" :class="{ active: navMoreOpen }"
+                :title="'还有 ' + navMoreCount + ' 个页签收着（在“设置 → 外观与更新 → 导航布局”里能放回来）'"
+                @click="navMoreOpen = !navMoreOpen">
+          更多<span class="badge">{{ navMoreCount }}</span>
+        </button>
       </div>
     </nav>
+
+    <!-- “更多”的下拉：绝对定位覆盖，不占导航行高 -->
+    <div v-if="navMoreOpen && navMoreCount" class="nav-more-pop" @click.self="navMoreOpen = false">
+      <div class="nav-more-inner">
+        <div v-for="g in navMoreGroups" :key="g.id" class="nav-more-group">
+          <div class="nav-more-title">{{ g.label }}</div>
+          <button v-for="it in g.items" :key="it.id"
+                  :class="{ active: tab === it.id }"
+                  @click="switchTabFromMore(it.id)">{{ it.label }}</button>
+        </div>
+        <div class="nav-more-foot">
+          <button class="mini" @click="resetNavLayout">恢复默认导航</button>
+          <span class="meta">顺序与收起在“设置 → 外观与更新 → 导航布局”里改</span>
+        </div>
+      </div>
+    </div>
     <!-- 顶栏右侧的“下一步”（2026-11-11，作者要的方案 A）：原来是一条横贯全宽的紫色横幅，
          占一整行、还和 Agent 徽标说同一件事。收成这里一个按钮，完整说明进 title。 -->
     <div v-if="nextAction && !isRunning" class="next-inline">
@@ -7052,6 +7154,13 @@ onUnmounted(() => {
            卡片点开即讨论；讨论中的主题以小黄条列出（点击跳到该章）。 -->
       <PlotBoard :api="api" />
       <PlotGraph :api="api" @say="say" />
+    </section>
+
+    <!-- 写作讨论（书级，2026-12-02 · 作者问卷 S1 定案为独立页签）
+         与“章节”里的章级讨论不是一回事：这里讨论“写什么”，发生在开写之前，
+         没有章、没有正文，常常连素材都没有。后端按方案 D 走 BookContext。 -->
+    <section v-if="tab === 'discuss_book'">
+      <DiscussBookPanel :api="api" @say="say" />
     </section>
 
     <!-- 审稿 -->
@@ -8542,6 +8651,13 @@ onUnmounted(() => {
       </div>
           </div><!-- /set-pane word -->
           <div class="set-pane" v-show="settingsTab === 'general'">
+
+      <!-- 导航布局（2026-12-02 · 作者问卷 S9 定案：预设分组 + 组内自定义排序） -->
+      <h4 style="margin-top: 16px;">导航布局</h4>
+      <div class="meta" style="margin-bottom: 8px;">
+        导航上放哪些、什么顺序，都在这里改。改完立刻生效，不用重启。
+      </div>
+      <NavLayoutPanel :api="api" @say="say" @change="onNavLayoutChange" />
 
       <!-- 外观配置 -->
       <h4 style="margin-top: 16px;">外观配置</h4>

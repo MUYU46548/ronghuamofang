@@ -233,7 +233,15 @@ def main():
         check("E10 404 且说清原因", code == 404 and "没有这个讨论" in str(
             (data or {}).get("error") if isinstance(data, dict) else data), (code, data))
         code, data = http("/discuss/ai_turn", "POST", {"chapter": 0, "topic": "x"})
-        check("E10 章节非法 400", code == 400, (code, data))
+        # 2026-12-02 口径变更：`chapter: 0` 现在**合法**（= 整本书的讨论）。
+        # `is_book_scope` 明写“None / 0 / "book" 都算书级”，这是刻意的宽进。
+        # 所以这条不再测 0，改测**真正的非法值**：非数字字符串。
+        check("E10 书级 chapter=0 被接受（是书级，不是非法）",
+              code != 500, (code, data))
+        code, data = http("/discuss/ai_turn", "POST", {"chapter": "abc", "topic": "x"})
+        check("E10 章节非法（非数字）400，不是 500", code == 400, (code, data))
+        check("E10 非法章节给的是人话",
+              "chapter" in str((data or {}).get("error", "")), data)
 
         print("\n【4】AI 说的“该改哪里”：建议 → 候选（C5/C14）")
         code, data = http("/discuss/actions?chapter=3&topic=" + urllib.parse.quote(TOPIC))

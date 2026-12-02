@@ -52,10 +52,24 @@ def _scope(body, key="chapter"):
     raw = body.get(key) if isinstance(body, dict) else None
     if isinstance(raw, str) and raw.strip().lower() == discussion.BOOK_SCOPE:
         return discussion.BOOK_SCOPE
+    # ⚠️ 非数字字符串（"abc"）必须**当场拒**，不能让它一路走到
+    # `int(chapter)` 抛 ValueError → 500（2026-12-02 实测：scope_key('abc') 直接炸）。
+    # 返回 INVALID 哨兵而不是抛异常：本模块 8 个调用点都是
+    # `chapter = _scope(body)` 后直接用，抛异常就得给 8 处包 try —— 漏一处就是 500。
+    if isinstance(raw, str) and raw.strip() and not raw.strip().lstrip("+-").isdigit():
+        return INVALID_SCOPE
     v = _int(body, key)
     if v is None or v < 1:
         return discussion.BOOK_SCOPE
     return v
+
+
+#: `_scope` 的非法哨兵。调用方一律 `if chapter is INVALID_SCOPE: return _bad(...)`。
+#: 不用 `None`：`None` 在既有语义里就是“书级”（不传 chapter）。
+INVALID_SCOPE = object()
+
+#: 非法章节号的统一人话（8 个调用点共用，免得各写一句）。
+SCOPE_ERROR = "chapter 只能是章号整数，或 \u201cbook\u201d 表示整本书的讨论"
 
 
 def handle_discuss_list(h):
@@ -101,6 +115,8 @@ def handle_discuss_open(h, body):
 
     body = body if isinstance(body, dict) else {}
     chapter = _scope(body)
+    if chapter is INVALID_SCOPE:
+        return _bad(SCOPE_ERROR)
     topic = str(body.get("topic") or "").strip()
     if not topic:
         return _bad("topic 必填（这个讨论在讨论什么）")
@@ -119,6 +135,8 @@ def handle_discuss_say(h, body):
 
     body = body if isinstance(body, dict) else {}
     chapter = _scope(body)
+    if chapter is INVALID_SCOPE:
+        return _bad(SCOPE_ERROR)
     topic = str(body.get("topic") or "").strip()
     text = str(body.get("text") or "").strip()
     if not topic:
@@ -160,6 +178,8 @@ def handle_discuss_decide(h, body):
 
     body = body if isinstance(body, dict) else {}
     chapter = _scope(body)
+    if chapter is INVALID_SCOPE:
+        return _bad(SCOPE_ERROR)
     topic = str(body.get("topic") or "").strip()
     if not topic:
         return _bad("chapter / topic 必填")
@@ -264,6 +284,8 @@ def handle_discuss_ai_turn(h, body):
 
     body = body if isinstance(body, dict) else {}
     chapter = _scope(body)
+    if chapter is INVALID_SCOPE:
+        return _bad(SCOPE_ERROR)
     topic = str(body.get("topic") or "").strip()
     if not topic:
         return _bad("topic 必填（这个讨论在讨论什么）")
@@ -397,6 +419,8 @@ def handle_discuss_action_apply(h, body):
 
     body = body if isinstance(body, dict) else {}
     chapter = _scope(body)
+    if chapter is INVALID_SCOPE:
+        return _bad(SCOPE_ERROR)
     topic = str(body.get("topic") or "").strip()
     sid = str(body.get("id") or "").strip()
     if not topic or not sid:
@@ -469,6 +493,8 @@ def handle_discuss_action_annotate(h, body):
 
     body = body if isinstance(body, dict) else {}
     chapter = _scope(body)
+    if chapter is INVALID_SCOPE:
+        return _bad(SCOPE_ERROR)
     topic = str(body.get("topic") or "").strip()
     sid = str(body.get("id") or "").strip()
     if not topic or not sid:
@@ -490,6 +516,8 @@ def handle_discuss_action_dismiss(h, body):
 
     body = body if isinstance(body, dict) else {}
     chapter = _scope(body)
+    if chapter is INVALID_SCOPE:
+        return _bad(SCOPE_ERROR)
     topic = str(body.get("topic") or "").strip()
     sid = str(body.get("id") or "").strip()
     if not topic or not sid:
@@ -515,6 +543,8 @@ def handle_discuss_compress(h, body):
 
     body = body if isinstance(body, dict) else {}
     chapter = _scope(body)
+    if chapter is INVALID_SCOPE:
+        return _bad(SCOPE_ERROR)
     topic = str(body.get("topic") or "").strip()
     if not topic:
         return _bad("chapter / topic 必填")
