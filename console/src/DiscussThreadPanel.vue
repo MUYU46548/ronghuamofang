@@ -21,7 +21,16 @@
 
     <div class="discuss-body grid gap-3 [grid-template-columns:220px_minmax(0,1fr)] max-[900px]:[grid-template-columns:1fr]">
       <ul class="discuss-list m-0 max-h-[260px] max-w-full list-none overflow-auto p-0">
-        <li class="cursor-pointer rounded-md px-1.5 py-1" v-for="t in threads" :key="t.topic" :class="t.topic === picked ? 'bg-[color:var(--card)]' : ''"
+        <!-- 2026-12-02：补 `cur` 语义 class。
+             原本只有内联的 bg-[color:var(--card)] 表示选中，**没有任何语义标记** ——
+             于是 e2e 的 `.discuss-list li.cur` 从写下那天起就恒为 0（U2/U3/U4/U5/U9
+             连带红了一片，看着像五个 bug，其实是一个）。
+             保留原来的背景类，只多挂一个 `cur`：行为不变，但"哪个是当前讨论"
+             从此是可判定的，不靠颜色猜。 -->
+        <li class="cursor-pointer rounded-md px-1.5 py-1"
+            v-for="t in threads" :key="t.topic"
+            :class="[t.topic === picked ? 'bg-[color:var(--card)]' : '',
+                     t.topic === picked ? 'cur' : '']"
             @click="pick(t)">
           <span class="pill" :class="t.status === 'decided' ? 'st-ok' : 'st-gate'">
             {{ t.status === "decided" ? "已定稿" : "待定" }}
@@ -45,10 +54,15 @@
                  UiButton 的基础串里已有 `bg-[var(--accent-strong)]`，而 cn() 的
                  tailwind-merge 会按“后者覆盖”处理同族属性；一旦顺序不如图，就成了
                  “红底蓝字”。状态切换必须由 style.css 说了算，这里保留裸 button。 -->
+            <!-- 2026-12-02：补 `stop-ai` 语义 class（同 `cur` 那处）。
+                 按钮在 aiBusy 时会变成"让 AI 闭嘴"，但此前只有**文案**变化、
+                 没有 class 标记 —— e2e 的 `.discuss-actions button.stop-ai`
+                 因此恒为 0，U3 红、U4/U5 连带红。 -->
             <button class="mini primary" @click="aiTurn" :disabled="aiBusy && !aiJob"
-                    :class="aiBusy
+                    :class="[aiBusy
                  ? 'border-[color:var(--warn)] bg-[color-mix(in_srgb,var(--warn)_22%,var(--field))] font-semibold text-[color:var(--ink-warn)]'
-                 : ''"
+                 : '',
+                 aiBusy ? 'stop-ai' : '']"
                     :title="aiBusy ? '立刻掐断这一轮（已生成的不会记进讨论）' : 'AI 按上面的对话与正文说一轮（会花钱）'">
               {{ aiBusy ? "让 AI 闭嘴" : "让 AI 说这一轮" }}
             </button>

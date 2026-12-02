@@ -150,16 +150,36 @@ def main():
             check("B5 清空后保持空（受控组件，不会弹回初值）",
                   areas.first.input_value() == "", areas.first.input_value()[:40])
 
-        # 徽标：来源（gui / factory）
-        # 来源徽标：直接数“已保存 / 内置 20 条”这类文字节点，
-        # 用 filter 而不是 has_text=：后者会连带命中祖先元素。
-        # 两张表各一个来源徽标，但**文字不同**：病灶词是“内置 20 条”，
-        # 合规词是“界面词表 / 未配置（不检查）”。按“内置”过滤只能命中 1 个，
-        # 所以分别查（这轮先按 >=2 写，是错的）。
-        b_cl = wl.locator("span").filter(has_text="内置").count()
-        b_co = wl.locator("span").filter(has_text="界面词表").count()              + wl.locator("span").filter(has_text="未配置").count()
-        check("B6 两处来源徽标都在（病灶词：内置 / 合规词：配置状态）",
-              b_cl >= 1 and b_co >= 1, {"内置": b_cl, "合规": b_co})
+        # 来源徽标：两个表各一个（文字随状态变）
+        # ⚠️ 2026-12-02 修：原断言要求病灶词徽标必须是“内置”（b_cl >= 1），
+        # 但这是**有状态依赖**的假判据 —— mock 的 W["cliche"] 一旦有内容，
+        # source 就从 builtin 变 gui、文案从“内置 20 条”变“界面词表”；
+        # 而上面的 B4/B5 正好往编辑区填过字。于是同一条用例时而绿时而红，
+        # 看起来像“面板坏了”，其实是断言把**上一个用例留下的状态**当成了预期。
+        # 正确判据：**两张表各有一个来源徽标**，且文案非空。
+        # 至于是“内置”还是“界面词表”，那是状态的产物，不该在这一条里钉死。
+        #
+        # 定位方式：`UiBadge` **不输出任何稳定 class**（全走 Tailwind 工具类，
+        # 见 components/ui/UiBadge.vue），所以按 class 找是白费。
+        # 按结构找：每个 `.row-wrap` 里是 [<b>表名</b>, <徽标>, <计数说明>]，
+        # 徽标 = 第二个子元素 —— 原点在 DOM 结构上，比 class 稳。
+        rows = wl.locator(".row-wrap")
+        n_row = rows.count()
+        check("B6 有两行表头", n_row >= 2, n_row)
+        labels = []
+        for i in range(min(n_row, 2)):
+            kids = rows.nth(i).locator("> *")
+            if kids.count() >= 2:
+                labels.append((kids.nth(1).inner_text() or "").strip())
+        check("B6 两张表各有一个来源徽标", len(labels) == 2, labels)
+        check("B6 徽标文案非空且不是英文代号",
+              len(labels) == 2 and all(labels)
+              and not any(l in ("builtin", "gui", "config") for l in labels), labels)
+        # 仍是“来源”语义：必须能在已知三态里找到
+        known = ("内置", "界面词表", "配置文件", "未配置")
+        check("B6 徽标说的是已知的来源之一",
+              len(labels) == 2 and all(any(k in l for k in known) for l in labels),
+              labels)
 
         # 动作行按钮
         for label in ("填入内置 20 条", "重新读取", "保存"):

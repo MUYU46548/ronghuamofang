@@ -412,7 +412,7 @@ def shot(page, name, full=False, keep_scroll=False):
 _DISCLAIMER_VERIFIED = [False]
 
 
-def settle_disclaimer(page, require_first_run=True):
+def settle_disclaimer(page, require_first_run=None):
     """首启免责声明强制弹窗（2026-10-05 · DisclaimerDialog A/B 双版）的处理。
 
     全新浏览器 profile 没有 `mofang_disclaimer_ack_v*` → App.vue onMounted 弹出
@@ -430,8 +430,15 @@ def settle_disclaimer(page, require_first_run=True):
     那不是“首启门失效”，是同一份 mock 进程的既定语义。踩过的表现：先跑 panels 再跑
     writing-rules，后者日志里冒出一条 [FAIL] 首启强制免责声明弹出，而它记进的是
     e2e_ux_verify 自己的 PASS/FAIL 列表（本套件仍显示 10/0 全绿），极易被误读成产品回归。
-    只验一次首启门的套件（如 ux）保持默认 True。
+
+    ⚠️ 2026-12-02：默认值从写死的 True 改成 **None = 跟随 `_FIRST_RUN_REQUIRED`**。
+    原因：上面这段话说“必须传 False”，但 `e2e_plan_board.py` 里那句
+    `settle_disclaimer(page)` 就**没有传** —— 于是完整跑 25 个套件时，plan-board
+    恒冒一条“首启强制免责声明弹出”FAIL（同样是记进本模块的账，plan-board 自己仍 20/0）。
+    **默认值本身必须正确**，指望每个调用点都记得传参就是这类 bug 的根源。
     """
+    if require_first_run is None:
+        require_first_run = _FIRST_RUN_REQUIRED
     if page.locator(".disclaimer-mask.forced").count() == 0:
         # 2026-11-18：判据已搬到服务端（`GET /license`）。同一后端进程内签过一次之后，
         # 后续浏览器上下文**哪怕 localStorage 全空**也不再弹 —— 这不是“首启门失效”，
