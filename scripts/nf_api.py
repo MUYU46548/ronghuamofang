@@ -814,6 +814,13 @@ def load_all():
 
     旧实现是裸 `yaml.safe_load`：system.yaml 的重复键会静默取后值 ——
     而止烧阈值（budget.token_limit.*）就住在这个文件里，静默覆盖 = 闸门形同虚设。
+
+    ⚠️ 2026-12-02：**永远返回 dict，绝不返回 None**。
+    `yaml.safe_load` 对**空文件**返回 None，于是 `cfg.get(...)` 全线 AttributeError。
+    实测爆炸点：`build_streaming_cost()` 的 `cfg.get("budget")` → 成本页 500
+    （界面审计抓到：新建工作区只要 config/system.yaml 是空的，成本页就红）。
+    修在这里而不是给 10 个调用点各加 `or {}` —— 那是治症状：
+    `load_all()` 的契约本来就是"给你两份配置"，返回 None 是它违约。
     """
     _load_env_file()
     sys_yaml = ROOT / "config" / "system.yaml"
@@ -823,7 +830,9 @@ def load_all():
         try:
             cfg = load_config_yaml(sys_yaml)
             proj = load_config_yaml(proj_yaml)
-            return cfg, proj
+            # 空文件 → yaml 返回 None → 统一成空 dict（见上面的说明）
+            return (cfg if isinstance(cfg, dict) else {}), \
+                   (proj if isinstance(proj, dict) else {})
         except FileNotFoundError:
             if attempt < 2:
                 import time

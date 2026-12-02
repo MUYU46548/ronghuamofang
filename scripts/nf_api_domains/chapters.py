@@ -42,6 +42,16 @@ import nf_api as api
 LAYERS = ("raw", "checked", "refined")
 _LAYER_DIR = {"raw": "raw", "checked": "checked", "refined": "refined"}
 
+#: layer 的内部名 → 界面上的叫法（前端 App.vue 用的就是这套：原稿/检查稿/润色稿）。
+#: 2026-12-02 加：此前 404 文案直接把 `refined` 拼进去，界面上显示
+#: “第 1 章的 refined 稿不存在” —— 作者看不懂 refined 是什么。
+_LAYER_LABEL = {"raw": "原稿", "checked": "检查稿", "refined": "润色稿"}
+
+
+def _layer_label(layer):
+    """layer 内部名 → 人话。认不出来的原样返回（不猜）。"""
+    return _LAYER_LABEL.get(str(layer), str(layer))
+
 # 单章正文上限：超过这个量级多半是误粘贴了整本（编辑器层挡一下，别把盘写爆）
 MAX_CHARS = 200_000
 
@@ -247,11 +257,13 @@ def handle_chapters_content(h):
         else:
             layer = _current_layer(n)
             if layer is None:
+                # 三层都没有：说人话（2026-12-02）。原来写的是
+                # “第 N 章的 raw / checked / refined 都不存在”—— 三个内部名一起怼给用户。
                 return 404, {"ok": False,
-                             "error": "第 %d 章的 raw / checked / refined 都不存在" % n}
+                             "error": "第 %d 章还没有正文（原稿、检查稿、润色稿都还没生成）" % n}
         p = _chapter_path(n, layer)
         if not p.exists():
-            return 404, {"ok": False, "error": "第 %d 章的 %s 稿不存在" % (n, layer)}
+            return 404, {"ok": False, "error": "第 %d 章的%s还没生成" % (n, _layer_label(layer))}
         text = p.read_text(encoding="utf-8")
         st = p.stat()
         return 200, {
@@ -886,7 +898,7 @@ def handle_chapters_annotations_set(h, body):
                 return 400, {"ok": False, "error": "layer 须为 raw / checked / refined"}
             p = _chapter_path(n, layer)
             if not p.exists():
-                return 404, {"ok": False, "error": "第 %d 章的 %s 稿不存在" % (n, layer)}
+                return 404, {"ok": False, "error": "第 %d 章的%s还没生成" % (n, _layer_label(layer))}
             paras = ann.split_paragraphs(p.read_text(encoding="utf-8"))
             try:
                 item = ann.add(api.ROOT, n, body.get("note"), body.get("para_index"),

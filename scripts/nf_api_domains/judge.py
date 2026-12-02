@@ -149,8 +149,11 @@ def handle_judge_outline(h):
                 layer = "raw"
         p = root / "data" / "chapters" / layer / ("%02d.md" % n)
         if not p.exists():
+            # layer 的内部名要翻成人话再给用户看（2026-12-02）：
+            # 直接拼 `refined` 会在界面上显示“第 1 章的 refined 稿不存在”。
+            _LBL = {"raw": "原稿", "checked": "检查稿", "refined": "润色稿"}
             return 404, {"ok": False,
-                         "error": "第 %d 章的 %s 稿不存在" % (n, layer)}
+                         "error": "第 %d 章的%s还没生成" % (n, _LBL.get(layer, layer))}
         body_text = p.read_text(encoding="utf-8")
         cal_doc = C.load(root)
         ok, why = C.require_ready(cal_doc)
