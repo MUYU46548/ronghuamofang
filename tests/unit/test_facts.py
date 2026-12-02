@@ -220,6 +220,29 @@ def main():
     finally:
         shutil.rmtree(root, ignore_errors=True)
 
+    # ---------------------------------------------------------------- F10 文档不算事实
+    print("\n[F10] README / 说明 这类文档不算事实（否则每章都在讲怎么用）")
+    root = mkroot()
+    try:
+        fdir = root / "materials" / "facts"
+        (fdir / "README.md").write_text(
+            "# 这个目录怎么用\n\n放事实清单，一行一条……", encoding="utf-8")
+        (fdir / "民国医疗.md").write_text("青霉素很贵", encoding="utf-8")
+        text, st = F.block(root=str(root))
+        check("F10 README 没被当成事实注入",
+              "这个目录怎么用" not in text, text[:200])
+        check("F10 真的事实还在", "青霉素很贵" in text, text[:200])
+        check("F10 只算一份",
+              st.get("files") == 1 and st.get("injected") == ["民国医疗"], st)
+
+        # 只有 README 时必须返回空串（不是"注入一份使用说明"）
+        (fdir / "民国医疗.md").unlink()
+        text2, st2 = F.block(root=str(root))
+        check("F10 只有 README 时输出空串", text2 == "", repr(text2[:60]))
+        check("F10 stats 报 0 份", st2.get("files") == 0, st2)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+
     print("\n" + "=" * 68)
     print("  通过 %d / 失败 %d" % (OK, BAD))
     for f in FAILS:

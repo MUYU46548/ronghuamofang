@@ -73,6 +73,13 @@ MAX_TOTAL_CHARS = 12000
 #: 会被当成"正文"的后缀
 _EXTS = (".md", ".txt")
 
+#: **不注入**的文件名（大小写不敏感）。
+#: README 是给人看的使用说明，不是事实清单 —— 但它躺在这个目录里，
+#: 按后缀规则会被当成事实注入，于是每章提示词里都会多出一段
+#: "怎么用这个目录"的废话（2026-12-02 实测：体检报 `1 份 · 1134 字`，
+#: 那 1134 字正是我自己写的 README）。
+_SKIP_NAMES = ("readme", "readme.md", "readme.txt", "说明", "index")
+
 
 def _files(root):
     d = (Path(root) if root else Path(".")) / FACTS_DIR
@@ -80,8 +87,12 @@ def _files(root):
         return []
     out = []
     for p in sorted(d.iterdir()):
-        if p.is_file() and p.suffix.lower() in _EXTS:
-            out.append(p)
+        if not p.is_file() or p.suffix.lower() not in _EXTS:
+            continue
+        # README / 说明 这类是给人看的文档，不是事实清单
+        if p.stem.strip().lower() in _SKIP_NAMES or p.name.strip().lower() in _SKIP_NAMES:
+            continue
+        out.append(p)
     return out
 
 

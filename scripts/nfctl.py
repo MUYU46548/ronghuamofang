@@ -645,6 +645,34 @@ def collect_check(root: Path) -> dict:
     scraps = _count_files(root / "materials" / "original_scraps")
     add("素材非空", cards + scraps > 0, "materials/raw %s 张 · original_scraps %s 条" % (cards, scraps), warning=True)
 
+    # 事实依据（materials/facts/，2026-12-02）
+    # 为什么要在体检里报一行：这个目录**不是必需的**（没有也能写书），
+    # 但它是一层“防止乱写”的保底。作者不看体检就永远不知道有这么个东西 ——
+    # 那等于功能做了没人用。这里只报数量，不判好坏、不给红。
+    try:
+        from utils import facts as _facts
+        _f = _facts.scan(root)
+        if _f:
+            _n = len(_f)
+            _chars = sum(x.get("chars") or 0 for x in _f)
+            _notes = []
+            for x in _f:
+                if x.get("error"):
+                    _notes.append("%s 读不出来" % x["name"])
+                elif x.get("truncated"):
+                    _notes.append("%s 超长会截断" % x["name"])
+            add("事实依据", True,
+                "materials/facts %d 份 · %d 字%s"
+                % (_n, _chars, ("（" + "；".join(_notes[:3]) + "）") if _notes else ""),
+                warning=bool(_notes))
+        else:
+            add("事实依据", True,
+                "materials/facts 还没有（可选：放年代/行业/地理这类常识，写作时会带进去）",
+                warning=False)
+    except Exception as e:                                  # noqa: BLE001
+        add("事实依据", True, "跳过（%s: %s）" % (type(e).__name__, str(e)[:80]),
+            warning=False)
+
     # 关键配置键有没有缺（2026-11-28，作者问卷 C2=B：缺失不再静默兼容）
     # 为什么这条必须在体检里：真机对账发现老工作区缺 46 个出厂键，缺的那些里
     # `dsh.text_writing` / `gates.segment_approval` 都是“功能做了但用不上”——
