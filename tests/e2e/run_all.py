@@ -53,6 +53,13 @@ SUITES = {
         "browser": True,
         "env": {"NF_E2E_SITE": "http://127.0.0.1:{site}"},
     },
+    "layout-guard": {
+        "script": "e2e_layout_guard.py",
+        "desc": "逐页布局健康（无子元素被压成一栏宽 / 无横向溢出 / 无纵向异常拉伸）",
+        "stack": True,
+        "browser": True,
+        "env": {"NF_E2E_SITE": "http://127.0.0.1:{site}"},
+    },
     "ux": {
         "script": "e2e_ux_verify.py",
         "desc": "全站 UX（工作流条 / 命令面板 / 快捷键 / 暗色 / 候选人 / 截图自检）",

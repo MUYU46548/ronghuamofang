@@ -58,6 +58,41 @@ SAFE_HINT = (
 )
 
 
+def _dismiss_overlays(page):
+    """关掉点击后可能出现的抽屉/弹窗/遮罩，让后续点击还能点下去。
+
+    只关**能安全关掉**的：找 close 类按钮、按 ESC、点遮罩空白处。
+    刻意不关的是“项目初始化向导”—— 那个关了会导致工作区状态不一致，
+    遇到它就直接按 ESC + 记录，让审计跑完（它的存在本身会被记进报告）。
+    """
+    try:
+        # 1) 找可见的关闭按钮（✕ / 关闭 / 取消，但**不点**“取消”以外有副作用的）
+        for sel in ("button[title*='关闭']", "button:has-text('✕')",
+                    ".drawer-head button:has-text('关闭')",
+                    ".drawer-mask button:has-text('关闭')"):
+            b = page.locator(sel)
+            if b.count() and b.first.is_visible():
+                try:
+                    b.first.click(timeout=1500)
+                    page.wait_for_timeout(200)
+                except Exception:                               # noqa: BLE001
+                    pass
+        # 2) 还有遮罩就按 ESC（多数抽屉支持）
+        if page.locator(".drawer-mask").count():
+            page.keyboard.press("Escape")
+            page.wait_for_timeout(250)
+        # 3) 点遮罩空白处（@click.self 会关掉）
+        if page.locator(".drawer-mask").count():
+            try:
+                page.locator(".drawer-mask").first.click(
+                    position={"x": 5, "y": 5}, timeout=1200)
+                page.wait_for_timeout(200)
+            except Exception:                                   # noqa: BLE001
+                pass
+    except Exception:                                           # noqa: BLE001
+        pass
+
+
 def free_port():
     s = socket.socket()
     s.bind(("127.0.0.1", 0))
@@ -165,9 +200,10 @@ def main():
                 if nav.count() == 0:
                     print("    [!] 找不到页签")
                     continue
-                nav.first.click()
+                # 切页签前先收拾现场（上一轮末尾可能留了遮罩）
+                _dismiss_overlays(page)
+                nav.first.click(timeout=5000)
                 page.wait_for_timeout(1200)
-
                 items = page.evaluate(COLLECT)
                 # 只挑安全的：不在 DANGER 里，或明确在 SAFE_HINT 里
                 picks = []
@@ -216,6 +252,13 @@ def main():
                                       "err": [type(e).__name__ + ": " + str(e)[:100]]})
                         print("    × 【%s】点了就异常：%s"
                               % (it["text"][:20], str(e)[:80]))
+                    finally:
+                        # ⚠️ 点完必须**收拾现场**（2026-12-02 实测踩到）：
+                        # 有些按钮点下去会开抽屉/弹窗（新建项目、素材详情、日志…），
+                        # 遮罩一出现，后面所有点击都会撞 `#app intercepts pointer
+                        # events` 而 30 秒超时 —— 审计会死在中途，一个结果都留不下。
+                        # 这不是产品 bug（弹窗本来就该挡住点击），是审计脚本没收拾。
+                        _dismiss_overlays(page)
 
                 # 点完回到这个页签（后面按钮可能把它切走了）
                 if tab_clicked:

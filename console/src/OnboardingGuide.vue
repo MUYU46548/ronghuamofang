@@ -15,7 +15,7 @@
   “素材有没有 / 该不该审批”，否则同一件事会出现两份口径。
 -->
 <template>
-  <section v-if="visible && data" class="ob-card">
+  <section v-if="visible && data" class="ob-card span-12">
     <!-- 收起态：一条“下一步”横幅 -->
     <div class="ob-head">
       <span class="ob-badge">上手</span>

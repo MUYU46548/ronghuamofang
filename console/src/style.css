@@ -726,6 +726,20 @@ body {
     gap: var(--grid-gap);
     align-items: start;
   }
+  /* ⚠️ **没声明 span 的子元素必须跨满整行**（2026-12-02 修，血账）：
+     容器一旦变成 grid，未声明 grid-column 的子元素会掉进**第 1 栏**
+     （默认 span 1）—— 于是整块卡片被压成 83px 宽，中文竖排、
+     英文路径逐字母换行，而右侧 800px 全空。
+     实测：流水线页的 `ob-card` / `selftest-card` / `pipeline-status` /
+     `flow-strip` 四个 section 全都没写 span-*，四个各占一栏，
+     把它们后面的 `span-12` 挤到第 5 栏起 —— 整页就垮了。
+     **光靠“记得给新元素加 span-”防不住这件事**（这个坑从 F3 栅格落地那天就埋着，
+     只是当时那四个元素恰好没同时出现在一页）。所以这里给它一个安全默认：
+     不知道跨几栏 = 跨满整行。要分栏就显式写 span-N。 */
+
+  .content:has(> [class*="span-"]) > *:not([class*="span-"]) {
+    grid-column: 1 / -1;
+  }
   /* 栅格里 .card 自带的 margin-bottom 会叠在 gap 上，去掉 */
   .content:has(> [class*="span-"]) > .card { margin-bottom: 0; }
 }

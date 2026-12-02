@@ -6528,7 +6528,7 @@ onUnmounted(() => {
     <!-- 自检卡（2026-11-24）：能不能跑，试一章就知道 ------------------------------
          体检（零 token）→ 试写一章（一次调用）→ 收据（零 token）。
          存在的理由：作者不会去看 progress.json / runs.db，结论必须出现在这里。 -->
-    <section v-if="tab === 'pipeline' && state" class="card selftest-card" data-ob="selftest">
+    <section v-if="tab === 'pipeline' && state" class="card selftest-card span-12" data-ob="selftest">
       <div class="card-head">
         <h3>能不能跑？试一章就知道</h3>
         <span v-if="selftest.pre && selftest.pre.can_run" class="pill st-done">可以跑</span>
@@ -6570,7 +6570,7 @@ onUnmounted(() => {
     </section>
 
     <!-- 流水线状态卡片：当前状态 + 下一步 + 实时进度 -->
-    <section v-if="tab === 'pipeline' && state" class="card pipeline-status">
+    <section v-if="tab === 'pipeline' && state" class="card pipeline-status span-12">
       <div class="card-head">
         <h3>当前状态</h3>
         <span v-if="isRunning" class="pill st-running">运行中</span>
@@ -6640,7 +6640,7 @@ onUnmounted(() => {
     </section>
 
     <!-- 一键工作流（UX-1）：唯一的运行入口 —— 步骤条 + 下一步 + 选阶段预估 + 全自动 -->
-    <section v-if="tab === 'pipeline' && state" class="card flow-strip">
+    <section v-if="tab === 'pipeline' && state" class="card flow-strip span-12">
       <div class="card-head">
         <h3>一键工作流</h3>
         <span v-if="isRunning" class="pill st-running">运行中</span>
