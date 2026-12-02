@@ -177,6 +177,7 @@ from utils.file_io import read_text as nf_read_text, write_text as nf_write_text
 try:
     from nf_api_domains import chapters as dom_chapters        # noqa: E402 (章节正文读写：编辑器后端)
     from nf_api_domains import ask as dom_ask              # noqa: E402 (Agent 提问通道)
+    from nf_api_domains import briefing as dom_briefing    # noqa: E402 (写前问询台 2026-12-02)
     from nf_api_domains import materials as dom_materials  # noqa: E402
     from nf_api_domains import misc as dom_misc            # noqa: E402
     from nf_api_domains import outline as dom_outline      # noqa: E402
@@ -3237,6 +3238,15 @@ class Handler(BaseHTTPRequestHandler):
         elif p == "/materials/list":
             # 实现已迁至 nf_api_domains.materials（P2 拆分）；此处只做转发。
             self._send(*_dom(dom_materials.handle_materials_list(self)))
+        elif p == "/briefing/questionnaire":
+            # 写前问询台：题面（三层 / 每题带验收判据）。零 token、只读。
+            self._send(*_dom(dom_briefing.handle_questionnaire(self)))
+        elif p == "/briefing/spec":
+            # 当前规格书（还没答 = exists:false，不是 404）
+            self._send(*_dom(dom_briefing.handle_spec_get(self)))
+        elif p == "/briefing/preview":
+            # 规格书正文（.md，人读）+ 映射摘要。看一眼不该产生写动作。
+            self._send(*_dom(dom_briefing.handle_spec_preview(self)))
         elif p == "/materials/undo":
             # 可撤回的素材操作清单（新的在前）
             self._send(*_dom(dom_materials.handle_materials_undo_get(self)))
@@ -4379,6 +4389,12 @@ class Handler(BaseHTTPRequestHandler):
             elif p == "/config/vaults/model":
                 # single / multi（写 system.local.yaml，不进 Git）
                 self._send(*_dom(dom_project.handle_config_vaults_model(self, body)))
+            elif p == "/briefing/spec":
+                # 写前问询台：保存规格书（四类校验 + 备份 + 回读）。创作决策，Agent 可代设。
+                self._send(*_dom(dom_briefing.handle_spec_save(self, body)))
+            elif p == "/briefing/apply":
+                # 规格书 → setting.json。**写设定集 = 定稿动作**，端点内要求 GUI 双因子。
+                self._send(*_dom(dom_briefing.handle_apply(self, body)))
             elif p == "/config/vault_dirs":
                 self._send(*_dom(dom_vdirs.handle_config_vault_dirs_save(self, body)))
             elif p == "/config/vault_skip_dirs":

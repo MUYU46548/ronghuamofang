@@ -13,7 +13,7 @@ stage2 的输入一直是 `- 设定集: <绝对路径>`，让模型自己 read_f
 | 段 | 内容 | 为什么必须在 |
 |---|---|---|
 | 角色 | 名字 / 身份 / 性格（≤3）/ 关系（≤3） | 大纲的"谁推动什么"靠它 |
-| 世界 | 地点 / 势力（名 + 一句描述） | 场景调度与冲突来源 |
+| 世界 | 地点 / 势力 / 世界规则 / 物品（名 + 一句描述） | 场景调度与冲突来源 |
 | 伏笔 | plot_fragments 全量（按预算） | 大纲阶段就要决定哪条在哪一卷兑现 |
 | 时间线 | timeline 全量（按预算） | 起承转合的"时间跨度" |
 | vault 补充 | 设定集里**还没有**的 vault 词条（名 + 摘要） | 词条没归并进来时，大纲也不该视而不见 |
@@ -108,8 +108,11 @@ def _traits(c, n=TRAIT_MAX, chars=TRAIT_CHARS):
             out.append(v[:chars] + "…")
         else:
             out.append(v)
+    # 2026-12-02：原先追加的是 `等 N 条` —— 那是**内部计数**，会被原样发给模型
+    # （实测摘要里出现"…、等 4 条"这种断句）。模型看到的是设定文本，不是日志。
+    # 改成一句能读的话，并指明还有几条没进来（不假装这就是全部）。
     if len(vals) > n:
-        out.append("等 %d 条" % len(vals))
+        out.append("（另有 %d 条未展开，详见设定集）" % (len(vals) - n))
     return out
 
 
@@ -174,18 +177,27 @@ def _entry_text(entry, keys, limit):
 
 
 
+#: world 下要收进摘要的四个桶（与 `stage4_writing._extract_world_context` 的
+#: `buckets` 同口径）。2026-12-02 修：原先只收 locations / factions ——
+#: 作者真书实测 world 有 18+18+11(magic_system)+16(items) = 63 条，
+#: 而摘要只喂了 36 条，**属性系统与物品一共 27 条从没进过大纲**。
+#: 这与本模块"把设定集完整压给大纲阶段"的职责直接相悖。
+WORLD_BUCKETS = ("locations", "factions", "magic_system", "items")
+
+
 def _world_items(setting):
-    """地点 / 势力：兼容 {locations:[...]} 与 {地理: "..."} 两种历史形态。"""
+    """地点 / 势力 / 世界规则 / 物品。兼容 dict 分组与扁平字符串两种历史形态。"""
     w = setting.get("world")
     out = []
     if isinstance(w, dict):
-        for key in ("locations", "factions"):
+        for key in WORLD_BUCKETS:
             for it in w.get(key) or []:
                 if isinstance(it, dict) and it.get("name"):
                     out.append((str(it["name"]), _one_line(it.get("snippet") or it.get("desc")
                                                            or it.get("description"), 50)))
+        # 历史形态：`{地理: "……"}` 这类“键名即条目名”的字符串值
         for k, v in w.items():
-            if k in ("locations", "factions", "concepts", "all"):
+            if k in WORLD_BUCKETS or k in ("concepts", "all"):
                 continue
             if isinstance(v, str) and v.strip():
                 out.append((str(k), _one_line(v, 60)))
@@ -250,7 +262,7 @@ def build(setting_path="data/setting/setting.json", vault_path=None,
     world = _world_items(setting)
     if world:
         lines.append("")
-        lines.append("### 地点 / 势力（%d）" % len(world))
+        lines.append("### 地点 / 势力 / 规则 / 物品（%d）" % len(world))
         for name, desc in world:
             known.add(base_name(name))
             lines.append("- %s：%s" % (name, desc) if desc else "- %s" % name)

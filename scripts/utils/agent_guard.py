@@ -189,6 +189,13 @@ FORBIDDEN_IN_AGENT_MODE = frozenset({
     # 双因子 GUI 来源（与止烧阈值/Agent 模式同档），这里是 mode=true 下的第二道闸。
     # 读侧 GET /chapters/layers|content 不拦（Agent 可读，不能替用户改稿）。
     "/chapters/save",
+    # 写前问询台的“落定稿”（2026-12-02）：把规格书整体写成 data/setting/setting.json。
+    # 与 /chapters/save 同族 —— 只是粒度是**整本设定集**：Agent 一条 POST 就能把
+    # 用户的设定整体换掉，随后 stage1 会因“无素材但已有有效设定集”直接空转通过，
+    # 审批门形同虚设。端点内部另有 GUI 双因子（is_trusted_gui），这里是第二道闸。
+    # 读侧（/briefing/questionnaire、/briefing/spec、/briefing/preview）不拦：
+    # 外部 Agent 可以读题面、读规格书、看预览。
+    "/briefing/apply",
     # 采用 Best-of-N 候选（B2，2026-11-06）：同样是零 token 直接覆盖正文，
     # 只是内容来自“多写几版”里的另一版。候选可以由 Agent 生成，
     # “哪一版进书里”必须作者自己拍板 —— 与本条完全同族，故一并拦。

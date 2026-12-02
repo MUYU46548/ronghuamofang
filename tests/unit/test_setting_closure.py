@@ -329,6 +329,13 @@ DICT_SETTING = {
     ],
 }
 
+#: world 四个桶各放一条，用来钉“四桶都要进摘要”。
+#: 2026-12-02 修的真缺陷：原先只收 locations / factions，
+#: 作者真书 world 里 magic_system 11 条 + items 16 条**从没进过大纲**。
+DICT_SETTING["world"]["factions"] = [{"name": "拾穗厅", "desc": "管叠景存档的官署"}]
+DICT_SETTING["world"]["magic_system"] = [{"name": "存声", "desc": "把一句话压进石头"}]
+DICT_SETTING["world"]["items"] = [{"name": "读数图", "desc": "把机关齿位换算成数字的铜盘"}]
+
 
 def _count_lines(block, prefix):
     return len([l for l in block.splitlines() if l.startswith(prefix)])
@@ -369,6 +376,13 @@ def case_brief_dict_form():
               _count_lines(b, "- 【locked】") + _count_lines(b, "- 岑砚") >= 1
               and "盐埕36" in b,
               (_count_lines(b, "- "), "盐埕36" in b))
+        # world 四个桶都要进摘要。2026-12-02：原先只收 locations / factions，
+        # 真书里 magic_system 11 条 + items 16 条从没进过大纲（同一个病：做了一半）。
+        check("P3d world 四桶齐全（地点/势力/规则/物品）",
+              all(t in b for t in ("盐埕36", "拾穗厅", "存声", "读数图")),
+              [t for t in ("盐埕36", "拾穗厅", "存声", "读数图") if t not in b])
+        check("P3d world 段标题写明四类（不是只写“地点 / 势力”）",
+              "地点 / 势力 / 规则 / 物品" in b, b[b.find("### "):][:80])
 
         # ③ 分歧与 locked 必须被带出来（大纲最该看见"这里有两说"）。
         #    merge_note 限 60 字：一句"三说并存，未裁决：①…②…"就够点出问题，
@@ -390,8 +404,11 @@ def case_brief_dict_form():
         check("P3d 单角色行不超过 190 字（trait/关系限长生效）",
               char_lines and max(len(l) for l in char_lines) <= 190,
               [len(l) for l in char_lines][:5])
-        check("P3d trait 被限到 2 条（超出标“等 N 条”）",
-              "等 6 条" in b, b[b.find("### 角色"):][:400])
+        check("P3d trait 被限到 2 条并说明还有几条未展开",
+              "另有 4 条未展开" in b, b[b.find("### 角色"):][:400])
+        # 2026-12-02：内部计数措辞不许漏进给模型的文本（原先会渲染成"…、等 4 条"）
+        check("P3d 不把内部计数写进给模型的文本（无“等 N 条”）",
+              "等 4 条" not in b and "等 6 条" not in b, b[b.find("### 角色"):][:400])
 
         # ⑤ 真裁的时候要点名哪一段
         r2 = SB.build(str(p), budget=1200)
