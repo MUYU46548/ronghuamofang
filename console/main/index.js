@@ -405,7 +405,18 @@ function getWorkspaceSource() {
 //     现给测试子进程本轮专用 TMPDIR/TEMP/TMP，跑完整棵删除（69 个文件一行未改）；
 //     ② `nfctl test --pattern` 不再崩 —— render_test_results 假定 errors 元素都是 dict，
 //     窄跑路径会塞字符串，实测 AttributeError 让"只跑某个用例"完全不可用。
-const SEED_VERSION = 100;  // 0.9.15 收尾（2026-11-28）：payload 实质变更，必须刷新已装工作区 ——
+const SEED_VERSION = 101;  // 0.9.15 → 界面测试版（2026-12-02）：payload 实质变更，必须刷新已装工作区 ——
+                           //   · scripts/utils/discuss_to_spec.py：新增（讨论定稿 → 规格书 brain，
+                           //     补上“聊完还得再填一遍问卷”那段断点）；
+                           //   · scripts/utils/facts.py：新增（materials/facts/ 事实依据注入 stage4）；
+                           //   · scripts/nf_api_domains/briefing.py：新增 POST /briefing/merge-discuss；
+                           //   · scripts/nf_api_domains/chapters.py：_layer_label 把 raw/checked/refined
+                           //     翻成“原稿/检查稿/润色稿”（原来界面直接显示 refined）；
+                           //   · scripts/nf_api.py：load_all 保证返回 dict（空 system.yaml 会让成本页 500）；
+                           //   · scripts/utils/agent_guard.py：merge-discuss 进 Agent 禁名单。
+                           // 顺序纪律：**先 bump 再 electron-builder** —— SEED_VERSION 编进
+                           // app.asar，payload 是 dist 时现拷的；反了用户永远不刷新。
+                           // 0.9.15 收尾（2026-11-28）：
                            //   · scripts/utils/outline_panel.py：AI 节点精修加了并发安全
                            //     （写盘前比内容 + 先校验内存再落盘），旧的会静默抹掉外部改动；
                            //   · scripts/utils/ai_voice.py：新增篇章层密度判据（冒号/数字）；
