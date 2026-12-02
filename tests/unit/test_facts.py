@@ -1,0 +1,170 @@
+# -*- coding: utf-8 -*-
+"""`utils/facts` 判据：事实依据注入（materials/facts/）。
+
+    python tests/unit/test_facts.py
+"""
+from __future__ import annotations
+
+import io
+import shutil
+import sys
+import tempfile
+from pathlib import Path
+
+sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8", errors="replace")
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "scripts"))
+
+from utils import facts as F                                        # noqa: E402
+
+OK, BAD, FAILS = 0, 0, []
+
+
+def check(name, cond, detail=""):
+    global OK, BAD
+    if cond:
+        OK += 1
+        print(f"  [PASS] {name}")
+    else:
+        BAD += 1
+        FAILS.append(name)
+        print(f"  [FAIL] {name}" + (f"  -> {detail}" if detail else ""))
+
+
+def mkroot():
+    d = Path(tempfile.mkdtemp(prefix="nf_facts_"))
+    (d / "materials" / "facts").mkdir(parents=True)
+    return d
+
+
+def main():
+    print("=" * 68)
+    print("  事实依据注入（facts）")
+    print("=" * 68)
+
+    # ---------------------------------------------------------------- F1 空目录
+    print("\n[F1] 没有事实清单时：返回空串，不占上下文")
+    root = mkroot()
+    try:
+        text, st = F.block(root=str(root))
+        check("F1 空目录 → 空串", text == "", repr(text[:50]))
+        check("F1 stats 报 0 份", st.get("files") == 0, st)
+        check("F1 没有任何注入", st.get("injected") == [], st)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+
+    # ---------------------------------------------------------------- F2 目录都不存在
+    print("\n[F2] 连 materials/facts 目录都没有：也必须是空串（不是异常）")
+    d = Path(tempfile.mkdtemp(prefix="nf_facts2_"))
+    try:
+        text, st = F.block(root=str(d))
+        check("F2 目录不存在 → 空串", text == "", repr(text[:50]))
+        check("F2 不报错", st.get("injected") == [], st)
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+
+    # ---------------------------------------------------------------- F3 正常注入
+    print("\n[F3] 有内容时注入，且带“必须照它”的说明")
+    root = mkroot()
+    try:
+        fdir = root / "materials" / "facts"
+        (fdir / "民国医疗.md").write_text(
+            "1. 那时青霉素叫“盘尼西林”，1944 年才进中国，且极贵。\n"
+            "2. 中医坐堂不收挂号费，药钱单独算。\n", encoding="utf-8")
+        (fdir / "地理.md").write_text(
+            "从县城到省城，走官道七天，坐船四天。\n", encoding="utf-8")
+        text, st = F.block(root=str(root))
+        check("F3 有内容", bool(text.strip()), text[:60])
+        check("F3 两份都注入", len(st.get("injected") or []) == 2, st)
+        check("F3 主题名进了正文", "民国医疗" in text and "地理" in text, text[:120])
+        check("F3 内容真的在里面",
+              "盘尼西林" in text and "官道" in text, text[:300])
+        check("F3 带“不许按训练印象改”的约束",
+              "不许按训练印象改" in text, text[:200])
+        check("F3 chars 记了实际字数", st.get("chars", 0) > 30, st)
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+
+    # ---------------------------------------------------------------- F4 只读 .md/.txt
+    print("\n[F4] 只收 .md/.txt（不认的东西不注入，也不报错）")
+    root = mkroot()
+    try:
+        fdir = root / "materials" / "facts"
+        (fdir / "好.md").write_text("这条要生效", encoding="utf-8")
+        (fdir / "也算.txt").write_text("这条也要生效", encoding="utf-8")
+        (fdir / "脚本.py").write_text("print('不该被读')", encoding="utf-8")
+        (fdir / "图片.png").write_bytes(b"\x89PNG\r\n")
+        text, st = F.block(root=str(root))
+        check("F4 只认两份", st.get("files") == 2, st)
+        check("F4 .py 内容没进正文", "不该被读" not in text, text[:200])
+        check("F4 .md/.txt 都进了", "这条要生效" in text and "这条也要生效" in text,
+              text[:200])
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+
+    # ---------------------------------------------------------------- F5 预算
+    print("\n[F5] 超预算必须截断并**说出来**（不许静默少注入）")
+    root = mkroot()
+    try:
+        fdir = root / "materials" / "facts"
+        big = "字" * (F.MAX_FILE_CHARS + 500)
+        (fdir / "超大.md").write_text(big, encoding="utf-8")
+        text, st = F.block(root=str(root))
+        check("F5 单份超限被截断（正文不超上限太多）",
+              len(text) < F.MAX_FILE_CHARS + 600, len(text))
+        check("F5 截断被记进 stats", bool(st.get("truncated")), st)
+        check("F5 截断原因是人话",
+              any("截断" in str(t.get("why")) for t in st.get("truncated") or []),
+              st.get("truncated"))
+
+        # 合计超限：多份加起来超过 MAX_TOTAL_CHARS
+        (fdir / "超大.md").unlink()
+        n = (F.MAX_TOTAL_CHARS // 2000) + 3
+        for i in range(n):
+            (fdir / ("块%02d.md" % i)).write_text("甲" * 3000, encoding="utf-8")
+        text2, st2 = F.block(root=str(root))
+        check("F5 合计超预算时不撑爆（正文受上限约束）",
+              len(text2) <= F.MAX_TOTAL_CHARS + 400, len(text2))
+        check("F5 装不下的被记下来", bool(st2.get("truncated")), st2.get("truncated"))
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+
+    # ---------------------------------------------------------------- F6 不写盘
+    print("\n[F6] 只读：不往 materials/ 写任何东西")
+    root = mkroot()
+    try:
+        fdir = root / "materials" / "facts"
+        (fdir / "a.md").write_text("内容", encoding="utf-8")
+        before = sorted(p.name for p in fdir.iterdir())
+        F.block(root=str(root))
+        F.scan(root=str(root))
+        after = sorted(p.name for p in fdir.iterdir())
+        check("F6 目录里没多出文件", before == after, (before, after))
+        check("F6 文件内容没被改",
+              (fdir / "a.md").read_text(encoding="utf-8") == "内容")
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+
+    # ---------------------------------------------------------------- F7 与 skills 分开
+    print("\n[F7] 事实与技法走两个模块（别混成一份）")
+    src = (ROOT / "scripts" / "stage4_writing.py").read_text(encoding="utf-8")
+    check("F7 stage4 有独立的 _facts_block", "def _facts_block" in src)
+    check("F7 writing_rules 里 facts 与 skills 都在",
+          "_facts_block()" in src and '_writing_skills_block("write")' in src,
+          src[:100])
+    # 顺序：事实在技法之前（先说不许违背什么，再说怎么写）
+    i_f = src.find("+ _facts_block()")
+    i_s = src.find('+ _writing_skills_block("write")')
+    check("F7 事实排在技法前面", 0 < i_f < i_s, (i_f, i_s))
+
+    print("\n" + "=" * 68)
+    print("  通过 %d / 失败 %d" % (OK, BAD))
+    for f in FAILS:
+        print("   x " + f)
+    print("=" * 68)
+    return 1 if FAILS else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

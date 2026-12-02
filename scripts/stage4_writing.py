@@ -27,6 +27,30 @@ from utils.template_loader import load_template
 from utils.writing_rules import block as _writing_rules_block
 
 
+def _facts_block():
+    """作者手写的事实依据（`materials/facts/`）。没有 → 空串。
+
+    为什么单开一个函数而不并进 `_writing_skills_block`：
+    两者管的是不同的东西 —— skills 是“**怎么写**”（技法），facts 是
+    “**世界是什么样**”（常识）。混在一起会让提示词里分不清哪条是风格要求、
+    哪条是不能违背的事实，模型违反时的后果也不同（走味 vs 出错）。
+    """
+    try:
+        from utils import facts as _facts
+        text, st = _facts.block()
+        if st.get("injected"):
+            print("[stage4] 注入事实依据 %d 份：%s"
+                  % (len(st["injected"]), "、".join(st["injected"])))
+        for t in st.get("truncated") or []:
+            # 截断必须出声：静默少注入 = 作者以为全带进去了
+            print("[stage4] WARN 事实依据“%s”%s" % (t["name"], t["why"]))
+        return text
+    except Exception as e:                                     # noqa: BLE001
+        print("[stage4] WARN 事实依据注入失败（本章少带这块）：%s: %s"
+              % (type(e).__name__, str(e)[:120]))
+        return ""
+
+
 def _writing_skills_block(stage="write"):
     """作者导入的写法（`materials/skills/`）。没导入 / 没确认 / 没绑本阶段 → 空串。
 
@@ -1107,7 +1131,17 @@ def build_chapter_task(cfg, proj, n, outline_path, setting_path, rolling_path, p
         "style_reference": style_text,
         "style_samples": style_samples,
         "style_notes": style_notes,
-        "writing_rules": (_writing_rules_block() + _writing_skills_block("write")
+        # `writing_rules` 这个名字现在装三类东西，但**它们各自带标题**，
+        # 模型读得到分界（“事实依据” / 写作手法 / 对白比例）：
+        #   - 事实依据（materials/facts/）：世界是什么样，不许违背
+        #   - 写作手法（materials/skills/）：怎么写，风格要求
+        #   - 对白比例：这一章的量化约束
+        # 为什么不新开一个模板占位：改 `prompts/stage4_writing.md` 的 body 要过
+        # 前缀缓存那道纪律（见 docs/agents/prompt-prefix.md），而这里加一段
+        # 不影响 system 前缀 —— 拼进已有变量是零风险的做法。
+        "writing_rules": (_writing_rules_block()
+                          + _facts_block()
+                          + _writing_skills_block("write")
                           + _dialogue_ratio_block(cfg)),
         "kb_context": kb_context,
         "citations_block": citations_block,
