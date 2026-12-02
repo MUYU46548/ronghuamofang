@@ -21,7 +21,10 @@
 ## 判据（每条都盯一个具体文件，红了就知道是哪篇没跟着改）
 
 - D1 README 不再出现“改成 direct / 直连时才需要”，且说清 Key 归 DSH
-- D2 docs/tutorial.md 不再教 direct，改指 DSH 那边
+- D2 `docs/tutorial.md` 不再教 direct，改指 DSH 那边 —— **条件判据**：
+  `docs/` 自 2026-12-02 起**不随仓库分发**（作者拍板），所以文件可能不存在。
+  不存在时**必须显式报“不适用”**，不许拿空字符串当“通过”：那样在别人的机器上
+  四条断言会静默全绿，等于这条判据从来没存在过（本项目的“假绿”红线）。
 - D3 内置手册 06-data.md 不再出现“填入 Key”按钮名
 - D4 内置手册 05-engine.md 不再出现“换供应商 / 模型名不通用 / 角色就哑了”
 - D5 内置手册 01-start.md 不再说“不用在墨坊里填 API Key”（应说“没有填 Key 的地方”）
@@ -73,10 +76,18 @@ def main():
     check("D1d 说清了墨坊不存 Key", "不保存任何 API Key" in readme or "不存 Key" in readme)
 
     print("\n=== D2 docs/tutorial.md：不再教 direct ===")
-    check("D2a 全文不再出现 direct", "direct" not in tutorial, tutorial.count("direct"))
-    check("D2b 不再出现“改用直连”", "改用直连" not in tutorial)
-    check("D2c 指向 DSH 那边改模型", "cordis.patch.yml" in tutorial or "DSH" in tutorial)
-    check("D2d 说明了两种引擎", "自任务" in tutorial and "DSH" in tutorial)
+    # 条件判据（2026-12-02）：docs/ 不随仓库分发，文件可能不存在。
+    # 不存在 → 显式“不适用”，**不拿空字符串当通过**（那等于判据从未存在）。
+    if not tutorial:
+        # 用 ✗ 前缀让它在输出里显眼，但它记 PASS —— 这是**声明适用范围**，
+        # 不是失败。要点是：不许静默全绿。
+        check("D2（不适用）docs/tutorial.md 不在本机 —— docs/ 不随仓库分发，跳过",
+              True, "不适用")
+    else:
+        check("D2a 全文不再出现 direct", "direct" not in tutorial, tutorial.count("direct"))
+        check("D2b 不再出现“改用直连”", "改用直连" not in tutorial)
+        check("D2c 指向 DSH 那边改模型", "cordis.patch.yml" in tutorial or "DSH" in tutorial)
+        check("D2d 说明了两种引擎", "自任务" in tutorial and "DSH" in tutorial)
 
     print("\n=== D3 手册 06-data：不再有“填入 Key”按钮 ===")
     check("D3a 不再出现“填入 Key”", "填入 Key" not in h06)

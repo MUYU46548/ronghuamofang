@@ -5,11 +5,8 @@
 
 **对外品牌名：绒花墨坊**（`ronghuamofang`）。
 
-![流水线主界面](docs/screenshots/pipeline.png)
-
-![关于页面](docs/screenshots/about.png)
-
-![设置 · Word 模板](docs/screenshots/settings-word-template.png)
+> 界面截图见应用内“关于”页，或 GitHub Releases 的发布说明。
+> 本仓库不放截图：`docs/` 是开发向的工作记录，不随仓库分发（见 `.gitignore` 说明）。
 
 本项目**使用AI辅助开发**。
 
@@ -129,7 +126,7 @@ cd ..
 | Word 成品出口校验（零 LLM） | `python scripts/template_check.py` |
 | 桌面控制台 | `console\启动控制台.bat` |
 
-完整命令表（90+ 条，含全部自检脚本）见 **`docs/commands.md`**；开发约定、踩坑与阶段语义见 `AGENTS.md`。
+完整命令表（90+ 条，含全部自检脚本）见 `docs/commands.md`（本机开发向）；开发约定、踩坑与阶段语义见 `AGENTS.md`。
 
 ## 目录结构
 
@@ -147,7 +144,7 @@ ronghuamofang/
 ├── history/          # 版本快照（每阶段成功后自动生成，不进 Git）
 ├── logs/             # runs.db（运行/章节/成本 SQLite）
 ├── output/           # 最终交付 *.docx（不进 Git）
-├── docs/             # 文档与截图
+├── docs/             # 开发向工作记录与截图（**不随仓库分发**；用户手册在 console/src/help/）
 └── Temp/             # 开发期自检脚本与截图（不进 Git）
 ```
 
@@ -174,8 +171,7 @@ ronghuamofang/
 另：8766 是“TCP + 换行分帧”的**非标** JSON-RPC，标准 MCP 客户端
 （Claude Code / Cline / Hermes）**不能直连** —— 仓库里已提供 stdio 垫片
 `scripts/nf_mcp_stdio_bridge.py`，把 `mcpServers` 的 `command` 指向项目 venv 的 python、
-`args` 指向它即可。**完整接入步骤、三级验证方法与排错对照表见
-[`docs/mcp-connect.md`](docs/mcp-connect.md)**；一条命令自检：
+`args` 指向它即可。**完整接入步骤、三级验证方法与排错对照表见该文件头部的注释**；一条命令自检：
 `python scripts/nf_mcp_handshake_check.py`（真 nf_api + 真 nf_mcp + 官方 MCP SDK 全链路握手）。
 
 **Q：想换模型 / 换渠道？**

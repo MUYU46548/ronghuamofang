@@ -59,9 +59,14 @@ def main():
 
     # ---------- A. 路径泄露扫描 ----------
     print("\n--- A. 用户本机路径泄露扫描 ---")
+    # 扫的是**会随仓库分发的文件**（本段下面那条注释的原话）。
+    # 2026-12-02：`docs/` 已整目录移出 Git（作者拍板），它不再随仓库分发 ——
+    # 继续扫它等于“拿不发布的文件去判发布物”，而且本机 docs 里本来就留着
+    # 大量施工记录（含本机路径），这条判据会永远红、最后一定被人注释掉。
+    # 真正该守的面：随仓库走的源码 / 配置 / 发布面文档 / 打包前端。
     scan_dirs = ["scripts", "config", "console/src", "console/main", "console/preload",
-                 "prompts", "docs"]
-    scan_files = ["README.md", "AGENTS.md", ".gitignore"]
+                 "prompts"]
+    scan_files = ["README.md", "AGENTS.md", ".gitignore", "THIRD-PARTY.md"]
     hits = []
     for d in scan_dirs:
         p = REPO / d
