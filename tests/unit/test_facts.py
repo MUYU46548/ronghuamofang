@@ -158,6 +158,39 @@ def main():
     i_s = src.find('+ _writing_skills_block("write")')
     check("F7 事实排在技法前面", 0 < i_f < i_s, (i_f, i_s))
 
+    # ---------------------------------------------------------------- F8 真跑注入路径
+    print("\n[F8] 真跑 stage4 的注入路径（不是只查字面）")
+    import os
+    import stage4_writing as S4        # 先在**外面**导入 —— 下面两段都要用
+    root = mkroot()
+    (root / "materials" / "facts" / "民国医疗.md").write_text(
+        "- 那时青霉素叫“盘尼西林”，1944 年才进中国，且极贵\n", encoding="utf-8")
+    old = os.getcwd()
+    try:
+        # stage4 用相对路径读 materials/facts，所以要切到工作区跑
+        os.chdir(root)
+        text, st = F.block()
+        check("F8 相对路径下读得到（stage4 就是这么调的）",
+              bool(text.strip()) and "盘尼西林" in text, repr(text[:60]))
+
+        blk = S4._facts_block()
+        check("F8 stage4._facts_block() 真的带出内容",
+              "盘尼西林" in blk, repr(blk[:80]))
+    finally:
+        os.chdir(old)
+        shutil.rmtree(root, ignore_errors=True)
+
+    # 没有 facts 目录时，stage4 包装函数必须返回空串且不炸
+    d = Path(tempfile.mkdtemp(prefix="nf_facts_none_"))
+    (d / "materials").mkdir(parents=True)
+    try:
+        os.chdir(d)
+        blk2 = S4._facts_block()
+        check("F8 没有 facts 目录 → 空串（不影响写作）", blk2 == "", repr(blk2[:40]))
+    finally:
+        os.chdir(old)
+        shutil.rmtree(d, ignore_errors=True)
+
     print("\n" + "=" * 68)
     print("  通过 %d / 失败 %d" % (OK, BAD))
     for f in FAILS:
