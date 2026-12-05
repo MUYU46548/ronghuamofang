@@ -2125,6 +2125,10 @@ def main(argv=None):
                       help="覆盖 config/export.yaml 的模式")
     p_se.add_argument("--dir", default=None,
                       help="覆盖输出目录（obsidian 模式=沙盒；markdown 模式=输出目录）")
+    p_vi = sub.add_parser("vault-plan", parents=[common],
+                          help="存量库盘点（只读）：哪些算资料 / 哪些重复 / 哪些同名冲突")
+    p_vi.add_argument("--dir", default=None,
+                      help="要盘点的目录（你的 Obsidian 库，或任意 Markdown 目录）")
     sub.add_parser("editrate", parents=[common],
                    help="人工改动率：AI 交稿后人改了多少（零 token 只读 history）")
     p_serve = sub.add_parser("serve", parents=[common], help="启动本地调试看板（零依赖）")
@@ -2337,6 +2341,18 @@ def main(argv=None):
               else format_report(data))
         if (data.get("target") or {}).get("error") or data.get("error"):
             return 2
+        return 0
+
+    if args.cmd == "vault-plan":
+        # 存量库盘点（2026-12-05）：只读清单，一个字节都不写。
+        from utils.vault_inventory import format_report, plan
+        if not args.dir:
+            print("缺 --dir：要盘点的目录（你的 Obsidian 库，或任意 Markdown 目录）。\n"
+                  "这一条只读，不会改你的库。")
+            return 2
+        d = plan(args.dir)
+        print(json.dumps(d, ensure_ascii=False, indent=2) if as_json
+              else format_report(d))
         return 0
 
     if args.cmd == "editrate":
