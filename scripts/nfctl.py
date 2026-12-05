@@ -2114,6 +2114,10 @@ def main(argv=None):
     p_cl.add_argument("--file", default=None, help="扫指定正文文件（相对项目根或绝对路径）")
     p_cl.add_argument("--wordlist", default=None,
                       help="自定义词表（一行一词，# 注释，regex: 前缀支持正则）")
+    p_wr = sub.add_parser("worldcheck", parents=[common],
+                          help="世界规则闸（零 token 只读；查正文有没有写进设定里不存在的东西）")
+    p_wr.add_argument("--chapter", type=int, default=None, help="只查第 N 章")
+    p_wr.add_argument("--file", default=None, help="查指定正文文件（相对项目根或绝对路径）")
     sub.add_parser("editrate", parents=[common],
                    help="人工改动率：AI 交稿后人改了多少（零 token 只读 history）")
     p_serve = sub.add_parser("serve", parents=[common], help="启动本地调试看板（零依赖）")
@@ -2289,6 +2293,31 @@ def main(argv=None):
         print(json.dumps(data, ensure_ascii=False, indent=2) if as_json
               else render_cliche(data))
         return 0
+
+    if args.cmd == "worldcheck":
+        # 世界规则闸（2026-12-05）：作者原话“很多很浅显的问题都靠我骂，AI 自己根本抓不出来”。
+        # 查的是“设定里没有的东西被写进正文”——配给制里写外包、货币废除了写工资。
+        # 零 token、只报不改；命中 error 级规则时退出码 1（能当闸门用）。
+        from utils.world_rules import format_report, scan_book, scan_chapter, scan_text
+        if args.file:
+            p = Path(args.file)
+            if not p.is_absolute():
+                p = root / args.file
+            from utils.world_rules import load_rules
+            loaded = load_rules(root)
+            rep = scan_text(p.read_text(encoding="utf-8", errors="replace"), loaded["rules"])
+            rep.update({"file": str(p), "rules_source": loaded["source"],
+                        "rules_error": loaded["error"],
+                        "rule_count": len(loaded["rules"]), "status": "ok",
+                        "chapter": 0})
+            data = rep
+        elif args.chapter:
+            data = scan_chapter(int(args.chapter), root)
+        else:
+            data = scan_book(root)
+        print(json.dumps(data, ensure_ascii=False, indent=2) if as_json
+              else format_report(data))
+        return 1 if int(data.get("errors") or 0) > 0 else 0
 
     if args.cmd == "editrate":
         # 人工改动率（2026-11-28）：零 token，只读 data/chapters/history。

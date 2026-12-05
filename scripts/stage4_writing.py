@@ -27,6 +27,27 @@ from utils.template_loader import load_template
 from utils.writing_rules import block as _writing_rules_block
 
 
+def _world_rules_block():
+    """本书世界规则（`config/world_rules.yaml` + `setting.json` 的 `world.rules`）。
+
+    2026-12-05 作者原话：“很多很浅显的问题都靠我骂，AI 自己根本抓不出来” ——
+    整本书是配给制、货币已废除，正文却写“打扫是外包的”。这条是**写前**那一半：
+    把规则与违禁词放进任务书，让模型先看到；写后那一半是 `nfctl worldcheck`。
+    没有规则 → 空串（不占位、不假装有）。
+    """
+    try:
+        from utils import world_rules as _wr
+        text = _wr.rules_block()
+        if text:
+            n = len(_wr.load_rules().get("rules") or [])
+            print("[stage4] 注入世界规则 %d 条" % n)
+        return text
+    except Exception as e:                                     # noqa: BLE001
+        print("[stage4] WARN 世界规则注入失败（本章少带这块）：%s: %s"
+              % (type(e).__name__, str(e)[:120]))
+        return ""
+
+
 def _facts_block():
     """作者手写的事实依据（`materials/facts/`）。没有 → 空串。
 
@@ -1139,7 +1160,8 @@ def build_chapter_task(cfg, proj, n, outline_path, setting_path, rolling_path, p
         # 为什么不新开一个模板占位：改 `prompts/stage4_writing.md` 的 body 要过
         # 前缀缓存那道纪律（见 docs/agents/prompt-prefix.md），而这里加一段
         # 不影响 system 前缀 —— 拼进已有变量是零风险的做法。
-        "writing_rules": (_writing_rules_block()
+        "writing_rules": (_world_rules_block()
+                          + _writing_rules_block()
                           + _facts_block()
                           + _writing_skills_block("write")
                           + _dialogue_ratio_block(cfg)),
