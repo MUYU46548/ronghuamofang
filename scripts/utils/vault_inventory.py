@@ -68,7 +68,10 @@ def collect(root_dir) -> List[Dict[str, Any]]:
                 continue
             p = Path(dirpath) / fn
             try:
-                text = p.read_text(encoding="utf-8", errors="replace")
+                # utf-8-sig：Windows 记事本 / PowerShell 写的文件常带 BOM。
+                # 带 BOM 时首字符是 U+FEFF，`^# 标题` 匹配不上 → 标题退回文件名，
+                # 于是“同一份东西”被判成两个不同条目（2026-12-05 截图时当场看到）。
+                text = p.read_text(encoding="utf-8-sig", errors="replace")
             except OSError as e:
                 items.append({"path": str(p), "ok": False, "error": str(e)[:120]})
                 continue

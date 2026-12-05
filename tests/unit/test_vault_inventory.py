@@ -23,7 +23,7 @@ sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from utils.vault_inventory import format_report, plan  # noqa: E402
+from utils.vault_inventory import collect, format_report, plan  # noqa: E402
 
 PASS, FAIL = [], []
 
@@ -115,6 +115,22 @@ def main():
             check("空目录也给出可读报告", "0 个" in format_report(d2), format_report(d2)[:60])
         finally:
             shutil.rmtree(empty, ignore_errors=True)
+
+        print("\n[V7] 带 BOM 的文件：标题要认出来（否则同一份会被判成两个条目）")
+        bd = Path(tempfile.mkdtemp(prefix="nf_vault_bom_"))
+        try:
+            body = "# 顾行简\n\n" + ("安巡司调查员，寡言，查十四层停时。" * 6)
+            (bd / "a.md").write_text(body, encoding="utf-8")
+            (bd / "b.md").write_bytes(b"\xef\xbb\xbf" + body.encode("utf-8"))
+            items = collect(bd)
+            check("两份都读到", len(items) == 2, len(items))
+            check("带 BOM 的那份标题也是“顾行简”",
+                  all(i["title"] == "顾行简" for i in items), [i["title"] for i in items])
+            bplan = plan(bd)
+            check("两份被判成重复（不是两个条目）",
+                  len(bplan["duplicates"]) == 1, bplan["duplicates"])
+        finally:
+            shutil.rmtree(bd, ignore_errors=True)
     finally:
         shutil.rmtree(v, ignore_errors=True)
 
