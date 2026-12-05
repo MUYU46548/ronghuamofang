@@ -84,8 +84,12 @@ def main():
     check("没有“x.toFixed(0/1/3/4) 元”式内联", not money_inline, money_inline[:3])
 
     print("\n[N5] 关键位置确实走 fmtYuan")
+    # 2026-12-05：0.9.18 起“累计调用”格在订阅引擎下只报次数（金额恒 0，不是算错），
+    # 金额分支改成 <template v-else>。原判据要求 `ps-value">{{ fmtYuan(` 紧挨着，
+    # 结构一改就红 —— 但金额格式化本身没丢。这里改成钉“两个金额仍然走 fmtYuan”。
     for label, pat in (
-            ("流水线累计花费", r'ps-value">{{ fmtYuan\(state\.cost\.spent_yuan\)'),
+            ("流水线累计花费",
+             r'\{\{ fmtYuan\(state\.cost\.spent_yuan\) \}\} / \{\{ fmtYuan\(state\.cost\.limit_yuan\) \}\}'),
             ("成本页本次花费", r'fmtYuan\(streamingCost\.spent_yuan\)'),
             ("成本页预算剩余", r'fmtYuan\(streamingCost\.budget_left\)'),
             ("流式花费浮标", r'stream-cost">{{ fmtYuan\(streamCost\)')):
