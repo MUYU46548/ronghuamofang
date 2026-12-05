@@ -69,6 +69,10 @@ const aiTick = ref(0);          // 每秒自增，驱动“已用时”重算
 const err = ref("");
 const newTopic = ref("");
 const specInfo = ref(null);
+// 从零出大纲（2026-12-05）：先预检（只读），预检过了再点一次才真跑（会调模型）。
+const outlinePre = ref(null);
+const outlineReady = ref(false);
+const outlineJob = ref("");
 
 // 当前讨论的三份数据：机读状态 / 结构化轮次 / 最近一轮 AI 用量
 const state = ref({});
@@ -483,6 +487,49 @@ async function writeSpec() {
   }
 }
 
+// ---------------------------------------------------------------- 从零出大纲
+// 作者 2026-12-05：“我手上根本什么都没有，想用讨论功能从头搓一个大纲出来，能做到吗？”
+// 原来要接力三次（并进规格书 / 写进设定集 / 去流水线点阶段 2），缺什么也没人说。
+// 这里两步：先预检（只读，缺什么直接列出来）→ 确认开始（真跑，会调模型）。
+async function toOutline() {
+  busy.value = true;
+  try {
+    const r = await call("/briefing/to-outline", "POST", {});
+    const d = payload(r);
+    outlinePre.value = d.preflight || null;
+    if (r.status === 403) { outlineReady.value = false; say(d.error || "只能在桌面端里做"); return; }
+    if (r.status === 400) { outlineReady.value = false; say(d.error || "还差几项，见下面"); return; }
+    if (r.status !== 200) { outlineReady.value = false; say(d.error || ("预检失败：HTTP " + r.status)); return; }
+    outlineReady.value = true;
+    say(d.hint || "预检通过：再点一次“确认开始”");
+  } catch (e) {
+    say("预检失败：" + String(e).slice(0, 80));
+  } finally {
+    busy.value = false;
+  }
+}
+
+async function startOutline() {
+  busy.value = true;
+  try {
+    const r = await call("/briefing/to-outline", "POST", { confirm: true });
+    const d = payload(r);
+    if (r.status === 403) { say(d.error || "只能在桌面端里做"); return; }
+    if (r.status === 202) {
+      outlineJob.value = d.job_id || "";
+      outlineReady.value = false;
+      say("已开始出大纲：阶段 1（设定集）→ 阶段 2（大纲）");
+      return;
+    }
+    if (r.status === 409) { say(d.error || "已有任务在跑，等它结束再点"); return; }
+    say(d.error || ("没能开始：HTTP " + r.status));
+  } catch (e) {
+    say("启动失败：" + String(e).slice(0, 80));
+  } finally {
+    busy.value = false;
+  }
+}
+
 // ---------------------------------------------------------------- 展示工具
 function fmtTime(s) {
   const t = tsOf(s);
@@ -792,7 +839,21 @@ function switchTo(t) { openThread(t); }
           </div>
           <div class="db-spec-foot">
             <UiButton variant="primary" @click="writeSpec">写进设定集</UiButton>
+            <UiButton :disabled="busy" @click="toOutline"
+                      title="先预检：缺什么、该去哪补，直接说">出大纲</UiButton>
+            <UiButton v-if="outlineReady" variant="primary" :disabled="busy"
+                      @click="startOutline"
+                      title="会调用模型：阶段 1（设定集）→ 阶段 2（大纲），约 1–2 次">确认开始</UiButton>
             <span class="meta">写完第一步（归并素材）会因“没有素材但有设定集”直接跳过。</span>
+          </div>
+          <div v-if="outlinePre && (outlinePre.missing || []).length" class="meta db-spec-empty">
+            还差：{{ outlinePre.missing.join("；") }}
+          </div>
+          <div v-else-if="outlineReady" class="meta db-spec-empty">
+            预检通过：讨论 → 规格书 → 设定集 → 阶段 1–2。点“确认开始”才真跑（会调模型）。
+          </div>
+          <div v-if="outlineJob" class="meta db-spec-empty">
+            任务已开始：{{ outlineJob }}（跑完大纲在 data/outline/global.md）
           </div>
         </div>
       </section>

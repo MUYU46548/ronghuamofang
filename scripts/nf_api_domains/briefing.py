@@ -182,6 +182,98 @@ def handle_merge_discuss(h, body):
         return 500, {"ok": False, "error": "%s: %s" % (type(e).__name__, str(e)[:200])}
 
 
+def handle_to_outline(h, body):
+    """`POST /briefing/to-outline {confirm?: true}` —— 从“什么都没有”一路走到大纲。
+
+    ## 为什么要这一条（2026-12-05 作者原话）
+
+    > “我手上根本什么都没有，想用讨论功能从头搓一个大纲出来，能做到吗？”
+
+    能，但原来要人接力三次：并进规格书 → 写进设定集 → 去流水线页点阶段 1/2，
+    而且中途缺什么东西（书名没填、讨论还没定稿）没人告诉他，只能猜着点。
+    本端点把三次并成一次，**先给只读预检**：缺什么、补在哪、补完会发生什么。
+
+    ## 两道闸，一道都不能少
+
+    1. **GUI 双因子**：它改写规格书与设定集（创作决策），与 `/briefing/apply` 同一档；
+    2. **confirm**：不带 `confirm: true` 只跑预检、**一个字节都不写**。
+       跑阶段 1–2 会调用模型（花钱），不能因为误触就开跑。
+
+    ## 预检说什么
+
+    - 已定稿的书级讨论有几条（没定稿 → 先去讨论页定稿）；
+    - 书名/章数填了没有（没填 → 初始化向导）；
+    - 已有 `data/outline/global.md` 要不要覆盖（跑阶段 2 会重写它）。
+    """
+    from utils.agent_guard import is_trusted_gui
+    if not is_trusted_gui(getattr(h, "headers", None) or {}):
+        try:
+            api._log_audit("/briefing/to-outline", "POST", 403, source="agent",
+                           detail="to-outline-denied")
+        except Exception:                                      # noqa: BLE001
+            pass
+        return 403, {"ok": False, "error": "从讨论直接出大纲会改写规格书与设定集，只能在桌面端里做",
+                     "hint": "外部 Agent 可以读 /briefing/preview 看规格书，不能替你拍板"}
+    body = body if isinstance(body, dict) else {}
+    try:
+        from utils import discuss_to_spec as d2s
+        decided, pending = d2s.decided_threads(str(api.ROOT))
+        # ⚠️ `load_all()` 返回 `(system_cfg, project_cfg)` —— 书名/章数在**第二个**里。
+        # 2026-12-05 实测：从 cfg 读 book 会得到空字典，预检于是永远说“书名没填”，
+        # 作者补完再点还是被拦（假红里最气人的那种：让人白填两遍）。
+        _sys_cfg, proj_cfg = api.load_all()
+        book = ((proj_cfg or {}).get("book") or {}) or ((_sys_cfg or {}).get("book") or {})
+        name = str(book.get("name") or "").strip()
+        total = int(book.get("chapters") or 0)
+        outline = api.ROOT / "data" / "outline" / "global.md"
+
+        missing = []
+        if not decided:
+            missing.append("还没有已定稿的书级讨论（讨论页聊完要点“定稿”）")
+        if not name or name == "示例书名（待填写）":
+            missing.append("书名没填（设置/初始化向导）")
+        if total <= 0:
+            missing.append("章数没填（设置/初始化向导）")
+
+        preflight = {
+            "decided_threads": len(decided),
+            "pending_threads": len(pending),
+            "book": {"name": name, "chapters": total},
+            "outline_exists": outline.is_file(),
+            "missing": missing,
+        }
+        if missing:
+            return 400, {"ok": False, "preflight": preflight,
+                         "error": "还差 %d 项：%s" % (len(missing), "；".join(missing)),
+                         "hint": "补齐后重新点一次；缺的两类入口都在界面里（讨论页定稿 / 设置里填书名章数）"}
+        if body.get("confirm") is not True:
+            return 200, {"ok": True, "dry_run": True, "preflight": preflight,
+                         "hint": "带 confirm:true 重发才会真跑：并进规格书 → 写进设定集 → "
+                                 "跑阶段 1–2 出大纲（会调用模型，约 1–2 次）"}
+
+        ok, msg, stats = d2s.merge_into_spec(root=str(api.ROOT))
+        if not ok:
+            return 400, {"ok": False, "error": msg, "stats": stats,
+                         "preflight": preflight}
+        from utils import briefing as bf
+        ok2, msg2, stats2 = bf.apply_to_setting(root=api.ROOT)
+        if not ok2:
+            return 400, {"ok": False, "error": "规格书 → 设定集失败：%s" % msg2,
+                         "stats": stats2, "preflight": preflight}
+
+        cfg, _ = api.load_all()
+        jid, err = api.start_job("to_outline", api.act_run_stages(cfg, [1, 2]))
+        if err:
+            return 409, {"ok": False, "error": err, "preflight": preflight,
+                         "hint": "已有任务在跑；等它结束再点"}
+        return 202, {"ok": True, "job_id": jid,
+                     "stats_merge": stats, "stats_apply": stats2,
+                     "preflight": preflight,
+                     "hint": "已开始：阶段 1（设定集）→ 阶段 2（大纲）。跑完大纲在 data/outline/global.md"}
+    except Exception as e:                                     # noqa: BLE001
+        return 500, {"ok": False, "error": "%s: %s" % (type(e).__name__, str(e)[:200])}
+
+
 # 本模块负责的端点（供自检与文档）
 ROUTES = (
     ("GET", "/briefing/questionnaire", handle_questionnaire),
@@ -190,4 +282,5 @@ ROUTES = (
     ("POST", "/briefing/spec", handle_spec_save),
     ("POST", "/briefing/apply", handle_apply),
     ("POST", "/briefing/merge-discuss", handle_merge_discuss),
+    ("POST", "/briefing/to-outline", handle_to_outline),
 )

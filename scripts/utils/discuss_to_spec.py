@@ -61,6 +61,16 @@ BRAIN_DEFAULTS = {
 }
 
 
+def decided_threads(root=None):
+    """公开的只读入口：已定稿的书级讨论（预检用，不写任何东西）。
+
+    2026-12-05：`/briefing/to-outline` 的预检要如实说出“有几条讨论已经定稿”，
+    但它**不许写盘** —— 预检就写盘等于作者还没点就已经改了规格书。
+    所以这里只透出 `_decided_threads` 的读那半边。
+    """
+    return _decided_threads(Path(root) if root else Path("."))
+
+
 def _load_spec(base):
     p = base / "data" / "spec" / "spec.json"
     if not p.is_file():

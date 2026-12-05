@@ -200,6 +200,9 @@ FORBIDDEN_IN_AGENT_MODE = frozenset({
     # 与 /briefing/apply 同一档。讨论本身可以由 Agent 陪聊（那是协作），
     # 但“把哪些结论并进规格书”是作者拍板的结果，外部 Agent 不得代劳。
     "/briefing/merge-discuss",
+    # 从零出大纲（2026-12-05）：并进规格书 + 写设定集 + 起跑阶段 1–2，一次做完上面两件
+    # 定稿动作，还会真调模型。外部 Agent 可以读预检，不能替作者按这一下。
+    "/briefing/to-outline",
     # 采用 Best-of-N 候选（B2，2026-11-06）：同样是零 token 直接覆盖正文，
     # 只是内容来自“多写几版”里的另一版。候选可以由 Agent 生成，
     # “哪一版进书里”必须作者自己拍板 —— 与本条完全同族，故一并拦。

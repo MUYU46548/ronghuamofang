@@ -4408,6 +4408,11 @@ class Handler(BaseHTTPRequestHandler):
                 # 已定稿的书级讨论 → 规格书 brain。同样是**定稿动作**（改创作决策），
                 # 端点内要求 GUI 双因子，并列入 agent_guard 禁名单。
                 self._send(*_dom(dom_briefing.handle_merge_discuss(self, body)))
+            elif p == "/briefing/to-outline":
+                # 从零出大纲（2026-12-05）：并进规格书 → 写进设定集 → 跑阶段 1–2。
+                # 也是定稿动作（改规格书与设定集），端点内要求 GUI 双因子；
+                # 不带 confirm 只跑只读预检，一个字节都不写。
+                self._send(*_dom(dom_briefing.handle_to_outline(self, body)))
             elif p == "/config/vault_dirs":
                 self._send(*_dom(dom_vdirs.handle_config_vault_dirs_save(self, body)))
             elif p == "/config/vault_skip_dirs":

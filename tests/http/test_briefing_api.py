@@ -266,6 +266,55 @@ def main():
             check("E2 摘要里 2 个角色", (r2.get("stats") or {}).get("characters") == 2, r2)
             check("E2 摘要里能读到主角名", r2.get("has_shen") is True, r2)
             check("E2 摘要里能读到地点", r2.get("has_wu") is True, r2)
+
+        # ---------------- F. 从零出大纲（2026-12-05） ----------------
+        # 作者原话：“我手上根本什么都没有，想用讨论功能从头搓一个大纲出来，能做到吗？”
+        # 这条链原来是三个按钮接力（并进规格书 / 写进设定集 / 去流水线点阶段 2），
+        # 缺什么还不告诉你。这里验新端点：先只读预检、缺项点名、未确认不动盘。
+        print("\n[F] 从零出大纲：预检先说话，未确认不动盘")
+        code, d = req("POST", "/briefing/to-outline", {})
+        check("F1 非 GUI 403（外部 Agent 不能替作者拍板）", code == 403,
+              (code, str(d.get("error"))[:60]))
+
+        code, d = req("POST", "/briefing/to-outline", {}, gui=True)
+        miss = (d.get("preflight") or {}).get("missing") or []
+        check("F2 空书 → 400 且逐项点名", code == 400, (code, str(d.get("error"))[:80]))
+        check("F2 点名“还没有定稿讨论”", any("定稿" in m for m in miss), miss)
+
+        import re as _re
+        pj = tmp / "config" / "project.yaml"
+        _txt = pj.read_text(encoding="utf-8")
+        _txt = _re.sub(r"(?m)^(\s*name:\s*).*$", r'\1"从零测试书"', _txt, count=1)
+        _txt = _re.sub(r"(?m)^(\s*chapters:\s*).*$", r"\g<1>12", _txt, count=1)
+        pj.write_text(_txt, encoding="utf-8")
+
+        code, d = req("POST", "/briefing/to-outline", {}, gui=True)
+        miss2 = (d.get("preflight") or {}).get("missing") or []
+        check("F3 书名章数补齐后，只剩“没有定稿讨论”这一项",
+              code == 400 and len(miss2) == 1 and "定稿" in miss2[0], (code, miss2))
+
+        disc = tmp / "data" / "discuss" / "book"
+        disc.mkdir(parents=True, exist_ok=True)
+        (disc / "premise.json").write_text(json.dumps({
+            "topic": "premise", "status": "decided",
+            "summary": "修表匠的三块坏表停在同一时刻。",
+            "constraints": {"must": ["所有时间都要能被读者算出"],
+                            "must_not": ["不要解释机器原理"]},
+        }, ensure_ascii=False), encoding="utf-8")
+
+        code, d = req("POST", "/briefing/to-outline", {}, gui=True)
+        pf = d.get("preflight") or {}
+        check("F4 预检通过（200 + dry_run）", code == 200 and d.get("dry_run") is True,
+              (code, d.get("hint", "")[:60]))
+        check("F4 预检数到 1 条定稿讨论", pf.get("decided_threads") == 1, pf)
+        check("F4 预检说清会跑阶段 1–2", "阶段 1" in str(d.get("hint") or ""), d.get("hint"))
+        spec_p = tmp / "data" / "spec" / "spec.json"
+        _before_spec = spec_p.read_bytes() if spec_p.exists() else b"<none>"
+        code, d = req("POST", "/briefing/to-outline", {}, gui=True)
+        _after_spec = spec_p.read_bytes() if spec_p.exists() else b"<none>"
+        check("F5 预检**不写盘**（没确认就不许改规格书）", _before_spec == _after_spec,
+              "" if _before_spec == _after_spec else "spec.json 被改了")
+
     finally:
         try:
             proc.terminate()
