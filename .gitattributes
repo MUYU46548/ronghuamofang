@@ -1,0 +1,5 @@
+# 免责声明的“内容指纹”按**字节**算（sha256 前 12 位），并入用户的重新确认键
+# （`mofang_disclaimer_ack_v{版本}_{指纹}`）。若允许 Git 在 checkout 时把 LF 换成
+# CRLF，同一份代码在不同机器上会算出不同指纹，test_disclaimer_version.py 会在别人
+# 机器上变红。所以这一份固定 LF —— 改了行尾就等于改了条款。
+console/src/disclaimer.js text eol=lf

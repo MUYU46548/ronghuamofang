@@ -31,6 +31,9 @@ from pathlib import Path
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "scripts"))
+from utils import license as lic                              # noqa: E402
+
 PY = sys.executable
 PORT = 8958
 BASE = "http://127.0.0.1:%d" % PORT
@@ -142,8 +145,13 @@ def main():
         check("两次都没写出同意记录", not p.exists(), p)
 
         print("\n【H3】有同意记录 → 立刻放行（判据是文件，不是内存开关）")
+        # ⚠ 这里必须用**当前**条款版本与指纹（2026-12-03 修）：
+        # 原来写死 v1.1 + 旧指纹，条款一升版（v2.0）整个 H3 就变成“旧记录已失效”，
+        # /state 403 —— 判据从“有效记录放行”悄悄变成“测试自己造了张过期票”，
+        # 红得看不出是测试的问题。签名 fixture 只能跟随 license.py 的常量。
         p.write_text(json.dumps({
-            "product": "绒花墨坊", "version": "1.1", "sha": "7e2e1bd3f529",
+            "product": "绒花墨坊", "version": lic.LICENSE_VERSION,
+            "sha": lic.LICENSE_CONTENT_SHA,
             "at": "2026-11-18T00:00:00+08:00", "source": "gui",
         }, ensure_ascii=False), encoding="utf-8")
         code, d = req("GET", "/state")

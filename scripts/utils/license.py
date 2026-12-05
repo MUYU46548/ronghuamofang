@@ -38,9 +38,9 @@ from datetime import datetime
 from pathlib import Path
 
 #: 与 `console/src/disclaimer.js` 的 DISCLAIMER_VERSION 同值（服务端镜像）。
-LICENSE_VERSION = "1.1"
+LICENSE_VERSION = "2.0"
 #: 与 `console/src/disclaimer.js` 的 DISCLAIMER_CONTENT_SHA 同值（正文指纹前 12 位）。
-LICENSE_CONTENT_SHA = "7e2e1bd3f529"
+LICENSE_CONTENT_SHA = "46e8a18f1bf9"
 
 #: 同意记录（相对数据根）。放 config/ 而不是 data/：data 会被各种"清理"动作扫到，
 #: 而"用户签过字"这件事不该跟着一起被清掉。
