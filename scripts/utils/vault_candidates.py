@@ -286,7 +286,10 @@ def write_candidates(root_dir, target: Dict[str, Any], dry_run: bool = True,
         for bid, rows in batch_rows.items():
             ledger[bid] = merge_batch(base, bid, rows, dry_run=False)
     return {"built": built, "written": written, "skipped": skipped,
-            "dry_run": bool(dry_run), "batch_size": size, "ledger": ledger}
+            "dry_run": bool(dry_run), "batch_size": size, "ledger": ledger,
+            # 把“实际落到哪个目录”回给调用方：审核清单在**导出目录**里，
+            # 界面拿源目录去读清单会读不到（2026-12-05 截图时发现）。
+            "target": {"mode": target.get("mode"), "dir": str(base)}}
 
 
 def format_report(res: Dict[str, Any]) -> str:

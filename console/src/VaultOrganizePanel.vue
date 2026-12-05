@@ -1,12 +1,15 @@
 <script setup>
 /**
- * 存量库整理（2026-12-05）：盘点 → 预览候选 → 导出到沙盒/目录。
+ * 提炼整理（2026-12-05）—— 盘点 → 候选 → 导出 → 审核清单。
  *
- * 为什么要有界面：立项契约里作者原话“用户永远不会用终端，包括我自己（根本不会背指令）”。
- * 命令行能做的事，界面上必须能点 —— 否则等于没做。
+ * 作者问卷 Q6=C：独立页签，名字叫“提炼整理”；语义是**全书完成之后**才做
+ * （中间态不稳定，整理出来下次改稿就废了）。
  *
- * 三条口径与 CLI 同一份实现（GET /vault/plan、POST /vault/candidates、POST /vault/export）；
- * 这里只负责把结果摆出来，**不在这里做第二套判断**。
+ * 三条口径与 CLI 同一份实现（/vault/plan、/vault/candidates、/vault/export、/vault/review），
+ * 这里只负责把结果摆出来，不在界面里做第二套判断。
+ *
+ * 为什么没有 <style scoped>：项目判据 test_ui_base 规定根组件最多一个 scoped 块，
+ * 新组件一律用工具类 + 主题变量（硬编码色值在暗色主题下会看不清）。
  */
 import { ref } from "vue";
 import UiButton from "./components/ui/UiButton.vue";
@@ -22,7 +25,10 @@ const plan = ref(null);
 const cands = ref(null);
 const lastExport = ref("");
 const review = ref(null);
+// 审核清单在**导出目录**里，不在源目录；拿错目录会一直读不到（2026-12-05 实测）。
+const exportDir = ref("");
 const batchSize = ref(10);
+const confirmBatch = ref(null);
 
 async function call(path, method = "GET", body = null) {
   // 与全站一致：可用 window.__NF_API_BASE__ 覆盖（e2e / 非默认端口）。
@@ -37,8 +43,12 @@ async function call(path, method = "GET", body = null) {
   return { status: r.status, data };
 }
 
+function srcDir() {
+  return (dir.value || "").trim();
+}
+
 async function runPlan() {
-  const d = (dir.value || "").trim();
+  const d = srcDir();
   if (!d) { props.say("先填一个目录：你的 Obsidian 库，或任意 Markdown 目录"); return; }
   busy.value = true;
   try {
@@ -50,7 +60,7 @@ async function runPlan() {
 }
 
 async function runCandidates() {
-  const d = (dir.value || "").trim();
+  const d = srcDir();
   if (!d) { props.say("先填一个目录"); return; }
   busy.value = true;
   try {
@@ -62,7 +72,7 @@ async function runCandidates() {
 }
 
 async function runExport(write) {
-  const d = (dir.value || "").trim();
+  const d = srcDir();
   if (!d) { props.say("先填一个目录"); return; }
   busy.value = true;
   try {
@@ -70,30 +80,44 @@ async function runExport(write) {
                          { dir: d, write: !!write, batch_size: Number(batchSize.value) || 0 });
     if (r.status === 403) { props.say(r.data.error || "只能在桌面端里做"); return; }
     if (r.status !== 200) { props.say(r.data.error || ("导出失败：HTTP " + r.status)); return; }
+    if (write) {
+      // 清单在导出目录里；把后端回报的目标目录记下来，后面读清单用它。
+      exportDir.value = (r.data.target && r.data.target.dir) || "";
+    }
     lastExport.value = write
-      ? "已写 " + (r.data.written || []).length + " 个候选文件（按 " + batchSize.value + " 条一批）"
+      ? "已写 " + (r.data.written || []).length + " 个候选文件（每批 " + batchSize.value + " 条）"
       : "预览：将写 " + (r.data.written || []).length + " 个（未写入）";
     props.say(lastExport.value);
-    if (write) await runReview();
+    if (write && exportDir.value) await runReview();
   } finally { busy.value = false; }
 }
 
 /** 读审核清单：待审 / 已通过 / 已驳回。 */
 async function runReview() {
-  const d = (dir.value || "").trim();
-  if (!d) { props.say("先填一个目录（审核清单在导出目录里）"); return; }
   busy.value = true;
   try {
+    if (!exportDir.value) {
+      // 还没在页面里导出过：先问后端“现在会写到哪”，别拿源目录去读。
+      const t = await call("/vault/target");
+      if (t.status === 200 && t.data.target && t.data.target.dir) {
+        exportDir.value = t.data.target.dir;
+      }
+    }
+    const d = (exportDir.value || "").trim();
+    if (!d) {
+      props.say("还没配导出目录：去设置里填 Obsidian 库路径，或改用兼容 Markdown 模式");
+      return;
+    }
     const r = await call("/vault/review?dir=" + encodeURIComponent(d));
-    if (r.status !== 200) { props.say(r.data.error || ("读台账失败：HTTP " + r.status)); return; }
+    if (r.status !== 200) { props.say(r.data.error || ("读清单失败：HTTP " + r.status)); return; }
     review.value = r.data.summary || null;
   } finally { busy.value = false; }
 }
 
 /** 改一条状态（通过 / 驳回）。写清单 = 裁决，只有桌面端能点。 */
 async function setStatus(item, status) {
-  const d = (dir.value || "").trim();
-  if (!d) return;
+  const d = (exportDir.value || "").trim();
+  if (!d) { props.say("还没导出过：先点“导出（会写文件）”"); return; }
   busy.value = true;
   try {
     const r = await call("/vault/review", "POST",
@@ -105,21 +129,22 @@ async function setStatus(item, status) {
   } finally { busy.value = false; }
 }
 
-// 整批裁决（问卷 Q3=B）：先问一句，再改；只动“待审”的，已裁决的不被覆盖。
-const confirmBatch = ref(null);
-
+/** 整批：先问一句再改（问卷 Q3=B），只动“待审”的。 */
 function askBatch(status) {
   const pend = (review.value?.items || []).filter((x) => (x.status || "待审") === "待审");
   if (!pend.length) { props.say("没有待审的条目"); return; }
-  confirmBatch.value = { status, count: pend.length,
-                         names: pend.map((x) => x.source || x.name) };
+  confirmBatch.value = {
+    status, count: pend.length,
+    names: pend.map((x) => x.source || x.name),
+  };
 }
 
 async function doBatch() {
   const c = confirmBatch.value;
   confirmBatch.value = null;
   if (!c) return;
-  const d = (dir.value || "").trim();
+  const d = (exportDir.value || "").trim();
+  if (!d) { props.say("还没导出过：先点“导出（会写文件）”"); return; }
   busy.value = true;
   try {
     const r = await call("/vault/review", "POST",
@@ -138,30 +163,40 @@ async function doBatch() {
       <h3>提炼整理</h3>
       <span class="meta">只读盘点 → 候选 → 落到沙盒/导出目录；不碰你的库本体</span>
     </div>
+
     <div class="flex items-center gap-2 flex-wrap">
-      <input v-model="dir" class="h-[30px] px-[10px] border border-solid border-[var(--border)] rounded-[var(--r-sm)] bg-[var(--field)] text-[color:var(--ink)] text-[length:var(--fs-ui)] grow basis-[320px] min-w-[220px]" type="text"
-             placeholder="你的 Obsidian 库目录，或任意 Markdown 目录（例：D:\\笔记\\绒花）" />
+      <input v-model="dir" type="text"
+             class="h-[30px] px-[10px] border border-solid border-[var(--border)] rounded-[var(--r-sm)] bg-[var(--field)] text-[color:var(--ink)] text-[length:var(--fs-ui)] grow basis-[320px] min-w-[220px]"
+             placeholder="你的 Obsidian 库目录，或任意 Markdown 目录（例：我的文档\笔记）" />
       <UiButton :disabled="busy" @click="runPlan">盘点</UiButton>
       <UiButton :disabled="busy" @click="runCandidates">预览候选</UiButton>
       <UiButton :disabled="busy" @click="runExport(false)">导出预览</UiButton>
-      <UiButton variant="primary" :disabled="busy" @click="runExport(true)">
-        导出（会写文件）
-      </UiButton>
-      <label class="meta flex items-center gap-1">
+      <UiButton variant="primary" :disabled="busy" @click="runExport(true)">导出（会写文件）</UiButton>
+      <span class="meta flex items-center gap-1">
         每批
         <input v-model.number="batchSize" type="number" min="0" max="100"
                class="h-[28px] w-[64px] px-2 border border-solid border-[var(--border)] rounded-[var(--r-sm)] bg-[var(--field)] text-[color:var(--ink)]" />
         条
-      </label>
+      </span>
       <UiButton :disabled="busy" @click="runReview">读审核清单</UiButton>
     </div>
 
     <div v-if="plan" class="flex gap-4 flex-wrap">
-      <div class="flex flex-col min-w-[72px]"><b>{{ plan.total_md }}</b><span>个 .md</span></div>
-      <div class="flex flex-col min-w-[72px]"><b>{{ plan.docs }}</b><span>算资料</span></div>
-      <div class="flex flex-col min-w-[72px]"><b>{{ plan.meta }}</b><span>元文件</span></div>
-      <div class="flex flex-col min-w-[72px]"><b>{{ (plan.duplicates || []).length }}</b><span>组重复</span></div>
-      <div class="flex flex-col min-w-[72px]"><b>{{ (plan.conflicts || []).length }}</b><span>组同名冲突</span></div>
+      <div class="flex items-baseline gap-1 min-w-[64px]">
+        <b class="text-[18px]">{{ plan.total_md }}</b><span class="text-[12px] text-[color:var(--muted)]">个 .md</span>
+      </div>
+      <div class="flex items-baseline gap-1 min-w-[64px]">
+        <b class="text-[18px]">{{ plan.docs }}</b><span class="text-[12px] text-[color:var(--muted)]">算资料</span>
+      </div>
+      <div class="flex items-baseline gap-1 min-w-[64px]">
+        <b class="text-[18px]">{{ plan.meta }}</b><span class="text-[12px] text-[color:var(--muted)]">元文件</span>
+      </div>
+      <div class="flex items-baseline gap-1 min-w-[64px]">
+        <b class="text-[18px]">{{ (plan.duplicates || []).length }}</b><span class="text-[12px] text-[color:var(--muted)]">组重复</span>
+      </div>
+      <div class="flex items-baseline gap-1 min-w-[64px]">
+        <b class="text-[18px]">{{ (plan.conflicts || []).length }}</b><span class="text-[12px] text-[color:var(--muted)]">组同名冲突</span>
+      </div>
     </div>
 
     <div v-if="(plan?.conflicts || []).length" class="text-[13px]">
@@ -182,7 +217,8 @@ async function doBatch() {
       </div>
       <ul class="mt-1.5 pl-4 leading-[1.8]">
         <li v-for="c in (cands.candidates || []).slice(0, 10)" :key="c.cat + c.name">
-          <span class="inline-block px-1.5 rounded-full text-[12px] bg-[var(--accent-soft)] text-[color:var(--ink-accent)]">{{ c.cat }}</span> {{ c.name }}
+          <span class="inline-block px-1.5 rounded-full text-[12px] bg-[var(--accent-soft)] text-[color:var(--ink-accent)]">{{ c.cat }}</span>
+          {{ c.name }}
           <span class="meta">← {{ c.source }}</span>
         </li>
       </ul>
@@ -207,15 +243,13 @@ async function doBatch() {
         <UiButton v-if="confirmBatch" :disabled="busy" @click="confirmBatch = null">取消</UiButton>
       </div>
       <ul class="mt-1.5 pl-4 leading-[1.8]">
-        <li v-for="it in (review.items || []).slice(0, 20)" :key="it.cat + it.name"
+        <li v-for="it in (review.items || []).slice(0, 20)" :key="(it.id || it.name) + '|' + it.source"
             class="flex items-center gap-2 flex-wrap">
           <span class="inline-block px-1.5 rounded-full text-[12px] bg-[var(--accent-soft)] text-[color:var(--ink-accent)]">{{ it.status }}</span>
           {{ it.name }}
           <span class="meta">← {{ it.source }}</span>
-          <UiButton v-if="it.status !== '已通过'" :disabled="busy"
-                    @click="setStatus(it, '已通过')">通过</UiButton>
-          <UiButton v-if="it.status !== '已驳回'" :disabled="busy"
-                    @click="setStatus(it, '已驳回')">驳回</UiButton>
+          <UiButton v-if="it.status !== '已通过'" :disabled="busy" @click="setStatus(it, '已通过')">通过</UiButton>
+          <UiButton v-if="it.status !== '已驳回'" :disabled="busy" @click="setStatus(it, '已驳回')">驳回</UiButton>
         </li>
       </ul>
     </div>

@@ -94,7 +94,14 @@ def resolve_target(root=".", mode: Optional[str] = None,
 
     if m == "markdown":
         raw = str(out_dir or (cfg.get("markdown") or {}).get("out_dir") or "").strip()
-        d = Path(_expand(raw)).resolve() if raw else (root_p / DEFAULT_MD_DIR)
+        if raw:
+            p = Path(_expand(raw))
+            # ⚠ 相对路径必须**相对项目根**，不能相对进程 cwd：
+            # 2026-12-05 截图验收时踩到 —— 后端以别的工作目录启动时，`exports/setting`
+            # 被解析到仓库根去了，文件写进了用户没指定的地方。
+            d = (p if p.is_absolute() else (root_p / p)).resolve()
+        else:
+            d = (root_p / DEFAULT_MD_DIR).resolve()
         return {"ok": True, "mode": m, "dir": str(d), "error": "",
                 "hint": "纯 Markdown 目录，任何笔记软件可开；与 data/ 分开，换书不会跟着没"}
 

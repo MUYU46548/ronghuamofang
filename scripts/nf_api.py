@@ -3260,6 +3260,9 @@ class Handler(BaseHTTPRequestHandler):
         elif p == "/vault/plan":
             # 存量库盘点（只读）：资料 / 元文件 / 重复 / 同名冲突。不写任何文件。
             self._send(*_dom(dom_vault_tools.handle_vault_plan(self)))
+        elif p == "/vault/target":
+            # 现在会往哪个目录写（界面用它去读审核清单：源目录 ≠ 导出目录）
+            self._send(*_dom(dom_vault_tools.handle_vault_target(self)))
         elif p == "/vault/review":
             # 候选审核台账（只读）：待审 / 已通过 / 已驳回 + 批次。
             self._send(*_dom(dom_vault_tools.handle_vault_review_get(self)))

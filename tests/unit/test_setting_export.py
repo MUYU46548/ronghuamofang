@@ -162,6 +162,21 @@ def main():
     finally:
         shutil.rmtree(ws, ignore_errors=True)
 
+    print("\n[E6b] 相对 out_dir 必须落在项目根下（不能落在进程 cwd）")
+    ws = make_ws(mode="markdown", out_dir="exports/setting")
+    try:
+        import os as _os
+        cwd = _os.getcwd()
+        _os.chdir(tempfile.gettempdir())          # 换掉 cwd，模拟后端从别处启动
+        try:
+            t = resolve_target(ws)
+            check("落点是 <root>/exports/setting（不是 cwd 下）",
+                  Path(t["dir"]) == (ws / "exports" / "setting").resolve(), t["dir"])
+        finally:
+            _os.chdir(cwd)
+    finally:
+        shutil.rmtree(ws, ignore_errors=True)
+
     print("\n[E7] 没有设定集：说清原因，不假装成功")
     ws = make_ws(mode="markdown")
     try:

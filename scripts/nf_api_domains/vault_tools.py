@@ -159,8 +159,30 @@ def handle_vault_review_set(h, body):
         return 500, {"ok": False, "error": "%s: %s" % (type(e).__name__, str(e)[:200])}
 
 
+def handle_vault_target(h, body=None):
+    """`GET /vault/target` —— 现在会往哪个目录写（沙盒/导出目录）。
+
+    界面要用它：审核清单在导出目录里，而界面只知道“源目录”。
+    没有它就只能等一次成功的导出才知道目标路径（浏览器里点导出会 403，于是永远看不到清单）。
+    """
+    q = {}
+    try:
+        q = h._query() or {}
+    except Exception:                                          # noqa: BLE001
+        q = {}
+    mode = (q.get("mode") or [""])[0] or None
+    out = (q.get("out") or [""])[0] or None
+    try:
+        from utils.setting_export import resolve_target
+        t = resolve_target(api.ROOT, mode=mode, out_dir=out)
+        return 200, {"ok": True, "target": t}
+    except Exception as e:                                     # noqa: BLE001
+        return 500, {"ok": False, "error": "%s: %s" % (type(e).__name__, str(e)[:200])}
+
+
 ROUTES = (
     ("GET", "/vault/plan", handle_vault_plan),
+    ("GET", "/vault/target", handle_vault_target),
     ("POST", "/vault/candidates", handle_vault_candidates),
     ("POST", "/vault/export", handle_vault_export),
     ("GET", "/vault/review", handle_vault_review_get),
