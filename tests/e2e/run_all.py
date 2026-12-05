@@ -48,7 +48,7 @@ DIST = ROOT / "console" / "renderer" / "dist"
 SUITES = {
     "nav-groups": {
         "script": "e2e_nav_groups.py",
-        "desc": "导航分组与写作讨论（分组标题人话 / 更多下拉 / 抽屉不挤对话区 / 布局设置 / 窄屏回退）",
+        "desc": "导航分组与写作讨论（分组标题人话 / 更多下拉 / 结论卡不挤对话区 / 布局设置 / 窄屏回退）",
         "stack": True,
         "browser": True,
         "env": {"NF_E2E_SITE": "http://127.0.0.1:{site}"},

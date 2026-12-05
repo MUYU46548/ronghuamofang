@@ -170,18 +170,26 @@ def build_preflight(cfg=None):
     prof = str(((cfg or {}).get("dsh") or {}).get("profile") or "headless")
     items.append({"key": "profile", "label": "DSH 配置档",
                   "ok": prof != "desktop", "level": "block" if prof == "desktop" else "info",
-                  "detail": ("headless（provider 已从桌面端搬过来，走你那三家渠道）"
+                  "detail": ("headless（无人值守档：命令行跑批用它；模型与凭据沿用你在 "
+                             "DSH 里配好的那套）"
                              if prof != "desktop" else
-                             "desktop —— DSH 拒绝命令行调用（managed exclusively by the "
-                             "Electron application），改成 headless 才能跑")})
+                             "desktop —— 这一档只给 DSH 自己的桌面窗口用，命令行会被它拒绝；"
+                             "改成 headless 才能跑")})
 
     # ⑤ 书与素材
     book = ((cfg or {}).get("book") or {})
     name = str(book.get("name") or "").strip()
     total = int(book.get("chapters") or 0)
-    if not name or name == "示例书名（待填写）" or total <= 0:
+    # 2026-12-03（作者批注“阶段是否准”）：原来两项缺一项都说“书名和章数”，
+    # 而章数其实已经有值 —— 说清到底缺哪个，用户才知道去补什么。
+    missing_book = []
+    if not name or name == "示例书名（待填写）":
+        missing_book.append("书名")
+    if total <= 0:
+        missing_book.append("章数")
+    if missing_book:
         items.append({"key": "book", "label": "书名与章数", "ok": False, "level": "block",
-                      "detail": "还没填 —— 启动时的初始化向导里填书名和章数"})
+                      "detail": "还没填%s —— 启动时的初始化向导里填" % "、".join(missing_book)})
     else:
         items.append({"key": "book", "label": "书名与章数", "ok": True, "level": "block",
                       "detail": "%s · %d 章" % (name, total)})

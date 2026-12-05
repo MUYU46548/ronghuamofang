@@ -411,10 +411,38 @@ body {
 .tabs button.tab-drawer {
   border: 1px dashed var(--border); color: var(--ink);
 }
+/* 展开态必须与普通页签**同色**（2026-12-03 作者点名：“同样是选中状态，一个白字一个黑字”）。
+   原因：`.tabs button.active` 与 `.tabs button.tab-drawer` 特异性相同（都是 0,2,1），
+   而 tab-drawer 写在后面 → 它的 `color: var(--ink)` 覆盖了 active 的 `#fff`，
+   只剩强调色底 + 深色字。这条必须排在 tab-drawer 之后。 */
+.tabs button.tab-drawer.active { color: #fff; }
+/* 展开态徽标：强调色底上不能再压浅红底深红字（对比度低、也看着像另一个控件） */
+.tabs button.tab-drawer.active .badge { background: rgba(255, 255, 255, 0.24); color: #fff; }
 .tabs button.tab-drawer::after { content: "▾"; font-size: 11px; margin-left: 4px; opacity: .65; }
 /* “更多”容器（2026-12-02）：收起项都归到这里，与普通页签组同样式，
-   但标题写明“更多”并给它一个虚框按钮（与既有 tab-drawer 一致）。 */
-.tab-group.tab-more { }
+   但标题写明“更多”并给它一个虚框按钮（与既有 tab-drawer 一致）。
+   2026-12-03：它是 `<nav>` 的兄弟而不是子元素，这样侧栏滚动时它不会被滚出视口，
+   也不会被底部“运行阶段”胶囊盖住。 */
+/* “更多”容器（2026-12-02）：收起项都归到这里，与普通页签组同样式。
+   ⚠ 2026-12-03 的定位口径（改之前先读）：
+     它是 `.tabs` 的**最后一个子元素**（窄屏横排时行为不变）。宽屏侧栏是
+     `overflow-y:auto` 的竖排，一屏放不下时会把它滚出可视区，还正好落在底部
+     “运行阶段”胶囊下面 —— 作者点了没反应，看起来像“折叠永远打不开”。
+     修法是 `position: sticky; bottom: 0`：不管滚到哪，它都钉在侧栏可视区底部。
+     （曾试过把它移到 `<nav>` 外面：宽屏好了，但窄屏横向顶栏被它挤爆、
+      导航整排压成 0 宽 —— 别再用那个方案。） */
+.tab-group.tab-more { flex: 0 0 auto; }
+@media (min-width: 900px) {
+  .topbar .tabs > .tab-group.tab-more {
+    position: sticky; bottom: 0; z-index: 2;
+    background: var(--topbar);
+    padding: 6px 0 0; margin-top: 4px;
+    border-top: 1px solid var(--border);
+    backdrop-filter: blur(8px);
+  }
+  /* 组标题与按钮文案重复（“更多”/“更多 2”），宽屏只留按钮那一行 */
+  .topbar .tabs > .tab-group.tab-more > .tab-group-title { display: none; }
+}
 /* 抽屉入口的内层 span（2026-12-02 导航重做）：按钮本身不再绑 tab-drawer，
    标记移到内层，避免与“更多”那个真按钮的样式串。 */
 .tabs button .tab-drawer-inner { cursor: pointer; }
@@ -427,7 +455,8 @@ body {
      · 窄屏（顶部横排）：从顶栏下沿、左边 12px 展开
      · 宽屏（左侧竖排）：贴着侧栏右沿展开（像 VS Code 的溢出菜单） */
 .nav-more-pop {
-  position: absolute;
+  /* 2026-12-03：挂在 body 上（Teleport），所以用 fixed —— 不受页面滚动影响 */
+  position: fixed;
   z-index: 60;
   top: calc(var(--topbar-h) - 6px);
   left: 12px;
@@ -437,17 +466,24 @@ body {
   box-shadow: var(--shadow);
   padding: 10px 12px;
   max-width: min(680px, 90vw);
+  max-height: min(70vh, 560px);
+  overflow: auto;
+}
+/* 浮层滚动条：读得到“还有更多项”。只写 ::-webkit-*（Chromium 里设了标准属性后
+   伪元素会被忽略，项目的侧栏吃过这个亏，见上方 .topbar .tabs 注释）。 */
+.nav-more-pop::-webkit-scrollbar { width: 8px; height: 8px; }
+.nav-more-pop::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--muted) 45%, transparent);
+  border-radius: 4px;
 }
 @media (min-width: 900px) {
   /* 宽屏：侧栏固定在左边，弹出层贴它右沿 */
   .nav-more-pop {
-    position: fixed;
     top: auto;
     bottom: 96px;
     left: 216px;
     max-width: 320px;
     max-height: 60vh;
-    overflow: auto;
   }
   .nav-more-inner { flex-direction: column; gap: 10px; }
   .nav-more-group { min-width: 0; }
@@ -509,30 +545,14 @@ body {
     flex-wrap: nowrap;
     max-height: none; overflow-y: auto; overflow-x: hidden;
     min-height: 0; margin: 10px 0 0;
-    /* 再往下滚时要能看出“还有东西”：实测 768 高时 713px 内容只露 478px（藏 235px），
-       更糟的是“系统”整组会被滚出可视区，用户以为导航就这些。
-       2026-11-28 实测三条坑：
-         ① 只写 `scrollbar-width: thin` → gutter 有了（10px），滑块看不见；
-         ② 再写 `::-webkit-scrollbar` → **完全不生效**（Chromium 已知行为：设了标准属性
-            之后 webkit 伪元素被忽略。实测 gutter 一直是 10 而不是设的 8 就是证据）；
-         ③ 只靠原生滚动条 → **不可依赖**：headless Chromium 从不绘制 overlay 滚动条，
-            而且每个平台的原生样式不一样（截图里一根都看不到）。
-       所以真正的提示用**底部渐隐**（VS Code / Slack 侧栏的标准做法）：
-         · scrollbar-color 留着（真机上顺带有一条细滚动条，不影响什么）
-         · mask-image 让最后可见的那一项淡出 = "下面还有" —— 这条在任何渲染器里都画得出来。 */
+    /* 再往下滚时要能看出“还有东西”。
+       2026-11-28 曾用底部渐隐（mask-image）；2026-12-03 换成更硬的提示：
+       “更多”按钮 `position: sticky; bottom: 0` 钉在可视区底部（见下方 .tab-more 规则）。
+       为什么撤掉渐隐：sticky 元素落在渐隐区里会被一起淡掉 —— “提示还有东西”的
+       控件自己被淡成半透明，等于没提示。滚动条仍保留（真机上可见）。 */
     scrollbar-width: thin;
     scrollbar-color: color-mix(in srgb, var(--muted) 58%, transparent) transparent;
     scrollbar-gutter: stable;
-    mask-image: linear-gradient(to bottom, #000 calc(100% - 18px), transparent 100%);
-    -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 18px), transparent 100%);
-  }
-  /* 内容不足一屏时不该有渐隐（否则底部空白处像"被切掉了"）。
-     用 :has 判断不了滚动量，所以按视口高度兜底：矮屏才需要提示。 */
-  @media (min-width: 900px) and (min-height: 820px) {
-    .topbar .tabs {
-      mask-image: none;
-      -webkit-mask-image: none;
-    }
   }
   .topbar .tab-group {
     /* 同理：组内也必须单列，否则一个组自己就能折成两列。 */
@@ -873,13 +893,31 @@ body {
 
 /* 流水线状态卡片 */
 .pipeline-status { margin-bottom: 16px; }
+/* 2026-12-03：5 格平铺时“进度”和“计量”混在一起，读起来像报表。
+   现在分两组：左 = 在哪一步 / 下一步；右 = 这次要花多少 / 已经花了多少。
+   组间一条竖线，组内自适应 —— 窄窗掉成一列（不挤成竖条，见 e2e_layout_guard）。 */
 .ps-grid {
-  display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-  gap: 12px; margin-top: 10px;
+  display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.3fr);
+  gap: 0; margin-top: 12px; align-items: start;
 }
-.ps-item { display: flex; flex-direction: column; gap: 4px; }
+.ps-group {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 12px 24px; align-items: start; min-width: 0;
+}
+.ps-group + .ps-group {
+  border-left: 1px solid var(--border); padding-left: 24px; margin-left: 24px;
+}
+@media (max-width: 1100px) {
+  .ps-grid { grid-template-columns: 1fr; gap: 14px; }
+  .ps-group + .ps-group {
+    border-left: 0; padding-left: 0; margin-left: 0;
+    border-top: 1px solid var(--border); padding-top: 12px;
+  }
+}
+.ps-item { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .ps-label { font-size: 12px; color: var(--muted); }
 .ps-value { font-size: 13px; font-weight: 600; }
+.ps-sub { font-size: 12px; color: var(--muted); line-height: 1.45; }
 /* 整本进度（2026-11-28 重做）：原来的做法是“文字压在进度条上 + mix-blend-mode”，
    47% 时左半截字落在紫色条上、右半截落在浅灰上，两截颜色不一样，读起来像被裁掉。
    现在条只当**上面一条细轨**，文字单独一行放下面 —— 一套口径、一行说清。 */
@@ -1109,7 +1147,8 @@ body {
   font-size: var(--fs-ui); line-height: 1; white-space: nowrap; cursor: pointer;
   display: inline-flex; align-items: center; justify-content: center; gap: 6px;
   transition: border-color var(--motion-fast), background var(--motion-fast),
-              color var(--motion-fast);
+              color var(--motion-fast), transform var(--motion-fast),
+              box-shadow var(--motion-fast);
   border: 1px solid var(--border); background: var(--field); color: var(--ink);
 }
 /* 与 .mini 逐字一致（判据 test_ui_tokens【7】会比对两者的 height 与 padding，
@@ -1120,7 +1159,8 @@ body {
   font-size: var(--fs-ui); line-height: 1; white-space: nowrap; cursor: pointer;
   display: inline-flex; align-items: center; justify-content: center; gap: 6px;
   transition: border-color var(--motion-fast), background var(--motion-fast),
-              color var(--motion-fast);
+              color var(--motion-fast), transform var(--motion-fast),
+              box-shadow var(--motion-fast);
   border: 1px solid var(--border); background: var(--field); color: var(--ink);
 }
 .mini:disabled,
@@ -1129,6 +1169,14 @@ body {
 .btn:hover:not(:disabled) { border-color: var(--accent); }
 .mini:focus-visible,
 .btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* 按压反馈（2026-12-03，作者要求“按钮加一点动效，增强反馈感”）：
+   只做按下这一下 —— hover 已经在各档里有了。用 transform 不触发重排；
+   400ms 内连点也不会抖动（120ms 回弹）。禁用态不动，避免“点了有反应”的错觉。 */
+.mini:not(:disabled):active,
+.btn:not(:disabled):active,
+.flow-step:active,
+.qstage:not(:disabled):active { transform: translateY(1px) scale(0.985); }
 
 /* ==== L1-c 按钮层（2026-11-25）=================================================
    `.mini` 全仓 637 处，是“按钮”这件事现在的唯一实现；它的问题是**没有档位**：
@@ -1335,6 +1383,21 @@ body {
 }
 .dialog textarea:focus { outline: none; border-color: var(--accent); }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+
+/* 初始化向导（2026-12-03）：标题行带关闭键；面板自己限高，不再把整块内容顶出视口。
+   为什么加关闭：作者的原话是“初始化关不掉，没有任何关闭或叉叉按钮”。
+   关掉之后书名仍可在“设置 → 项目”里填（应用里本来就有这条路）。 */
+.init-dlg { max-height: min(88vh, 760px); display: flex; flex-direction: column; overflow: auto; }
+.init-dlg-head { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; }
+.init-close {
+  flex: none; width: 32px; height: 32px; border-radius: 8px;
+  border: 1px solid var(--border); background: var(--field);
+  color: var(--muted); font-size: 15px; line-height: 1; cursor: pointer;
+}
+.init-close:hover { color: var(--ink); background: var(--field-hover); }
+.init-close:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* 标签列固定宽：四行字段的左边缘对齐（原来“风格笔记”贴着半空的中缝） */
+.init-dlg .art-label { flex: 0 0 76px; }
 
 /* 抽屉避让顶栏（2026-10-24）：顶栏是 sticky 流内元素，抽屉遮罩原来 inset:0
    从视口顶起，drawer-head 正好压在它下方 —— 关闭按钮点不到（Playwright 实测
@@ -2144,13 +2207,15 @@ body {
 
 /* ---- ① 一键工作流条 ---- */
 .flow-strip { margin-bottom: 16px; }
-.flow-steps { display: flex; align-items: center; flex-wrap: wrap; gap: 2px; margin-bottom: 12px; }
+.flow-steps { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; margin-bottom: 12px; }
 .flow-step {
-  display: inline-flex; align-items: center; gap: 6px; cursor: pointer;
+  display: inline-flex; align-items: center; gap: 6px; cursor: default;
   border: 1px solid var(--border); background: var(--card); color: var(--muted);
-  border-radius: 999px; padding: 5px 11px; font-size: 13px; line-height: 1.4;
+  border-radius: 999px; padding: 6px 12px; font-size: 13px; line-height: 1.4;
+  position: relative;
+  transition: border-color var(--motion-fast), background var(--motion-fast),
+              color var(--motion-fast), transform var(--motion-fast);
 }
-.flow-step:hover { border-color: var(--accent); color: var(--accent); }
 .flow-step .fs-no {
   width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center;
   background: rgba(107, 113, 128, 0.14); color: var(--muted); font-size: 12px; font-weight: 700;
@@ -2180,17 +2245,15 @@ body {
 .flow-step.bad { border-color: var(--bad); color: var(--bad); }
 .flow-step.bad .fs-no { background: rgba(196, 127, 127, 0.22); color: var(--bad); }
 .flow-step.skip .fs-name { text-decoration: line-through; opacity: 0.7; }
+/* 2026-12-03 B′：阶段条改回只读，勾选态从胶囊上撤掉（选择在 .stage-picker 里）。 */
 .fs-arrow { color: var(--muted); opacity: 0.6; padding: 0 2px; }
 
 .flow-next, .flow-quick {
-  display: flex; align-items: center; gap: 9px; flex-wrap: wrap;
-  padding: 9px 0;
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  padding: 8px 0;
 }
 .flow-next { border-top: 1px solid var(--border); border-bottom: 1px dashed var(--border); }
-/* 全自动 / 流式全自动（2026-11-21）：按钮下面挂一行差别说明 ——
-   两个名字只差“流式”，靠名字分不出来，靠一行灰字一眼能分。 */
-.flow-auto { display: flex; flex-direction: column; align-items: center; gap: 2px; }
-.flow-auto-hint { font-size: 12px; color: var(--muted); line-height: 1.15; white-space: nowrap; }
+.fq-next-main { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; min-width: 0; }
 .flow-next b { font-size: var(--fs-ui); }
 .flow-est {
   font-size: 13px; color: var(--muted);
@@ -2198,14 +2261,80 @@ body {
 }
 .flow-est.warn { color: var(--warn); background: rgba(201, 162, 106, 0.16); }
 
-/* 快速运行拆两行（2026-11-24）：原来一行塞了 8 个阶段胶囊 + 组合下拉 + 组合名 +
-   存/删 + 预估 + 重估 + 运行，13 个控件挤在同一行，眼睛找不到落点。
-   现在：第一行只放“选哪几件”，第二行放“怎么存/预估/跑”。 */
-.flow-quick { flex-direction: column; align-items: stretch; gap: 8px; padding: 10px 0; }
-.fq-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
-.fq-tip { color: var(--muted); }
+/* 灵活运行（2026-12-03 从“快速运行”改名）：它不是隐藏功能，也不是调试面板 ——
+   标题把用途说清（只跑勾选的阶段），勾选条做成看得见的主控件，组合收成次要工具。 */
+.flow-quick { flex-direction: column; align-items: stretch; gap: 8px; padding: 12px 0; flex-wrap: nowrap; }
+.fq-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.fq-title { font-weight: 600; color: var(--ink); font-size: var(--fs-ui); }
+.fq-tip { color: var(--muted); font-size: 12px; }
+.fq-count {
+  font-size: 12px; color: var(--accent); background: var(--accent-soft);
+  border-radius: 999px; padding: 2px 8px; font-weight: 600;
+}
 .fq-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.fq-combo { display: inline-flex; align-items: center; gap: 6px; }
+/* 阶段选择弹层（B′，2026-12-03 作者选）：状态条只读，选择在这里一次做完。 */
+.stage-picker {
+  margin: 4px 0 8px; padding: 12px; border: 1px solid var(--border);
+  border-radius: 10px; background: var(--field-dim);
+}
+.sp-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+@media (max-width: 900px) { .sp-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.sp-item {
+  display: flex; align-items: center; gap: 8px; padding: 6px 10px;
+  border: 1px solid transparent; border-radius: 8px; background: var(--card);
+  cursor: pointer; font-size: 13px; min-height: 32px;
+  transition: border-color var(--motion-fast), background var(--motion-fast);
+}
+.sp-item:hover { border-color: var(--border); }
+.sp-item.on { border-color: var(--ink); box-shadow: inset 3px 0 0 var(--ink); }
+.sp-item input { accent-color: var(--accent-strong); width: 15px; height: 15px; margin: 0; flex: none; }
+.sp-no { color: var(--muted); font-size: 12px; min-width: 12px; text-align: center; }
+.sp-name { color: var(--ink); }
+.sp-state {
+  margin-left: auto; font-size: 11px; color: var(--muted); padding: 0 6px;
+  border-radius: 999px; background: var(--field-dim); white-space: nowrap;
+}
+.sp-state.sp-done { color: var(--ok); background: color-mix(in srgb, var(--ok) 14%, transparent); }
+.sp-state.sp-failed,
+.sp-state.sp-rejected { color: var(--ink-bad); background: color-mix(in srgb, var(--bad) 14%, transparent); }
+.sp-state.sp-running { color: var(--ink-accent); background: color-mix(in srgb, var(--accent) 16%, transparent); }
+.sp-foot {
+  display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 10px;
+  padding-top: 10px; border-top: 1px dashed var(--border);
+}
+.sp-range { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+.sp-range select {
+  padding: 2px 6px; border-radius: 6px; border: 1px solid var(--border);
+  background: var(--field); color: var(--ink); font-size: 12px;
+}
+.sp-count { font-size: 12px; color: var(--accent); font-weight: 600; }
 .fq-div { width: 1px; height: 26px; background: var(--border); margin: 0 2px; }
+/* 自动跑下拉（2026-12-03 第三版）：一枚按钮 + 菜单项副标题，
+   替代“两个按钮并排、下面再挂一行灰字”。 */
+.fq-auto-menu { position: relative; }
+.fq-auto-menu > summary { list-style: none; cursor: pointer; }
+.fq-auto-menu > summary::-webkit-details-marker { display: none; }
+.fq-auto-menu[open] > summary { border-color: var(--accent); color: var(--accent); }
+.fq-menu-idle { opacity: 0.5; }
+.fq-menu {
+  position: absolute; right: 0; top: calc(100% + 6px); z-index: 40;
+  width: 268px; background: var(--card); border: 1px solid var(--border);
+  border-radius: 10px; box-shadow: var(--shadow); padding: 6px;
+  display: flex; flex-direction: column; gap: 4px;
+}
+.fq-menu-item {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 2px;
+  padding: 8px 10px; border: 1px solid transparent; border-radius: 8px;
+  background: transparent; color: var(--ink); cursor: pointer; text-align: left;
+}
+.fq-menu-item:hover:not(:disabled) { background: var(--field-dim); border-color: var(--border); }
+.fq-menu-item b { font-size: 13px; font-weight: 600; }
+.fq-menu-item span { font-size: 12px; color: var(--muted); line-height: 1.4; }
+.fq-menu-item:disabled { opacity: 0.5; cursor: not-allowed; }
+/* “N 项待处理”可点：徽标不再是个点不动的装饰。 */
+.pill-btn { cursor: pointer; border: 0; font: inherit; }
+.pill-btn:hover { filter: brightness(0.96); }
 /* 行内动作：不跟页面主按钮（⏎ 执行下一步）抢位置，用描边强调 */
 .fq-run { border-color: var(--accent); color: var(--accent); font-weight: 600; }
 .fq-run:hover:not(:disabled) { background: var(--accent); border-color: var(--accent); color: #fff; }
@@ -3539,15 +3668,65 @@ kbd {
   --viz-dot-ok: var(--accent);
 }
 
+/* ---- 高级检查（自检卡折叠，2026-12-03）--------------------------------------
+   作者原话：“那本来就是一个几乎永远用不到的东西，却放在最顶上。”
+   现在默认收起、沉到流水线页末尾：平时只占一条横线，跑不动时才展开。 */
+.advanced-check { padding: 12px 16px; }
+.advanced-check > summary.ac-head {
+  display: flex; align-items: center; gap: 10px;
+  list-style: none; cursor: pointer; min-height: 20px;
+}
+.ac-head::-webkit-details-marker { display: none; }
+.ac-head h3 { margin: 0; flex: 0 0 auto; font-size: 14px; }
+.ac-caret {
+  color: var(--muted); font-size: 12px;
+  transition: transform var(--motion-fast);
+}
+.advanced-check[open] .ac-caret { transform: rotate(90deg); }
+.advanced-check[open] > .ac-head { margin-bottom: 12px; }
+.ac-note { color: var(--muted); font-size: 12px; margin-left: auto; }
+.ac-tools { display: flex; justify-content: flex-end; margin-bottom: 8px; }
+
 /* ---- 自检卡（2026-11-24）：体检 / 试跑一章 / 收据 -------------------------- */
-.st-list { display: flex; flex-direction: column; gap: 5px; }
-.st-row { display: flex; align-items: baseline; gap: 8px; font-size: 13px; }
-.st-dot { width: 8px; height: 8px; border-radius: 50%; flex: 0 0 auto; background: var(--muted); }
+/* 2026-12-03：7 项平铺 → 拦路的展开、就绪的收成一行 —— 卡片高度减半，
+   但“哪几项真拦路”第一眼就能读到（作者批注：整页太满，该合的合）。 */
+.st-list { display: flex; flex-direction: column; gap: 2px; }
+.st-row {
+  display: flex; align-items: flex-start; gap: 8px; font-size: 13px;
+  line-height: 1.55; padding: 3px 0;
+}
+.st-dot {
+  width: 8px; height: 8px; border-radius: 50%; flex: 0 0 auto;
+  background: var(--muted); margin-top: 7px;
+}
 .st-dot.ok { background: var(--ok); }
 .st-dot.warn { background: var(--warn); }
 .st-dot.bad { background: var(--bad); }
 .st-label { min-width: 112px; flex: 0 0 auto; color: var(--ink); }
 .st-detail { color: var(--muted); word-break: break-all; }
+.st-tag {
+  margin-left: auto; flex: none; font-size: 11px; line-height: 1.6;
+  padding: 0 7px; border-radius: 999px;
+}
+.lv-block .st-tag { color: var(--ink-bad); background: color-mix(in srgb, var(--bad) 14%, transparent); }
+.lv-warn .st-tag { color: var(--ink-warn); background: color-mix(in srgb, var(--warn) 16%, transparent); }
+.st-ok-line {
+  display: flex; align-items: center; gap: 8px; margin-top: 4px;
+  padding: 5px 10px; border: 1px dashed var(--border); border-radius: 8px;
+  background: transparent; color: var(--muted); font-size: 13px;
+  cursor: pointer; text-align: left; min-height: 28px;
+  transition: border-color var(--motion-fast), color var(--motion-fast),
+              background var(--motion-fast);
+}
+.st-ok-line:hover { border-color: var(--accent); color: var(--ink); background: var(--field-dim); }
+.st-ok-line .st-dot { margin-top: 0; }
+.st-ok-names {
+  color: var(--muted); font-size: 12px; overflow: hidden;
+  text-overflow: ellipsis; white-space: nowrap; min-width: 0;
+}
+.st-ok-toggle { margin-left: auto; flex: none; font-size: 12px; color: var(--accent); }
+.st-row-ok { opacity: 0.85; }
+.st-empty-bad { color: var(--bad); }
 .st-act { display: flex; align-items: center; gap: 10px; margin-top: 10px; flex-wrap: wrap; }
 .st-receipt {
   margin-top: 10px; padding: 8px 11px; border-radius: 6px;

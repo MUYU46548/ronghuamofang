@@ -71,6 +71,15 @@ ACCENT_FILL_ALLOW = {
     "-webkit-slider-thumb",
     # —— ③ 交互反馈 / 身份
     ":hover", ".ai-msg-user",
+    # 2026-12-03：与上面同一类，只是换了承载物 ——
+    #  · `.tab-more button.active`：收起菜单的展开态。作者点名要求它与普通页签
+    #    “选中状态同一套颜色”（原话：“同样是选中状态，一个白字一个黑字”），
+    #    所以不能用浅底深字那一套；它不是“第二个主操作”，是当前页的另一种入口。
+    #  · `.db-msg.author .db-msg-av`：写作讨论里“我”的气泡头像，与 `.ai-msg-user`
+    #    是同一个身份语义（谁在说话），不是可点的主按钮。
+    ".tab-more button.active", ".db-msg.author .db-msg-av",
+    # `.db-caret`：流式输出时那个闪烁光标 —— 交互反馈（“正在写”），不是按钮。
+    ".db-caret",
 }
 
 

@@ -323,6 +323,17 @@ const navMoreCount = computed(() =>
   (navLayout.value.hidden || []).length);
 const navMoreOpen = ref(false);
 
+/* 点空白处 / 按 Esc 收起“更多”下拉（2026-12-03）。
+   为什么必做：下拉是 Teleport 到 body 的浮层，视觉上像吸附在侧栏，
+   点别处不收起会让它挡着内容，而且用户没有“关掉它”的第二条路。 */
+function onDocClickMore(e) {
+  if (!navMoreOpen.value) return;
+  const t = e.target;
+  if (t && typeof t.closest === "function"
+      && (t.closest(".tab-more") || t.closest(".nav-more-pop"))) return;
+  navMoreOpen.value = false;
+}
+
 function onNavLayoutChange(next) {
   navLayout.value = next;
   // 当前页签被收起来了 → 仍然让它显示（否则用户会"页面还在但导航没有它"）
@@ -2283,6 +2294,18 @@ const initChapters = ref(10);
 // 与定案相反。现在默认 dsh，其余三项标成回退通道，不再要求先选。
 const initEngine = ref("dsh");
 const initStyleNotes = ref("");
+/* 本次会话里用户主动关掉向导 → 不再自动弹（2026-12-03）。
+   关掉不等于“已经填好”：书名仍是空的，流水线页的“还差几项”会继续说；
+   下次启动仍会弹（sessionStorage 不跨进程），所以不会悄悄漏掉。 */
+const INIT_DISMISS_KEY = "mofang_init_wizard_dismissed";
+function initWizardDismissed() {
+  try { return sessionStorage.getItem(INIT_DISMISS_KEY) === "1"; } catch (e) { return false; }
+}
+function closeInitWizard() {
+  showInitWizard.value = false;
+  try { sessionStorage.setItem(INIT_DISMISS_KEY, "1"); } catch (e) { /* 忽略 */ }
+  say("已跳过初始化：书名/章数可在“设置 → 项目”里补填");
+}
 
 async function checkInitWizard() {
   // 首次加载时检查是否需要显示初始化向导
@@ -2290,6 +2313,7 @@ async function checkInitWizard() {
   if (cfg.status === 200 && cfg.data.ok) {
     const book = cfg.data.config?.book || {};
     if (!book.name || book.name === "示例书名（待填写）" || !book.chapters) {
+      if (initWizardDismissed()) return;   // 本次会话已主动关掉
       showInitWizard.value = true;
       // 每次回到默认 DSH：新建项目的正常路径只有这一条，回退通道要主动改。
       initEngine.value = "dsh";
@@ -3142,6 +3166,44 @@ const currentStageText = computed(() => {
   if (stages.every((s) => s.status === "done")) return "全部完成";
   return "—";
 });
+/* 自检分组（2026-12-03）：7 项平铺时，"哪几项真拦路"要一行行读。
+   拦路的（block）与提醒（warn）留在上面，已就绪的收成一行可展开 —— 卡片少一半高度，
+   但信息一条不少（点一下就在）。 */
+const selftestIssues = computed(() => {
+  const items = (selftest.value.pre && selftest.value.pre.items) || [];
+  const rank = { block: 0, warn: 1, info: 2 };
+  return items.filter((it) => !it.ok)
+    .slice()
+    .sort((a, b) => (rank[a.level] ?? 3) - (rank[b.level] ?? 3));
+});
+const selftestReady = computed(() => {
+  const items = (selftest.value.pre && selftest.value.pre.items) || [];
+  return items.filter((it) => it.ok);
+});
+const selftestBlocks = computed(
+  () => selftestIssues.value.filter((it) => it.level === "block").length);
+const selftestWarns = computed(
+  () => selftestIssues.value.filter((it) => it.level !== "block").length);
+const selftestReadyNames = computed(
+  () => selftestReady.value.map((it) => it.label).join(" · "));
+const showReady = ref(false);
+
+/* 订阅引擎口径（2026-12-03，作者问“花费是否准”）：dsh 走订阅，金额恒 0、token 照记。
+   把 ¥0.00 直接摆在“累计花费”里，看起来像没算对 —— 这是口径问题，不是算法问题。
+   所以订阅下改说“调用 N 次 · 订阅制不计费”，把真正的止烧闸门（token）留在旁边。 */
+const subscriptionEngine = computed(
+  () => !!(state.value && state.value.engine === "dsh"));
+function fmtTokShort(v) {
+  const n = Number(v) || 0;
+  if (n >= 1e8) return (n / 1e8).toFixed(n % 1e8 ? 1 : 0) + " 亿";
+  if (n >= 1e4) return (n / 1e4).toFixed(n % 1e4 ? 1 : 0) + " 万";
+  return fmtTok(n);
+}
+const tokenLimitShort = computed(() => {
+  const lim = state.value && state.value.budget && state.value.budget.token_limit;
+  return lim ? fmtTokShort(lim.max_total_tokens) : "—";
+});
+
 const doneStages = computed(() => {
   if (!state.value) return 0;
   return state.value.stages.filter((s) => s.status === "done").length;
@@ -3248,6 +3310,43 @@ function toggleQuickStage(n) {
 const stageCombos = ref(JSON.parse(localStorage.getItem("mofang_stage_combos") || "[]"));
 const comboName = ref("");
 const comboPick = ref("");
+// 自动跑下拉（2026-12-03）：两个模式收进一枚按钮，不再并排 + 挂说明。
+const autoMenu = ref(null);
+const advCheck = ref(null);
+// B′（2026-12-03 作者选）：状态条只读；选择在独立弹层里 —— 两件事不再共用一枚胶囊。
+const stagePickOpen = ref(false);
+const rangeFrom = ref(5);
+function pickFrom(n) {
+  const from = Number(n) || 1;
+  quickStages.value = stageList.value
+    .filter((s) => s.stage >= from)
+    .map((s) => s.stage);
+}
+function closeAutoMenu() { if (autoMenu.value) autoMenu.value.open = false; }
+// “更多 ▾”（2026-12-05）：一键工作流标题行的低频动作与“重看引导”共用这一个入口。
+// 只是换了入口，动作本身没变 —— 命令面板 / 快捷键键盘仍直达，插话记录仍在同一函数上。
+const moreMenu = ref(null);
+function closeMoreMenu() { if (moreMenu.value) moreMenu.value.open = false; }
+function moreMenuPick(kind) {
+  closeMoreMenu();
+  if (kind === "palette") paletteOpen.value = true;
+  else if (kind === "intervene") toggleInterveneHistory();
+  else if (kind === "help") helpOpen.value = true;
+  else if (kind === "guide") reopenGuide();
+}
+
+function pickAutoRun(stream) {
+  closeAutoMenu();
+  if (isRunning.value || agentRunLocked.value) return say(AGENT_LOCK_HINT);
+  if (stream) runPipelineStreamFull(); else runPipelineFull();
+}
+// “N 项待处理”点得动：滚到页尾的高级检查并展开，而不是一个点不动的徽标。
+function openAdvancedCheck() {
+  const el = advCheck.value;
+  if (!el) return;
+  el.open = true;
+  el.scrollIntoView({ behavior: "smooth", block: "center" });
+}
 
 function persistCombos() {
   localStorage.setItem("mofang_stage_combos", JSON.stringify(stageCombos.value));
@@ -3988,6 +4087,7 @@ function onGlobalKey(e) {
   if (k === "Escape") {
     if (paletteOpen.value) { paletteOpen.value = false; return; }
     if (helpOpen.value) { helpOpen.value = false; return; }
+    if (navMoreOpen.value) { navMoreOpen.value = false; return; }
     return;
   }
   // 弹层打开时不吃其它按键（交给弹层自己处理）；免责声明首启强制模式同样锁键
@@ -6119,12 +6219,14 @@ onMounted(() => {
   // Agent 提问：进来先读一次，之后 20 秒轮询（不催，只是让 badge 能亮）
   loadAgentAsks();
   askTimer = setInterval(loadAgentAsks, 20000);
+  document.addEventListener("click", onDocClickMore, true);
 });
 
 onUnmounted(() => {
   if (askTimer) clearInterval(askTimer);
   askTimer = null;
   clearInterval(timer);
+  document.removeEventListener("click", onDocClickMore, true);
   window.removeEventListener("keydown", onGlobalKey);
   window.removeEventListener("resize", syncTopbarHeight);
   if (typeof updaterCleanup === 'function') updaterCleanup();
@@ -6206,10 +6308,15 @@ onUnmounted(() => {
         </button>
       </div>
 
-      <!-- “更多”：收起来的项。有收起项时才出现 —— 没收起就一个多余按钮都不加。 -->
+      <!-- “更多”：收起来的项。有收起项时才出现 —— 没收起就一个多余按钮都不加。
+           2026-12-03：它**留在 nav 里**（窄屏是横排、原本就正常），宽屏用
+           `position: sticky; bottom: 0` 钉在侧栏可视区底部 —— 上一版把它移到 nav 外，
+           结果窄屏横向顶栏被挤爆（导航整排被压成 0 宽），所以改回结构、只改定位。
+           下拉本身已 Teleport 到 body（原因见下方注释）。 -->
       <div v-if="navMoreCount" class="tab-group tab-more" role="group" aria-label="更多" title="更多">
         <span class="tab-group-title">更多</span>
         <button class="tab-drawer" :class="{ active: navMoreOpen }"
+                aria-haspopup="true" :aria-expanded="navMoreOpen ? 'true' : 'false'"
                 :title="'还有 ' + navMoreCount + ' 个页签收着（在“设置 → 外观与更新 → 导航布局”里能放回来）'"
                 @click="navMoreOpen = !navMoreOpen">
           更多<span class="badge">{{ navMoreCount }}</span>
@@ -6217,21 +6324,27 @@ onUnmounted(() => {
       </div>
     </nav>
 
-    <!-- “更多”的下拉：绝对定位覆盖，不占导航行高 -->
-    <div v-if="navMoreOpen && navMoreCount" class="nav-more-pop" @click.self="navMoreOpen = false">
-      <div class="nav-more-inner">
-        <div v-for="g in navMoreGroups" :key="g.id" class="nav-more-group">
-          <div class="nav-more-title">{{ g.label }}</div>
-          <button v-for="it in g.items" :key="it.id"
-                  :class="{ active: tab === it.id }"
-                  @click="switchTabFromMore(it.id)">{{ it.label }}</button>
-        </div>
-        <div class="nav-more-foot">
-          <button class="mini" @click="resetNavLayout">恢复默认导航</button>
-          <span class="meta">顺序与收起在“设置 → 外观与更新 → 导航布局”里改</span>
+    <!-- “更多”的下拉：Teleport 到 body。
+         ⚠ 不能留在 `.topbar` 里：宽屏下 `.topbar` 有 `overflow-y:auto` +
+         `backdrop-filter`，后者给 fixed 后代造了包含块、前者把超出 216px 的部分裁掉 ——
+         实测弹层 rect 存在（166×430）但**一个像素都不画**（2026-12-03 截图复核）。
+         挂到 body 后不再受侧栏裁剪，宽/窄屏各自用 CSS 定位。 -->
+    <Teleport to="body">
+      <div v-if="navMoreOpen && navMoreCount" class="nav-more-pop" @click.self="navMoreOpen = false">
+        <div class="nav-more-inner">
+          <div v-for="g in navMoreGroups" :key="g.id" class="nav-more-group">
+            <div class="nav-more-title">{{ g.label }}</div>
+            <button v-for="it in g.items" :key="it.id"
+                    :class="{ active: tab === it.id }"
+                    @click="switchTabFromMore(it.id)">{{ it.label }}</button>
+          </div>
+          <div class="nav-more-foot">
+            <button class="mini" @click="resetNavLayout">恢复默认导航</button>
+            <span class="meta">顺序与收起在“设置 → 外观与更新 → 导航布局”里改</span>
+          </div>
         </div>
       </div>
-    </div>
+    </Teleport>
     <!-- 顶栏右侧的“下一步”（2026-11-11，作者要的方案 A）：原来是一条横贯全宽的紫色横幅，
          占一整行、还和 Agent 徽标说同一件事。收成这里一个按钮，完整说明进 title。 -->
     <div v-if="nextAction && !isRunning" class="next-inline">
@@ -6264,7 +6377,7 @@ onUnmounted(() => {
             :title="latestDocx ? ('用系统默认程序打开最新 Word 成品：' + latestDocx)
                             : '还没有成品 —— 阶段 7 导出 Word 之后这里才能点'">📕 成品</button>
     <button class="mini" @click="runRemedy" title="一键补救：检测问题并给出修复建议">🩹 补救</button>
-    <button class="mini" @click="openRunLog" title="运行日志（nf_api / 流水线输出尾部）—— 排障第一入口">📋 日志</button>
+    <button class="mini" @click="openRunLog" title="运行日志（本机服务与流水线的输出尾部）—— 排障第一入口">📋 日志</button>
     <button class="mini global-refresh-btn" @click="globalRefresh" title="全局刷新（所有页签数据）">↻ 刷新</button>
     </div><!-- /tools-grid -->
     <div v-if="agentMode" class="agent-mode-badge" title="外部协作已开启：运行由外部驱动；要手动运行请到“设置 → 外部协作”关闭">外部驱动</div>
@@ -6516,58 +6629,14 @@ onUnmounted(() => {
                      @dismiss="dismissGuide" @go="onboardingGo"
                      @help="openHelp" @agent="openAgentConnect" />
 
-    <!-- 重看引导按钮（非冷启动或引导已关闭时显示） -->
-    <div v-if="tab === 'pipeline' && state && !showGuide" style="margin-bottom: 8px;">
-      <button class="mini" @click="reopenGuide" title="重新查看上手引导">📖 重看引导</button>
-    </div>
 
     <!-- 2026-11-24：这里原来常驻一条“Agent 模式 / 外部协作”横幅 + 可展开的权限清单。
          作者：“连那个横幅都可以永远不存在了，何必多此一举？” —— 开关与权限清单都在
          “设置 → 外部协作”里（同一件事只留一个入口），流水线页只留锁定事实：
          运行类按钮禁用时的 title 与顶栏“外部驱动”徽标会说明原因。 -->
-    <!-- 自检卡（2026-11-24）：能不能跑，试一章就知道 ------------------------------
-         体检（零 token）→ 试写一章（一次调用）→ 收据（零 token）。
-         存在的理由：作者不会去看 progress.json / runs.db，结论必须出现在这里。 -->
-    <section v-if="tab === 'pipeline' && state" class="card selftest-card span-12" data-ob="selftest">
-      <div class="card-head">
-        <h3>能不能跑？试一章就知道</h3>
-        <span v-if="selftest.pre && selftest.pre.can_run" class="pill st-done">可以跑</span>
-        <span v-else-if="selftest.pre" class="pill st-gate">还差几项</span>
-        <UiButton  :disabled="selftest.loading || isRunning" @click="loadSelftest">
-          {{ selftest.loading ? "体检中…" : "重新体检" }}
-        </UiButton>
-      </div>
-      <div v-if="selftest.error" class="empty" style="color: var(--bad)">{{ selftest.error }}</div>
-      <div v-else-if="!selftest.pre" class="empty">体检中…</div>
-      <template v-else>
-        <div class="st-list">
-          <div v-for="it in selftest.pre.items" :key="it.key" class="st-row">
-            <span class="st-dot" :class="it.ok ? 'ok' : (it.level === 'block' ? 'bad' : 'warn')"></span>
-            <span class="st-label">{{ it.label }}</span>
-            <span class="st-detail">{{ it.detail }}</span>
-          </div>
-        </div>
-        <div class="st-act">
-          <button class="mini fq-run" :disabled="isRunning || !selftest.pre.can_run"
-                  @click="runSelftestChapter">
-            {{ selftest.running ? "试写中…" : "试写一章（1 次调用）" }}
-          </button>
-          <span class="meta">{{ selftest.pre.hint }}</span>
-        </div>
-        <div v-if="selftest.note" class="meta" style="margin-top: 6px;">{{ selftest.note }}</div>
-        <div v-if="selftest.receipt" class="st-receipt" :class="'lv-' + (selftest.receipt.verdict.level || 'none')">
-          <div class="st-verdict">{{ selftest.receipt.verdict.text }}</div>
-          <div class="meta" v-if="selftest.receipt.file && selftest.receipt.file.hanzi">
-            正文 {{ selftest.receipt.file.path }} · {{ selftest.receipt.file.title }} ·
-            {{ fmtTok(selftest.receipt.file.hanzi) }} 汉字
-          </div>
-          <div class="meta" v-if="selftest.receipt.run">
-            DSH 调用 {{ selftest.receipt.dsh_calls }} 次<template
-              v-if="selftest.receipt.duration_sec"> · 耗时 {{ Math.floor(selftest.receipt.duration_sec / 60) }} 分 {{ selftest.receipt.duration_sec % 60 }} 秒</template>
-          </div>
-        </div>
-      </template>
-    </section>
+    <!-- 自检卡（2026-11-24 → 2026-12-03 折叠）：作者原话“这本来就是一个几乎永远
+         用不到的东西，却放在最顶上”。现在默认收起、沉到页尾，作为“高级检查”；
+         结论仍由 /selftest/preflight 给，数据与入口一个都没少（见本页末尾）。 -->
 
     <!-- 流水线状态卡片：当前状态 + 下一步 + 实时进度 -->
     <section v-if="tab === 'pipeline' && state" class="card pipeline-status span-12">
@@ -6576,49 +6645,69 @@ onUnmounted(() => {
         <span v-if="isRunning" class="pill st-running">运行中</span>
         <span v-else-if="pendingGates.length" class="pill st-gate">待审批 {{ pendingGates.length }}</span>
         <span v-else-if="allDone" class="pill st-done">全部完成</span>
+        <button v-else-if="selftestBlocks" type="button" class="pill st-rej pill-btn"
+                title="展开页尾的高级检查，看是哪几项、为什么拦路" @click="openAdvancedCheck">
+          {{ selftestBlocks }} 项待处理 · 查看
+        </button>
+        <span v-else-if="selftestWarns" class="pill st-gate">{{ selftestWarns }} 项提醒</span>
         <span v-else class="pill st-pending">准备就绪</span>
       </div>
       <div class="ps-grid">
-        <div class="ps-item">
-          <span class="ps-label">当前阶段</span>
-          <span class="ps-value">{{ currentStageText }}</span>
+        <div class="ps-group">
+          <div class="ps-item">
+            <span class="ps-label">当前阶段</span>
+            <span class="ps-value">{{ currentStageText }}</span>
+            <span v-if="selftestBlocks" class="ps-sub">页尾“高级检查”里有 {{ selftestBlocks }} 项拦路</span>
+            <span v-else-if="selftestWarns" class="ps-sub">{{ selftestWarns }} 项提醒，不拦路</span>
+          </div>
+          <div class="ps-item">
+            <span class="ps-label">下一步</span>
+            <span class="ps-value">{{ nextAction ? nextAction.label : '（已完成）' }}</span>
+            <span class="ps-sub">{{ nextAction ? nextAction.hint : '七阶段都跑完了，可以出成品' }}</span>
+          </div>
         </div>
-        <div class="ps-item">
-          <span class="ps-label">下一步</span>
-          <span class="ps-value">{{ nextAction ? nextAction.label : '（已完成）' }}</span>
-        </div>
-        <div class="ps-item">
-          <span class="ps-label">预计费用</span>
-          <span class="ps-value">
-            <!-- 2026-11-06 修：这一格原来显示 nextAction.hint（"审批门：看过生成的文件再放行"）——
-                 那是“下一步”的说明，不是钱。现在只放**真预估**：
-                 勾选条已算过就用它（/estimate 同源），否则退“按已完成阶段均值估的剩余”，
-                 两者都没有就明说没有，不拿别的字段顶。 -->
-            <template v-if="quickEstLoading">预估中…</template>
-            <template v-else-if="quickEstData">
-              {{ fmtYuan(quickEstData.totals.cost_yuan) }}
-              <span class="meta">（勾选 {{ quickStages.length }} 件）</span>
-            </template>
-            <template v-else-if="estimatedRemainingCost">约 ¥{{ estimatedRemainingCost }}
-              <span class="meta">（按已完成阶段均值估）</span>
-            </template>
-            <template v-else>未估算</template>
-          </span>
-        </div>
-        <div class="ps-item">
-          <span class="ps-label">累计花费</span>
-          <span class="ps-value">{{ fmtYuan(state.cost.spent_yuan) }} / {{ fmtYuan(state.cost.limit_yuan) }}</span>
-        </div>
-        <!-- token 级熔断（hermes 下金额恒 0，真正的止烧闸门是 token）：不显示就等于让用户盲调阈值 -->
-        <div class="ps-item" v-if="state.budget && state.budget.token_limit">
-          <span class="ps-label">token 用量上限</span>
-          <span class="ps-value" :class="{ 'bad-val': (state.budget.token_pct || 0) >= 70 }">
-            <template v-if="!state.budget.token_limit.enabled">未启用</template>
-            <template v-else>
-              {{ fmtTok(state.budget.tokens_used) }} / {{ fmtTok(state.budget.token_limit.max_total_tokens) }}
-              <span class="meta" v-if="state.budget.token_pct !== null">（{{ state.budget.token_pct }}%）</span>
-            </template>
-          </span>
+        <div class="ps-group ps-group-num">
+          <div class="ps-item">
+            <span class="ps-label">预计消耗</span>
+            <span class="ps-value">
+              <!-- 2026-12-03：订阅引擎下金额恒 0（不是算错）。所以这一格改说 token ——
+                   真正的计量单位；勾选过阶段就用 /estimate 的同源数字，没有就明说未估算。 -->
+              <template v-if="quickEstLoading">预估中…</template>
+              <template v-else-if="quickEstData">
+                约 {{ fmtTokShort(quickEstData.totals.tokens_in + quickEstData.totals.tokens_out) }} token
+              </template>
+              <template v-else-if="estimatedRemainingCost && !subscriptionEngine">
+                约 ¥{{ estimatedRemainingCost }}
+                <span class="meta">（按已完成阶段均值估）</span>
+              </template>
+              <template v-else>未估算</template>
+            </span>
+            <span v-if="quickEstData && !quickEstLoading" class="ps-sub"
+                  :title="'入 ' + fmtTok(quickEstData.totals.tokens_in) + ' / 出 ' + fmtTok(quickEstData.totals.tokens_out)">
+              {{ quickStages.length }} 道已选
+            </span>
+            <span v-else class="ps-sub">勾选上方阶段后自动估算</span>
+          </div>
+          <div class="ps-item">
+            <span class="ps-label">累计调用</span>
+            <span class="ps-value">
+              <template v-if="subscriptionEngine">{{ state.cost.calls }} 次</template>
+              <template v-else>{{ fmtYuan(state.cost.spent_yuan) }} / {{ fmtYuan(state.cost.limit_yuan) }}</template>
+            </span>
+            <span v-if="!subscriptionEngine" class="ps-sub">本轮累计</span>
+          </div>
+          <!-- token 级熔断（订阅引擎下金额恒 0，真正的止烧闸门是 token）：不显示就等于让用户盲调阈值 -->
+          <div class="ps-item" v-if="state.budget && state.budget.token_limit">
+            <span class="ps-label">token 用量上限</span>
+            <span class="ps-value" :class="{ 'bad-val': (state.budget.token_pct || 0) >= 70 }">
+              <template v-if="!state.budget.token_limit.enabled">未启用</template>
+              <template v-else>
+                {{ fmtTok(state.budget.tokens_used) }} / {{ tokenLimitShort }}
+                <span class="meta" v-if="state.budget.token_pct !== null">（{{ state.budget.token_pct }}%）</span>
+              </template>
+            </span>
+            <span class="ps-sub">{{ subscriptionEngine ? "可手动设置，仅供参考" : "本 run 累计" }}</span>
+          </div>
         </div>
       </div>
       <div v-if="isRunning" class="ps-progress">
@@ -6650,31 +6739,53 @@ onUnmounted(() => {
              和顶栏同一个动作（只重读状态，不重跑任何阶段）。 -->
         <UiButton  @click="globalRefresh"
                 title="重新读一遍阶段状态 / 成本 / 徽标；不重跑任何阶段">↻ 刷新状态</UiButton>
-        <UiButton  @click="paletteOpen = true" title="Ctrl+K 搜索所有操作">⌘K 命令面板</UiButton>
-        <UiButton  @click="toggleInterveneHistory"
-                title="插话记录：什么时候登记过什么、哪一章用掉的（用完即删，只有这里查得到）">
-          {{ interveneHistOpen ? "收起插话记录" : "插话记录" }}
-        </UiButton>
-        <UiButton  @click="helpOpen = true" title="快捷键说明">? 快捷键</UiButton>
+        <!-- 2026-12-05：标题行原来并排 4 枚同权按钮（刷新状态 / Ctrl+K 命令面板 /
+             插话记录 / ? 快捷键），作者列为“已知未改”。低频的三枚 + 页面顶端那个
+             孤零零的“📖 重看引导”一起收进“更多 ▾”：标题行只留他点名要的“刷新状态”。
+             功能一个不少 —— 这只是换入口，Ctrl+K / ? / 插话记录都还在菜单里。 -->
+        <details ref="moreMenu" class="fq-auto-menu">
+          <summary class="mini" title="命令面板 / 插话记录 / 快捷键 / 重看引导">更多 ▾</summary>
+          <div class="fq-menu">
+            <button type="button" class="fq-menu-item" @click="moreMenuPick('palette')">
+              <b>Ctrl+K 命令面板</b>
+              <span>搜索所有操作；键盘 Ctrl+K 亦然</span>
+            </button>
+            <button type="button" class="fq-menu-item" @click="moreMenuPick('intervene')">
+              <b>{{ interveneHistOpen ? "收起插话记录" : "插话记录" }}</b>
+              <span>什么时候登记过什么、哪一章用掉的（用完即删，只有这里查得到）</span>
+            </button>
+            <button type="button" class="fq-menu-item" @click="moreMenuPick('help')">
+              <b>? 快捷键</b>
+              <span>Ctrl+K / ? / 数字键各管什么</span>
+            </button>
+            <button v-if="!showGuide" type="button" class="fq-menu-item" @click="moreMenuPick('guide')">
+              <b>📖 重看引导</b>
+              <span>重新走一遍上手引导（已关掉时才在这里）</span>
+            </button>
+          </div>
+        </details>
       </div>
 
-      <div class="flow-steps">
+      <!-- 阶段条只读（2026-12-03 B′）：状态就是状态，不再兼任选择。
+           要选运行哪几道，用下面“选择阶段”的弹层；两者不共用同一枚胶囊。 -->
+      <div class="flow-steps" aria-label="阶段进度">
         <template v-for="(s, i) in stageList" :key="s.stage">
-          <button class="flow-step"
-                  :class="{ done: s.status === 'done', cur: nextAction && nextAction.stage === s.stage, bad: s.status === 'failed' || s.status === 'rejected', skip: s.skipped }"
-                  :title="(s.rejected ? '打回原因：' + s.rejected : STAGE_NAMES[s.stage]) + '（点击可设为快速运行目标）'"
-                  @click="quickStages = [s.stage]">
+          <span class="flow-step"
+                :class="{ done: s.status === 'done', cur: nextAction && nextAction.stage === s.stage, bad: s.status === 'failed' || s.status === 'rejected', skip: s.skipped }"
+                :title="(s.rejected ? '打回原因：' + s.rejected : STAGE_NAMES[s.stage]) + '（' + statusBadge(s.status) + '）'">
             <span class="fs-no">{{ s.status === 'done' ? '✓' : s.stage }}</span>
             <span class="fs-name">{{ STAGE_NAMES[s.stage] }}</span>
-          </button>
+          </span>
           <span v-if="i < stageList.length - 1" class="fs-arrow">›</span>
         </template>
       </div>
 
       <div class="flow-next">
-        <span class="meta">下一步</span>
-        <b>{{ nextAction ? nextAction.label : '（七阶段已完成，可生成成品或导出）' }}</b>
-        <span class="meta">{{ nextAction ? nextAction.hint : '' }}</span>
+        <div class="fq-next-main">
+          <span class="meta">下一步</span>
+          <b>{{ nextAction ? nextAction.label : '（七阶段已完成，可生成成品或导出）' }}</b>
+          <span class="meta" v-if="nextAction && nextAction.hint">· {{ nextAction.hint }}</span>
+        </div>
         <span class="spacer"></span>
         <UiButton variant="primary"  :disabled="isRunning || !nextAction || nextRunLocked"
                 data-ob="flow-run"
@@ -6684,21 +6795,27 @@ onUnmounted(() => {
         <!-- 2026-11-24：把“自动跑”和“其它动作”用一条细竖线隔开 ——
              一行 5 个按钮时，光靠 mini 的大小分不出哪一簇是“怎么跑”、哪一簇是“别的”。 -->
         <span class="fq-div"></span>
-        <!-- 2026-11-21（作者拍板“都留，各加一行说明”）：两个按钮只差“是否实时输出”，
-             名字本身读不出来 —— 每个下面挂一行灰字，把差别写在脸上。 -->
-        <div class="flow-auto">
-          <UiButton  :disabled="isRunning || agentRunLocked" @click="runPipelineFull"
-                  :title="agentRunLocked ? AGENT_LOCK_HINT : '从第一个未完成阶段跑到审批门'">全自动</UiButton>
-          <span class="flow-auto-hint">跑到审批门就停，不显示过程</span>
-        </div>
-        <div class="flow-auto">
-          <UiButton  :disabled="isRunning || agentRunLocked" @click="runPipelineStreamFull"
-                  :title="agentRunLocked ? AGENT_LOCK_HINT : '全自动 + 实时流式输出（可暂停/中断）'">流式全自动</UiButton>
-          <span class="flow-auto-hint">同上，边跑边显示，可随时暂停</span>
-        </div>
-        <UiButton  :disabled="isRunning || agentRunLocked" @click="runPublish"
+        <!-- 2026-12-03 第三版（作者：“依然丑，等于没修”）：
+             两个自动跑按钮 + 一行说明，怎么排都是“按钮在上、文字在下”。
+             改成一个下拉：平时只占一枚按钮，两个模式的差别写在菜单项里。 -->
+        <details ref="autoMenu" class="fq-auto-menu">
+          <summary class="mini" :class="{ 'fq-menu-idle': isRunning || agentRunLocked }">自动跑 ▾</summary>
+          <div class="fq-menu">
+            <button type="button" class="fq-menu-item" :disabled="isRunning || agentRunLocked"
+                    @click="pickAutoRun(false)">
+              <b>全自动</b>
+              <span>从第一个未完成阶段跑到审批门就停，不显示过程</span>
+            </button>
+            <button type="button" class="fq-menu-item" :disabled="isRunning || agentRunLocked"
+                    @click="pickAutoRun(true)">
+              <b>流式全自动</b>
+              <span>同上，边跑边显示，可随时暂停</span>
+            </button>
+          </div>
+        </details>
+        <UiButton :disabled="isRunning || agentRunLocked" @click="runPublish"
                 :title="agentRunLocked ? AGENT_LOCK_HINT : '生成最终 Word 全书'">📄 Word 成品</UiButton>
-        <UiButton  @click="openSettingEdit" title="暂停流水线并编辑设定集（不影响已完成章节）">✏️ 中途改设定</UiButton>
+        <UiButton @click="openSettingEdit" title="暂停流水线并编辑设定集（不影响已完成章节）">✏️ 中途改设定</UiButton>
       </div>
 
       <!-- 单章字数（2026-11-03，作者第 10 条）：最高频的流水线界面必须有入口。
@@ -6713,63 +6830,89 @@ onUnmounted(() => {
         <input class="words-num" type="number" min="500" max="30000" step="100"
                v-model.number="targetWords.form.high" :disabled="targetWords.busy"
                title="单章字数上限：超过会被压回来" />
-        <span class="meta">字</span>
+        <span class="meta">个汉字</span>
         <UiButton  :disabled="targetWords.busy || targetWords.loading"
                 @click="saveTargetWords"
                 title="保存后，下一次写作与校验立即按新标准（总量仍由章数控制）">保存</UiButton>
         <span v-if="targetWords.msg" class="meta words-msg"
               :class="{ bad: !targetWords.ok }">{{ targetWords.msg }}</span>
         <span class="spacer"></span>
-        <span class="meta">要一章不少于 8000 汉字 → 下限填 8000</span>
+        <!-- 2026-12-05：口径从“字数”改成“汉字数” —— 判定只数汉字（utils/word_count.py），
+             写“字”会让作者按含标点理解，目标比判定天生高四分之一。 -->
+        <span class="meta">例如：需要一章不少于 8000 个汉字（只数汉字，标点不算），将下限设为 8000。</span>
       </div>
 
       <div class="flow-quick">
         <div class="fq-head">
-          <span class="meta">快速运行</span>
-          <span class="meta fq-tip">勾几件跑几件；不改上面“下一步”的判定</span>
-        </div>
-        <div class="fq-row">
-        <!-- 活一 自由模式：单选下拉 → 勾选条（勾几件跑几件） -->
-        <span class="qstage-group">
-          <button v-for="s in stageList" :key="'q' + s.stage"
-                  class="mini qstage" :class="{ on: quickStages.includes(s.stage) }"
-                  :disabled="isRunning"
-                  :title="s.stage + '·' + (STAGE_NAMES[s.stage] || '') + '（' + statusBadge(s.status) + '）—— 点击勾选/取消'"
-                  @click="toggleQuickStage(s.stage)">
-            {{ s.stage }}·{{ STAGE_NAMES[s.stage] }}
+          <span class="fq-title">灵活运行</span>
+          <span class="fq-tip">要跑不连续的几道（例如只跑 3 和 5），点“选择阶段”勾；只跑一段就直接用上面的“执行下一步”</span>
+          <span class="spacer"></span>
+          <button type="button" class="mini" :class="{ on: stagePickOpen }"
+                  @click="stagePickOpen = !stagePickOpen">
+            {{ stagePickOpen ? "收起选择" : "选择阶段" }}<template
+              v-if="!stagePickOpen && quickStages.length">（已选 {{ quickStages.length }} 道）</template>
           </button>
-        </span>
         </div>
+
+        <div v-if="stagePickOpen" class="stage-picker">
+          <div class="sp-grid">
+            <label v-for="s in stageList" :key="'sp' + s.stage" class="sp-item"
+                   :class="{ on: quickStages.includes(s.stage) }">
+              <input type="checkbox" :checked="quickStages.includes(s.stage)"
+                     @change="toggleQuickStage(s.stage)" />
+              <span class="sp-no">{{ s.stage }}</span>
+              <span class="sp-name">{{ STAGE_NAMES[s.stage] }}</span>
+              <span class="sp-state" :class="'sp-' + s.status">{{ statusBadge(s.status) }}</span>
+            </label>
+          </div>
+          <div class="sp-foot">
+            <label class="sp-range">
+              从第
+              <select v-model.number="rangeFrom" @change="pickFrom(rangeFrom)">
+                <option v-for="n in stageList" :key="'r' + n.stage" :value="n.stage">{{ n.stage }}</option>
+              </select>
+              阶段往后全选
+            </label>
+            <span class="sp-count">已选 {{ quickStages.length }} 道</span>
+            <span class="spacer"></span>
+            <button type="button" class="mini" @click="quickStages = []">清空</button>
+            <button type="button" class="mini" @click="stagePickOpen = false">收起</button>
+          </div>
+        </div>
+
         <div class="fq-row fq-tools">
-        <select v-model="comboPick" class="model-select combo-sel"
-                @change="applyCombo" title="常用工序组合：选中即回填勾选">
-          <option value="">组合…</option>
-          <option v-for="c in stageCombos" :key="c.name" :value="c.name">
-            {{ c.name }}（{{ c.stages.join(",") }}）
-          </option>
-        </select>
-        <input v-model="comboName" class="combo-name" placeholder="组合名"
-               title="给当前这组勾选取个名字，下次一键回填"
-               @keyup.enter="saveCombo" />
-        <UiButton  :disabled="!quickStages.length" @click="saveCombo"
-                title="把当前勾选存为组合（存在本机浏览器里）">存组合</UiButton>
-        <UiButton  :disabled="!comboPick" @click="removeCombo"
-                title="删除所选组合">删除</UiButton>
-        <span class="spacer"></span>
-        <span class="flow-est" :class="{ warn: quickEstData?.budget?.exceeds }">
-          <template v-if="!quickStages.length">—</template>
-          <template v-else-if="quickEstLoading">预估中…</template>
-          <template v-else-if="quickEstData">
-            {{ quickStages.length }} 件 · 预计 {{ fmtTok(quickEstData.totals.tokens_in) }} in / {{ fmtTok(quickEstData.totals.tokens_out) }} out
-            · {{ fmtYuan(quickEstData.totals.cost_yuan) }}
-            <span v-if="quickEstData.budget?.exceeds">⚠ 跑完将超预算</span>
-          </template>
-          <template v-else-if="quickEstError">预估不可用（仍可运行）：{{ quickEstError }}</template>
-          <template v-else>—</template>
-        </span>
-        <UiButton  :disabled="isRunning || !quickStages.length" @click="loadQuickEstimate">重估</UiButton>
-        <button class="mini fq-run" :disabled="isRunning || !quickStages.length || agentRunLocked"
-                :title="agentRunLocked ? AGENT_LOCK_HINT : ''" @click="runQuickStage">▶ 运行所选工序</button>
+          <span class="flow-est" :class="{ warn: quickEstData?.budget?.exceeds }">
+            <template v-if="!quickStages.length">未选择阶段</template>
+            <template v-else-if="quickEstLoading">预估中…</template>
+            <template v-else-if="quickEstData">
+              已选 {{ quickStages.length }} 道 · 预计 {{ fmtTok(quickEstData.totals.tokens_in) }} 入 / {{ fmtTok(quickEstData.totals.tokens_out) }} 出
+              <span v-if="!subscriptionEngine"> · {{ fmtYuan(quickEstData.totals.cost_yuan) }}</span>
+              <span v-if="quickEstData.budget?.exceeds">⚠ 跑完将超预算</span>
+            </template>
+            <template v-else-if="quickEstError">预估不可用（仍可运行）：{{ quickEstError }}</template>
+            <template v-else>未选择阶段</template>
+          </span>
+          <span class="spacer"></span>
+          <span class="fq-combo">
+            <select v-model="comboPick" class="model-select combo-sel"
+                    @change="applyCombo" title="常用工序组合：选中即回填勾选">
+              <option value="">组合…</option>
+              <option v-for="c in stageCombos" :key="c.name" :value="c.name">
+                {{ c.name }}（{{ c.stages.join(",") }}）
+              </option>
+            </select>
+            <input v-model="comboName" class="combo-name" placeholder="组合名"
+                   title="给当前这组勾选取个名字，下次一键回填"
+                   @keyup.enter="saveCombo" />
+            <UiButton :disabled="!quickStages.length" @click="saveCombo"
+                    title="把当前勾选存为组合（存在本机浏览器里）">存组合</UiButton>
+            <UiButton :disabled="!comboPick" @click="removeCombo"
+                    title="删除所选组合">删除</UiButton>
+          </span>
+          <UiButton :disabled="isRunning || !quickStages.length" @click="loadQuickEstimate">重估</UiButton>
+          <button class="mini fq-run" :disabled="isRunning || !quickStages.length || agentRunLocked"
+                  :title="agentRunLocked ? AGENT_LOCK_HINT : '只跑勾选的阶段；不改变上面的“下一步”判定'"
+                  @click="runQuickStage">▶ 运行所选</button>
         </div>
       </div>
     </section>
@@ -6927,12 +7070,80 @@ onUnmounted(() => {
             <UiButton  @click="openArtifact(a.path)">打开</UiButton>
           </template>
         </div>
-        <div class="meta">
-          <div>预算: {{ fmtYuan(state.cost.spent_yuan) }} / {{ fmtYuan(state.cost.limit_yuan) }}</div>
-          <div>记账笔数: {{ state.cost.calls }}（估算 {{ state.cost.estimated_entries }}）</div>
-        </div>
+        <!-- 2026-12-03：预算/调用笔数已在上面“当前状态”卡里说过一次，
+             这里再来一遍就是同一句话印两处 —— 删掉，不重复。 -->
       </div>
     </section>
+
+    <!-- 高级检查（自检卡，2026-12-03 折叠并沉底）：
+         作者原话“那本来就是一个几乎永远用不到的东西，却放在最顶上”。
+         默认收起，只有跑不动、怀疑环境时才展开；结论（能不能跑 / 试写一章 / 收据）
+         一样不少，只是不再挡在每天要看的流水线前面。 -->
+    <details v-if="tab === 'pipeline' && state" ref="advCheck"
+             class="card selftest-card span-12 advanced-check" data-ob="selftest">
+      <summary class="ac-head">
+        <span class="ac-caret">▸</span>
+        <h3>高级检查 · 试跑章节</h3>
+        <span v-if="selftest.pre && selftest.pre.can_run" class="pill st-done">可以跑</span>
+        <span v-else-if="selftestBlocks" class="pill st-rej">{{ selftestBlocks }} 项阻塞</span>
+        <span v-else-if="selftestWarns" class="pill st-gate">{{ selftestWarns }} 项提醒</span>
+        <span class="ac-note">试跑仅用于测试流水线可用性，会产生真实调用，若运行正常无需启动。</span>
+      </summary>
+      <div class="ac-body">
+        <div class="ac-tools">
+          <UiButton  :disabled="selftest.loading || isRunning" @click="loadSelftest">
+            {{ selftest.loading ? "体检中…" : "重新体检" }}
+          </UiButton>
+        </div>
+        <div v-if="selftest.error" class="empty st-empty-bad">{{ selftest.error }}</div>
+        <div v-else-if="!selftest.pre" class="empty">体检中…</div>
+        <template v-else>
+          <div class="st-list">
+            <div v-for="it in selftestIssues" :key="'i' + it.key" class="st-row"
+                 :class="'lv-' + (it.level === 'block' ? 'block' : 'warn')">
+              <span class="st-dot" :class="it.level === 'block' ? 'bad' : 'warn'"></span>
+              <span class="st-label">{{ it.label }}</span>
+              <span class="st-detail">{{ it.detail }}</span>
+              <span class="st-tag">{{ it.level === 'block' ? '必须解决' : '建议处理' }}</span>
+            </div>
+            <button v-if="selftestReady.length" type="button" class="st-ok-line"
+                    :title="showReady ? '收起已就绪项' : '展开已就绪项'"
+                    @click="showReady = !showReady">
+              <span class="st-dot ok"></span>
+              环境就绪 {{ selftestReady.length }} 项
+              <span class="st-ok-names">{{ selftestReadyNames }}</span>
+              <span class="st-ok-toggle">{{ showReady ? "收起" : "展开" }}</span>
+            </button>
+            <template v-if="showReady">
+              <div v-for="it in selftestReady" :key="'r' + it.key" class="st-row st-row-ok">
+                <span class="st-dot ok"></span>
+                <span class="st-label">{{ it.label }}</span>
+                <span class="st-detail">{{ it.detail }}</span>
+              </div>
+            </template>
+          </div>
+          <div class="st-act">
+            <button class="mini fq-run" :disabled="isRunning || !selftest.pre.can_run"
+                    @click="runSelftestChapter">
+              {{ selftest.running ? "试写中…" : "试写一章（1 次调用）" }}
+            </button>
+            <span class="meta">{{ selftest.pre.hint }}</span>
+          </div>
+          <div v-if="selftest.note" class="meta" style="margin-top: 6px;">{{ selftest.note }}</div>
+          <div v-if="selftest.receipt" class="st-receipt" :class="'lv-' + (selftest.receipt.verdict.level || 'none')">
+            <div class="st-verdict">{{ selftest.receipt.verdict.text }}</div>
+            <div class="meta" v-if="selftest.receipt.file && selftest.receipt.file.hanzi">
+              正文 {{ selftest.receipt.file.path }} · {{ selftest.receipt.file.title }} ·
+              {{ fmtTok(selftest.receipt.file.hanzi) }} 汉字
+            </div>
+            <div class="meta" v-if="selftest.receipt.run">
+              DSH 调用 {{ selftest.receipt.dsh_calls }} 次<template
+                v-if="selftest.receipt.duration_sec"> · 耗时 {{ Math.floor(selftest.receipt.duration_sec / 60) }} 分 {{ selftest.receipt.duration_sec % 60 }} 秒</template>
+            </div>
+          </div>
+        </template>
+      </div>
+    </details>
 
     <!-- 章节 -->
     <section v-if="tab === 'chapters'" class="card">
@@ -9737,19 +9948,28 @@ onUnmounted(() => {
   </div>
 
   <!-- 初始化向导（C1） -->
-  <div v-if="showInitWizard" class="drawer-mask">
-    <div class="dialog" style="width: min(560px, 92vw);">
-      <h3>项目初始化向导</h3>
+  <div v-if="showInitWizard" class="drawer-mask" @click.self="closeInitWizard">
+    <div class="dialog init-dlg" style="width: min(560px, 92vw);" role="dialog" aria-modal="true"
+         aria-labelledby="init-dlg-title">
+      <div class="init-dlg-head">
+        <h3 id="init-dlg-title" style="margin:0;">项目初始化向导</h3>
+        <span class="spacer"></span>
+        <!-- 2026-12-03：作者点名“关不掉，没有任何关闭或叉叉按钮”。
+             关闭是**允许**的：书名/章数在“设置 → 项目”里还能填（本文件 9182 行原本就这么写）。
+             不能关的模态只会在用户还没想好书名时把人卡死在首屏。 -->
+        <button class="init-close" aria-label="关闭初始化向导" title="关闭（稍后可在“设置 → 项目”里填）"
+                @click="closeInitWizard">✕</button>
+      </div>
       <div class="meta" style="margin-bottom: 12px;">
         首次使用绒花墨坊，请先配置书籍基本信息。所有设置后续可在“设置”页修改。
       </div>
       <div class="art-row" style="margin: 8px 0;">
         <span class="art-label">书名 *</span>
-        <input v-model="initBookName" class="text-input" placeholder="如：示例书名" />
+        <input v-model="initBookName" class="text-input" style="flex:1; min-width:0;" placeholder="如：示例书名" />
       </div>
       <div class="art-row" style="margin: 8px 0;">
         <span class="art-label">类型</span>
-        <select v-model="initBookType" class="model-select">
+        <select v-model="initBookType" class="model-select" style="flex:0 0 160px; max-width:160px;">
           <option>奇幻</option>
           <option>科幻</option>
           <option>都市</option>
@@ -9761,27 +9981,36 @@ onUnmounted(() => {
       </div>
       <div class="art-row" style="margin: 8px 0;">
         <span class="art-label">章节数 *</span>
-        <input v-model.number="initChapters" type="number" min="1" max="999" class="text-input" style="width: 100px;" />
+        <input v-model.number="initChapters" type="number" min="1" max="999" class="text-input" style="width: 120px;" />
       </div>
       <div class="art-row" style="margin: 8px 0; align-items: flex-start;">
         <span class="art-label">运行引擎</span>
-        <div style="flex: 1;">
+        <div style="flex: 1; min-width: 0;">
           <!-- 2026-11-26：direct / hermes 两项已随 F8 删除后仍留在这里 ——
-               选了会写出一个“下次启动必报 ERROR”的 engine 值。现在只留生效的两项。 -->
-          <select v-model="initEngine" class="model-select">
-            <option value="dsh">DSH 后台执行（推荐，走订阅）—— 由你的 DeepSeek Harness 在后台跑，模型与凭据都用桌面端那套</option>
-            <option value="self">只出任务书 —— 零 token，不调模型，任务书交外部执行</option>
+               选了会写出一个“下次启动必报 ERROR”的 engine 值。现在只留生效的两项。
+               2026-12-03：选项文案原来有 50 多字，原生 select 会把选中项**整段画到框外**
+               （作者截图里的“超出边框的超长条条”）。这里只留短名，解释放到下面一行。 -->
+          <select v-model="initEngine" class="model-select" style="width:100%; min-width:0;">
+            <option value="dsh">DSH 后台执行（推荐）</option>
+            <option value="self">只出任务书（零 token）</option>
           </select>
-          <div class="meta" style="margin-top: 4px;">
-            默认就是 <b>DSH</b>，不用改。随时可在“设置 → 引擎与模型”里切换。
+          <div class="meta" style="margin-top: 4px; line-height: 1.7;">
+            默认 <b>DSH</b>：由本机 DeepSeek Harness 调模型，凭据与额度都在那边；
+            墨坊自己不存密钥。随时可在“设置 → 引擎与模型”里切换。
           </div>
         </div>
       </div>
-      <div class="art-row" style="margin: 8px 0;">
+      <div class="art-row" style="margin: 8px 0; align-items: flex-start;">
         <span class="art-label">风格笔记</span>
-        <textarea v-model="initStyleNotes" rows="3" class="prompt-text" placeholder="可选：补充写作风格要求（可在设置页修改）"></textarea>
+        <div style="flex: 1; min-width: 0;">
+          <textarea v-model="initStyleNotes" rows="3" class="prompt-text" style="width:100%;"
+                    placeholder="可选：补充写作风格要求（可在设置页修改）"></textarea>
+        </div>
       </div>
       <div class="dialog-actions">
+        <!-- 明确给出“先不填”的出口，和右上角 ✕ 是同一件事的两个入口 -->
+        <button class="mini" @click="closeInitWizard">稍后再说</button>
+        <span class="meta">关掉也可在“设置 → 项目”里补填</span>
         <span class="spacer"></span>
         <UiButton variant="primary"  @click="submitInitWizard">确认初始化</UiButton>
       </div>

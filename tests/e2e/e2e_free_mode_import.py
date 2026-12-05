@@ -222,26 +222,28 @@ def main():
         ctx, page, errs, _bad = ux.new_page(browser, api, "free")
         try:
             # ================= A. 活一 自由模式 =================
-            print("\n[A] 快速运行：单选下拉 → 工序勾选条")
+            print("\n[A] 灵活运行：状态条只读，选择在独立弹层（B′）")
             page.locator(".tabs button:has-text('流水线')").click()
             page.wait_for_timeout(900)
-            q = page.locator(".qstage")
+            # 面板默认收起：先点“选择阶段”打开（作者 2026-12-03 选 B′）
+            page.locator("button:has-text('选择阶段')").click()
+            page.wait_for_timeout(300)
+            q = page.locator(".sp-item")
             n = q.count()
-            check("勾选条渲染出全部工序", n >= 7, n)
-            check("不再有旧的单选下拉",
-                  page.locator(".flow-quick select.model-select:not(.combo-sel)")
-                        .count() == 0)
+            check("选择面板渲染出全部工序", n >= 7, n)
+            check("阶段条不再兼任选择（.flow-step 只读，无 picked）",
+                  page.locator(".flow-step.picked").count() == 0)
 
             def clear_quick():
                 """清空勾选。首屏会**自动预选**\u300c下一个未完成阶段\u300d（既有行为），
                 不先清干净，后面的计数断言全是浮的 —— 这里把它当基线处理。"""
                 for _ in range(12):
-                    if page.locator(".qstage.on").count() == 0:
+                    if page.locator(".sp-item.on").count() == 0:
                         return
-                    page.locator(".qstage.on").first.click()
+                    page.locator(".sp-item.on").first.click()
                     page.wait_for_timeout(150)
 
-            btn3 = q.nth(2)      # 3·逐章大纲（stageList 顺序 1..7）
+            btn3 = q.nth(2)      # 3·逐章大纲（stageList 顺序 1..8）
             btn3.click()
             page.wait_for_timeout(300)
             check("点击即勾选（带 on 态）", "on" in (btn3.get_attribute("class") or ""))
@@ -251,23 +253,23 @@ def main():
 
             clear_quick()
             check("清空后无勾选（含自动预选那一格）",
-                  page.locator(".qstage.on").count() == 0,
-                  page.locator(".qstage.on").count())
+                  page.locator(".sp-item.on").count() == 0,
+                  page.locator(".sp-item.on").count())
 
             q.nth(2).click()      # 3
             q.nth(4).click()      # 5
             page.wait_for_timeout(1400)
-            cnt = page.locator(".qstage.on").count()
-            check("勾了 2 件", cnt == 2, cnt)
+            cnt = page.locator(".sp-item.on").count()
+            check("勾了 2 道", cnt == 2, cnt)
             est = page.locator(".flow-est").inner_text()
-            check("预估按所选数量求和（显示件数）", "%d 件" % cnt in est, est[:140])
-            run_btn = page.locator("button:has-text('运行所选工序')")
+            check("预估按所选数量求和（显示道数）", "%d 道" % cnt in est, est[:140])
+            run_btn = page.locator("button:has-text('运行所选')")
             check("勾选后运行按钮可用", run_btn.count() == 1 and not run_btn.is_disabled())
             # 几何断言（截图之外的客观层）：行内不横向溢出、主按钮真渲染出尺寸
             geo = page.evaluate("""() => {
               const el = document.querySelector('.flow-quick');
               const btn = [...document.querySelectorAll('button')]
-                .find(b => (b.textContent || '').includes('运行所选工序'));
+                .find(b => (b.textContent || '').includes('运行所选'));
               const r = btn ? btn.getBoundingClientRect() : null;
               return { overflow: el ? (el.scrollWidth - el.clientWidth) : -1,
                        w: r ? Math.round(r.width) : 0,
@@ -293,13 +295,13 @@ def main():
             check("存的是当时那两格（3,5）",
                   bool(saved) and "3,5" in saved[0], saved)
             clear_quick()
-            check("清空后无勾选", page.locator(".qstage.on").count() == 0,
-                  page.locator(".qstage.on").count())
+            check("清空后无勾选", page.locator(".sp-item.on").count() == 0,
+                  page.locator(".sp-item.on").count())
             page.locator(".combo-sel").select_option(label=saved[0])
             page.wait_for_timeout(700)
             check("选组合即回填勾选（2 格）",
-                  page.locator(".qstage.on").count() == 2,
-                  page.locator(".qstage.on").count())
+                  page.locator(".sp-item.on").count() == 2,
+                  page.locator(".sp-item.on").count())
             ux.shot(page, "FREE2_combo", full=True)
 
             # ---- 报缺：勾缺上游的组合跑 → 后端 409 → 界面摊出三要素 ----

@@ -230,12 +230,19 @@ def main():
                 "print(json.dumps({'ok': ok, 'msg': msg, 'done': p.done,\n"
                 "                  'failed': bool(p.failed)}, ensure_ascii=False))\n"
                 % str(tmp / "scripts"), encoding="utf-8")
+            # ⚠ encoding 必须显式给 utf-8（2026-12-03 修）：
+            # 子进程里的项目代码把 stdout 包成了 UTF-8，而 Windows 上
+            # `text=True` 默认按 GBK 解码 → 读线程抛 UnicodeDecodeError，
+            # 输出被**静默吞成空串**（rc=0、stdout/stderr 都 0 字节），
+            # 测试于是报“stage1 没通过”，看起来像流水线坏了。实测踩过。
             out = subprocess.run([PY, str(probe)], cwd=str(tmp),
-                                 capture_output=True, text=True, timeout=120)
+                                 capture_output=True, text=True,
+                                 encoding="utf-8", errors="replace", timeout=120)
             try:
                 res = json.loads(out.stdout.strip().splitlines()[-1])
             except Exception:                                  # noqa: BLE001
-                res = {"raw": (out.stdout or "")[-300:], "err": (out.stderr or "")[-300:]}
+                res = {"raw": (out.stdout or "")[-300:], "err": (out.stderr or "")[-300:],
+                       "rc": out.returncode}
             check("E1 stage1 空转通过（无素材也能跑起来）", res.get("ok") is True, res)
             check("E1 stage1 被标 done 而不是 failed",
                   res.get("done") == 1 and res.get("failed") is False, res)
@@ -250,7 +257,8 @@ def main():
                      "'has_wu':('废屋' in r['block'])},ensure_ascii=False))"
                      % str(tmp / "scripts"))
             out2 = subprocess.run([PY, "-c", code2], cwd=str(tmp),
-                                  capture_output=True, text=True, timeout=120)
+                                  capture_output=True, text=True,
+                                  encoding="utf-8", errors="replace", timeout=120)
             try:
                 r2 = json.loads(out2.stdout.strip().splitlines()[-1])
             except Exception:                                  # noqa: BLE001

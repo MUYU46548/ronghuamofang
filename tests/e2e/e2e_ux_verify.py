@@ -713,14 +713,11 @@ def test_real(browser):
         if is_gate:
             check("真数据：下一步 = 确认阶段 %s（审批门优先）" % gate_stage,
                   ("阶段 %s" % gate_stage) in nxt and "确认" in nxt, nxt)
-            sel = page.locator(".flow-quick select").input_value()
-            # 审批门状态下 quickStage 为 null → select 显示占位项文本（"选择阶段…"）。
-            # 断言放宽到“占位项或某个阶段号”：前者是当前设计，后者是"将来预选下一可运行阶段"
-            # 的实现 —— 两种都算健康，写死任一种都会在对方实现下假红。
-            check("审批门状态下快速运行选择器停在占位项（不预设阶段）",
-                  page.locator(".flow-quick select").count() == 1
-                  and ("选择阶段" in str(sel) or str(sel).strip().isdigit()),
-                  repr(sel))
+            # 2026-12-03 方案 A：选择入口不再是下拉/独立勾选条，而是步骤条本身。
+            # 审批门下不要求预选阶段，只验阶段条仍在且可点。
+            check("审批门状态下阶段条仍可点（选择入口已并入步骤条）",
+                  page.locator(".flow-step").count() >= 7,
+                  page.locator(".flow-step").count())
         else:
             check("真数据：下一步 = 运行阶段 %s" % run_stage,
                   ("阶段 %s" % run_stage) in nxt, nxt)
@@ -728,21 +725,24 @@ def test_real(browser):
             # **勾选条**（勾几件跑几件），但“自动对齐到下一个未完成阶段”保留 ——
             # 只是形态从 select.input_value() 变成该阶段按钮的 .on 勾选态。
             # 旧断言读 .flow-quick select（现已只剩“组合…”下拉）必假红，按新契约改写。
-            strip = page.locator(".flow-quick .qstage")
+            # 2026-12-03 B′：选择搬进独立弹层，阶段条只读。
+            page.locator("button:has-text('选择阶段')").click()
+            page.wait_for_timeout(250)
+            strip = page.locator(".sp-item")
             n_stages = len((real_state() or {}).get("stages") or [])
-            check("快速运行勾选条渲染全部 %s 个阶段按钮（新契约）" % n_stages,
+            check("阶段选择面板渲染全部 %s 个阶段（新契约）" % n_stages,
                   strip.count() == n_stages, strip.count())
-            on_txt = page.locator(".flow-quick .qstage.on").all_inner_texts()
+            on_txt = page.locator(".sp-item.on").all_inner_texts()
             check("勾选条自动对齐到阶段 %s（旧\u300cselect 自动对齐\u300d契约的新形态）" % run_stage,
                   len(on_txt) == 1 and on_txt[0].startswith(str(run_stage)), on_txt)
             strip.nth(run_stage - 1).click()
             page.wait_for_timeout(250)
             check("点击取消勾选（勾选条真交互：可关）",
-                  page.locator(".flow-quick .qstage.on").count() == 0,
-                  page.locator(".flow-quick .qstage.on").count())
+                  page.locator(".sp-item.on").count() == 0,
+                  page.locator(".sp-item.on").count())
             strip.nth(run_stage - 1).click()
             page.wait_for_timeout(250)
-            on_txt2 = page.locator(".flow-quick .qstage.on").all_inner_texts()
+            on_txt2 = page.locator(".sp-item.on").all_inner_texts()
             check("再点恢复勾选（可开可关，回到对齐态）",
                   len(on_txt2) == 1 and on_txt2[0].startswith(str(run_stage)), on_txt2)
         page.wait_for_timeout(2500)

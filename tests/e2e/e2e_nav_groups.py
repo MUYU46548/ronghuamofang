@@ -91,25 +91,26 @@ def main():
             check("页面出现讨论列表区", page.locator(".db-side").count() >= 1)
             check("页面出现对话区", page.locator(".db-main").count() >= 1)
             check("有开题输入框", page.locator(".db-new input").count() >= 1)
-            check("有折叠抽屉开关", page.locator(".db-drawer-bar").count() >= 1)
+            # 2026-12-03：结论区从“底部覆盖抽屉”改成右栏卡片（`.db-card-toggle`）。
+            # 判据不变：能展开、且展开**不挤对话区**（作者原话“防止对话区变矮/被藏起来”）。
+            check("有结论卡开关", page.locator(".db-card-toggle").count() >= 1)
 
-            # 抽屉：点开/收起，**对话区高度不能变**（作者原话“防止对话区变矮”）
             thread = page.locator(".db-thread")
             h1 = thread.bounding_box()["height"] if thread.count() else 0
 
-            bar = page.locator(".db-drawer-bar")
+            bar = page.locator(".db-card-toggle")
             if bar.count():
                 bar.first.click()
                 page.wait_for_timeout(500)
                 shot(page, "2_drawer_open")
                 h2 = thread.bounding_box()["height"] if thread.count() else 0
-                check("抽屉展开后对话区高度不变（不挤对话窗口）",
+                check("结论区展开后对话区高度不变（不挤对话窗口）",
                       abs(h2 - h1) < 2, f"{h1} → {h2}")
 
                 bar.first.click()
                 page.wait_for_timeout(400)
                 h3 = thread.bounding_box()["height"] if thread.count() else 0
-                check("抽屉收起后对话区高度不变", abs(h3 - h1) < 2, f"{h1} → {h3}")
+                check("结论区收起后对话区高度不变", abs(h3 - h1) < 2, f"{h1} → {h3}")
 
         # ---------------------------------------------------------------- 3 更多
         print("\n[3] “更多”下拉（有收起项时才出现）")
