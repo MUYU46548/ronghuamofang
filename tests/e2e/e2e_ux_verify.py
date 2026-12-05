@@ -749,7 +749,11 @@ def test_real(browser):
         est = (page.locator(".flow-est").first.inner_text()
                if page.locator(".flow-est").count() else "")
         if "预计" in est:
-            check("预估成本已拉到（/estimate 真实口径）", "¥" in est, est)
+            # 2026-12-05：0.9.18 起订阅引擎下预估改说 token（“预计 N 入 / M 出”），
+            # 原来钉 “¥” 就假红了（金额恒 0，显示 ¥ 才是假数）。口径没变：
+            # 数字仍来自 /estimate —— 三种形态认一种即可。
+            check("预估已拉到（/estimate 真实口径）",
+                  ("¥" in est) or ("token" in est) or ("入" in est and "出" in est), est)
         else:
             print("  [SKIP] 预估成本：当前工作流条不展示预估（下一步=%s）"
                   % ("审批门" if is_gate else "运行"))
@@ -1097,8 +1101,19 @@ def test_about_project(browser, mock_proc=None):
         check("流水线条显示\u300ctoken 用量上限\u300d（不能只显示 ¥0.0）",
               any(("token 用量上限" in t) or ("token 闸门" in t) for t in strip),
               joined[:160])
+        # 2026-12-05：上限格 0.9.18 起按中文单位缩写（fmtTokShort：≥1 万 → “N 万”，
+        # ≥1 亿 → “N 亿”），原来拿 "{:,}".format(max_total) 去比对必然假红。
+        # 已用数仍是 fmtTok 全量（带千分位）。口径不变：两个数字都必须来自 /state。
+        def _tok_short(n):
+            n = int(n or 0)
+            if n >= 100000000:
+                return ("%g" % round(n / 100000000.0, 1)) + " 亿"
+            if n >= 10000:
+                return ("%g" % round(n / 10000.0, 1)) + " 万"
+            return "{:,}".format(n)
+
         check("显示 token 已用 / 上限（数字真的来自 /state）",
-              ("{:,}".format(_used) in joined) and ("{:,}".format(max_total) in joined),
+              ("{:,}".format(_used) in joined) and (_tok_short(max_total) in joined),
               joined[:200])
         shot(page, "D8_token_gate_strip")
 

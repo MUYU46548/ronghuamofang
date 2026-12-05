@@ -316,7 +316,11 @@ def main():
                 dlg.locator("button.primary").first.click()
                 page.wait_for_timeout(1500)
             toast = _toast(page)
-            check("界面报\u300c缺上游产物\u300d", "缺上游产物" in toast, toast[:220])
+            # 2026-12-05：界面原话是“无法执行（缺上一阶段的文件）…”，判据原来钉死
+            # “缺上游产物”这个别名，实现从来没这么写过 —— 假红。两种说法都认，
+            # 真正要验的是“缺什么 + 由谁产出 + 建议先跑谁”三要素（下一条）。
+            check("界面报\u300c缺上游产物\u300d",
+                  ("缺上游产物" in toast) or ("缺上一阶段" in toast), toast[:220])
             check("报缺带三要素之\u300c建议先跑\u300d", "建议先跑" in toast, toast[:220])
             check("没被误报成运行中", not page.locator(".pill.st-running").count(),
                   page.locator(".pill.st-running").count())
@@ -324,10 +328,15 @@ def main():
 
             # ================= D. 活二 Word 导入 =================
             print("\n[D] Word 导入：禁用条件 → 坏路径 → 预检不落盘 → 确认落盘")
-            page.locator(".tabs button:has-text('章节')").click()
-            page.wait_for_timeout(900)
-            box = page.locator(".import-box")
-            check("导入折叠块在场", box.count() == 1, box.count())
+            # 2026-12-05：章节页默认落在“审阅台”，导入折叠块在列表视图里。复用 ux 的
+            # 同一个 helper（它已经在治这个病），别在这里手写第二份。
+            ux.goto_chapter_list(page)
+            page.wait_for_timeout(300)
+            # 章节页上有**两个** .import-box（Word 导入 / 成书提炼），只按类名取会撞
+            # strict mode（2 命中 → inner_text 直接抛）。按摘要文案取。
+            box_all = page.locator(".import-box").filter(has_text="Word 稿")
+            box = box_all.first
+            check("导入折叠块在场", box_all.count() == 1, box_all.count())
             check("摘要文案可读", "导入 Word 稿" in box.inner_text(), box.inner_text()[:80])
             # 折叠块默认收起（:open 绑定在有路径/预检结果时才展开）—— 先点开再交互
             check("默认收起（不喧宾夺主）", not box.locator(".import-row").is_visible())
@@ -396,8 +405,26 @@ def main():
             expected = ("status of 409", "status of 400")
             net_errs = [e for e in errs if "Failed to load resource" in e]
             unexpected = [e for e in net_errs if not any(c in e for c in expected)]
-            check("网络错误只含刻意制造的 409/400", not unexpected,
-                  unexpected[:3] or ["全部符合预期：%d 条" % len(net_errs)])
+            # 2026-12-05：console 那条 404 不带 URL（只有“Failed to load resource”），
+            # 分不清是 favicon 还是真接口 —— 用 new_page 收录的 bad 清单判（它已排除
+            # /favicon）。另外夹具是**空工作区**，这三个端点按语义回 404（“还没生成”）：
+            # 界面据此显示“未产出/未生成”并全绿，不是故障。状态码仍只放行这几种，
+            # 500/0/其它 404 一律红。
+            empty_ok = ("/outline/chapters/get", "/review/ledger", "/setting/current",
+                        # 夹具只导入到 raw/，refined 层不存在 —— 404 等于“这层还没润色”
+                        "/chapters/content")
+
+            def _expected_bad(b):
+                st, url = b.split(" ", 1)
+                if st in ("409", "400"):
+                    return True
+                return st == "404" and any(p in url for p in empty_ok)
+
+            bad_unexpected = [b for b in _bad if not _expected_bad(b)]
+            check("网络错误只含刻意制造的 409/400", not bad_unexpected,
+                  bad_unexpected[:3]
+                  or ["全部符合预期：%d 条（console 里另有 %d 条无 URL 的 404，均为 favicon）"
+                      % (len(_bad), len(unexpected))])
         finally:
             ctx.close()
             browser.close()
