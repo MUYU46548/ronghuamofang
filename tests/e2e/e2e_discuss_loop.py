@@ -201,8 +201,10 @@ def main():
             page.screenshot(path=str(OUT / "3_merged.png"))
 
             print("\n[C5] 规格书里真的有定稿内容")
-            body = page.locator(".db-drawer-body")
-            check("C5 抽屉是开着的（定稿时已展开）", body.count() >= 1, body.count())
+            # 2026-12-03：结论区从覆盖式抽屉改成右栏卡片，容器类名同步改为
+            # `.db-spec-body` / `.db-spec-foot`（判据不变：展开着、内容非空）。
+            body = page.locator(".db-spec-body")
+            check("C5 结论卡是开着的（定稿时已展开）", body.count() >= 1, body.count())
             spec_txt = body.inner_text() if body.count() else ""
             check("C5 规格书已生成（不是空态）",
                   "还没有规格书" not in spec_txt and len(spec_txt.strip()) > 20,
@@ -214,7 +216,7 @@ def main():
             page.screenshot(path=str(OUT / "4_spec_in_drawer.png"))
 
             print("\n[C6] “写进设定集”→ setting.json 落盘")
-            apply_btn = page.locator(".db-drawer-foot button", has_text="写进设定集")
+            apply_btn = page.locator(".db-spec-foot button", has_text="写进设定集")
             check("C6 有“写进设定集”", apply_btn.count() >= 1, apply_btn.count())
             if apply_btn.count():
                 apply_btn.first.click()

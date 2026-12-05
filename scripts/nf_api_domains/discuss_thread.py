@@ -86,15 +86,26 @@ def handle_discuss_list(h):
 
 
 def handle_discuss_read(h):
-    """`GET /discuss/read?chapter=3&topic=xxx` —— 一篇讨论的全文 + 状态。"""
+    """`GET /discuss/read?chapter=3&topic=xxx` —— 一篇讨论的全文 + 状态。
+
+    2026-12-03 修：这里原来 `int(chapter)` 硬转，书级（`chapter=book`）直接 400 ——
+    写作讨论页因此**永远显示“这条讨论还没有内容”**（列表写着 4 轮，正文区域空白，
+    作者以为折叠把内容藏了）。现在与其它入口同走 `_scope`，书级按 `book` 解析。
+
+    同时补齐界面需要、但以前只能自己解析 markdown 的三块：
+    `messages`（结构化轮次：轮号 / 角色 / 时间 / 正文）、
+    `ai`（最近一轮 AI 的用量与模型，`.ai.json`）、
+    `next_step`（这一轮轮谁说话 —— 讨论是往复的，不该让人自己数）。
+    `text` 仍原样返回：人读投影是 md，任何消费者都还能拿到原文。
+    """
     import nf_api as api
     from utils import discussion
 
     q = h._query()
-    try:
-        chapter = int((q.get("chapter") or ["0"])[0])
-    except (TypeError, ValueError):
-        return _bad("chapter 必须是章号整数")
+    raw = (q.get("chapter") or ["0"])[0]
+    chapter = _scope({"chapter": raw})
+    if chapter is INVALID_SCOPE:
+        return _bad(SCOPE_ERROR)
     topic = (q.get("topic") or [""])[0]
     if not topic:
         return _bad("topic 必填（讨论主题）")
@@ -102,9 +113,17 @@ def handle_discuss_read(h):
     if not md.exists():
         return 404, {"ok": False, "error": "没有这个讨论：%s" % md.as_posix()}
     from utils.file_io import read_text
-    return 200, {"ok": True, "chapter": chapter, "topic": topic,
+    state = discussion._read_json(js)
+    session = discussion.load_session(chapter, topic, str(api.ROOT))
+    return 200, {"ok": True, "chapter": discussion.scope_value(chapter), "topic": topic,
                  "path": md.as_posix(),
-                 "state": discussion._read_json(js),
+                 "state": state,
+                 "messages": session.get("messages") or [],
+                 "session": {"summary": session.get("summary") or "",
+                             "archived_rounds": session.get("archived_rounds") or [],
+                             "updated_at": session.get("updated_at") or ""},
+                 "ai": discussion.load_ai_payload(chapter, topic, str(api.ROOT)),
+                 "next_step": discussion.next_step(state),
                  "text": read_text(md)}
 
 

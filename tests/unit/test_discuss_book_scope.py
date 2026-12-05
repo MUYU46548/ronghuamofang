@@ -29,6 +29,8 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 
 from utils import discuss_ai, discuss_context, discussion               # noqa: E402
+import nf_api                                                          # noqa: E402
+from nf_api_domains import discuss_thread as dom                       # noqa: E402
 
 PASS, FAIL = [], []
 
@@ -295,6 +297,65 @@ def case_chapter_unchanged():
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+# ====================================================================== B10
+class H:
+    """最小 handler 替身：`_query()` + headers（读接口只需要 query）。"""
+
+    def __init__(self, query=None):
+        self.headers = {}
+        self._q = query or {}
+
+    def _query(self):
+        return {k: [v] for k, v in self._q.items()}
+
+
+def case_read_book():
+    """`GET /discuss/read?chapter=book`（2026-12-03 回归）。
+
+    病根：handler 里 `int(chapter)` 硬转，`"book"` → ValueError → 400。
+    写作讨论页因此**永远显示“这条讨论还没有内容”**（列表写着 4 轮，正文区空白），
+    作者的判断是“折叠把内容藏起来了”。这条判据钉住三件事：
+    书级能读、返回结构化轮次与下一步、章级/非法章节号的行为没被顺手改坏。
+    """
+    print("\n[B10] /discuss/read 支持书级（作者 2026-12-03 的“内容看不见”）")
+    tmp = sandbox()
+    orig_root = nf_api.ROOT
+    nf_api.ROOT = tmp
+    try:
+        discussion.open_thread("book", "这本书写什么", "问题", root=str(tmp))
+        discussion.append_round("book", "这本书写什么", "author", "作者一", root=str(tmp))
+        discussion.append_round("book", "这本书写什么", "ai", "AI 一", root=str(tmp))
+
+        code, data = dom.handle_discuss_read(
+            H({"chapter": "book", "topic": "这本书写什么"}))
+        check("B10 书级读讨论 200（原来 int('book') 直接 400）", code == 200, (code, data))
+        check("B10 chapter 回写 book", (data or {}).get("chapter") == "book",
+              (data or {}).get("chapter"))
+        msgs = (data or {}).get("messages") or []
+        check("B10 返回结构化轮次（2 轮）", len(msgs) == 2, len(msgs))
+        check("B10 轮次带角色与时间",
+              msgs and msgs[0].get("role") == "author" and bool(msgs[0].get("at")), msgs[:1])
+        check("B10 返回下一步（AI 刚说完 → 轮到作者）",
+              ((data or {}).get("next_step") or {}).get("role") == "author",
+              (data or {}).get("next_step"))
+        check("B10 仍返回人读原文", "作者一" in ((data or {}).get("text") or ""),
+              ((data or {}).get("text") or "")[:40])
+
+        discussion.open_thread(3, "第三章怎么改", "", tmp)
+        code2, data2 = dom.handle_discuss_read(
+            H({"chapter": "3", "topic": "第三章怎么改"}))
+        check("B10 章级仍可读且 chapter 是整数 3",
+              code2 == 200 and (data2 or {}).get("chapter") == 3,
+              (code2, (data2 or {}).get("chapter")))
+
+        code3, data3 = dom.handle_discuss_read(H({"chapter": "abc", "topic": "x"}))
+        check("B10 非法章节号仍 400（不静默当成书级）",
+              code3 == 400 and "book" in str((data3 or {}).get("error") or ""), (code3, data3))
+    finally:
+        nf_api.ROOT = orig_root
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def main():
     print("=" * 68)
     print("  写作讨论（书级语境，方案 D）")
@@ -308,6 +369,7 @@ def main():
     case_evidence()
     case_multi_turn()
     case_chapter_unchanged()
+    case_read_book()
     print("\n" + "=" * 68)
     print("  通过 %d / 失败 %d" % (len(PASS), len(FAIL)))
     for f in FAIL:

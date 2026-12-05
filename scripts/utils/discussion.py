@@ -162,6 +162,17 @@ def ai_payload_path(chapter, topic, root="."):
     return md.with_suffix(".ai.json")
 
 
+def load_ai_payload(chapter, topic, root="."):
+    """最近一轮 AI 的结构化产物（模型 / 用量 / 时间 / 判定）。
+
+    读不到就返回 `{}` —— 界面据此说“这一轮没有记账”，不许拿 0 冒充。
+    文件由 `discuss_ai.run_turn` 写；旧讨论可能没有，属于正常缺省。
+    """
+    p = ai_payload_path(chapter, topic, root)
+    data = _read_json(p)
+    return data if isinstance(data, dict) else {}
+
+
 def _is_derived_json(p: Path) -> bool:
     """同目录里的**派生** json（会话体 / AI 轮产物）不是"一篇讨论"。
 
