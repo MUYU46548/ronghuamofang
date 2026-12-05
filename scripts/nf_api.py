@@ -3260,6 +3260,9 @@ class Handler(BaseHTTPRequestHandler):
         elif p == "/vault/plan":
             # 存量库盘点（只读）：资料 / 元文件 / 重复 / 同名冲突。不写任何文件。
             self._send(*_dom(dom_vault_tools.handle_vault_plan(self)))
+        elif p == "/vault/review":
+            # 候选审核台账（只读）：待审 / 已通过 / 已驳回 + 批次。
+            self._send(*_dom(dom_vault_tools.handle_vault_review_get(self)))
         elif p == "/materials/undo":
             # 可撤回的素材操作清单（新的在前）
             self._send(*_dom(dom_materials.handle_materials_undo_get(self)))
@@ -4423,6 +4426,9 @@ class Handler(BaseHTTPRequestHandler):
             elif p == "/vault/export":
                 # 候选落地（沙盒 / 导出目录）。写盘动作：GUI 双因子 + agent 禁名单。
                 self._send(*_dom(dom_vault_tools.handle_vault_export(self, body)))
+            elif p == "/vault/review":
+                # 改一条审核状态（待审/已通过/已驳回）。写台账 = 裁决记录，要求 GUI 双因子。
+                self._send(*_dom(dom_vault_tools.handle_vault_review_set(self, body)))
             elif p == "/config/vault_dirs":
                 self._send(*_dom(dom_vdirs.handle_config_vault_dirs_save(self, body)))
             elif p == "/config/vault_skip_dirs":

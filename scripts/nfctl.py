@@ -2137,6 +2137,14 @@ def main(argv=None):
     p_vc.add_argument("--mode", default=None, choices=["obsidian", "markdown"],
                       help="落地模式（覆盖 config/export.yaml）")
     p_vc.add_argument("--out", default=None, help="覆盖落地目录")
+    p_vc.add_argument("--batch-size", type=int, default=0,
+                      help="按批导出（每批 N 条，分到 批次-01/… 并记台账）；0=不分批")
+    p_vr = sub.add_parser("vault-review", parents=[common],
+                          help="候选审核台账：列清单 / 改一条状态（通过·驳回）")
+    p_vr.add_argument("--dir", default=None, help="候选导出目录（台账就在它下面）")
+    p_vr.add_argument("--set", default=None, help="要改的那条：名称或来源路径")
+    p_vr.add_argument("--status", default=None, choices=["待审", "已通过", "已驳回"],
+                      help="改成这个状态")
     sub.add_parser("editrate", parents=[common],
                    help="人工改动率：AI 交稿后人改了多少（零 token 只读 history）")
     p_serve = sub.add_parser("serve", parents=[common], help="启动本地调试看板（零依赖）")
@@ -2372,11 +2380,32 @@ def main(argv=None):
             print("缺 --dir：要整理的资料目录（Obsidian 库或任意 Markdown 目录）。")
             return 2
         tgt = resolve_target(root, mode=args.mode, out_dir=args.out)
-        res = write_candidates(args.dir, tgt, dry_run=not args.write)
+        res = write_candidates(args.dir, tgt, dry_run=not args.write,
+                               batch_size=args.batch_size)
         print(json.dumps(res, ensure_ascii=False, indent=2) if as_json
               else _vcf(res))
         if res.get("error"):
             return 2
+        return 0
+
+    if args.cmd == "vault-review":
+        # 候选审核台账（2026-12-05）：列清单或改一条状态。台账在导出目录里。
+        from utils.vault_review import format_report, set_status, summary
+        if not args.dir:
+            print("缺 --dir：候选导出目录（台账 候选清单.json 就在它下面）。")
+            return 2
+        if args.set:
+            if not args.status:
+                print("改状态要同时给 --status（待审 / 已通过 / 已驳回）。")
+                return 2
+            r = set_status(args.dir, args.set, args.status)
+            print(json.dumps(r, ensure_ascii=False, indent=2) if as_json
+                  else ("已改为 %s：%s" % (r["item"]["status"], r["item"]["name"])
+                        if r.get("ok") else "没改：%s" % r.get("error")))
+            return 0 if r.get("ok") else 2
+        s = summary(target_dir=args.dir)
+        print(json.dumps(s, ensure_ascii=False, indent=2) if as_json
+              else format_report(s))
         return 0
 
     if args.cmd == "editrate":

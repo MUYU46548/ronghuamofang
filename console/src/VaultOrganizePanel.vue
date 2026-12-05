@@ -21,9 +21,12 @@ const busy = ref(false);
 const plan = ref(null);
 const cands = ref(null);
 const lastExport = ref("");
+const review = ref(null);
+const batchSize = ref(10);
 
 async function call(path, method = "GET", body = null) {
-  // 与全站一致：可用 window.__NF_API_BASE__ 覆盖（e2e / 非默认端口）\n  const base = props.apiBase || (typeof window !== "undefined" && window.__NF_API_BASE__) || "";
+  // 与全站一致：可用 window.__NF_API_BASE__ 覆盖（e2e / 非默认端口）。
+  const base = props.apiBase || (typeof window !== "undefined" && window.__NF_API_BASE__) || "";
   const r = await fetch(base + path, {
     method,
     headers: { "Content-Type": "application/json" },
@@ -63,13 +66,42 @@ async function runExport(write) {
   if (!d) { props.say("先填一个目录"); return; }
   busy.value = true;
   try {
-    const r = await call("/vault/export", "POST", { dir: d, write: !!write });
+    const r = await call("/vault/export", "POST",
+                         { dir: d, write: !!write, batch_size: Number(batchSize.value) || 0 });
     if (r.status === 403) { props.say(r.data.error || "只能在桌面端里做"); return; }
     if (r.status !== 200) { props.say(r.data.error || ("导出失败：HTTP " + r.status)); return; }
     lastExport.value = write
-      ? "已写 " + (r.data.written || []).length + " 个候选文件"
+      ? "已写 " + (r.data.written || []).length + " 个候选文件（按 " + batchSize.value + " 条一批）"
       : "预览：将写 " + (r.data.written || []).length + " 个（未写入）";
     props.say(lastExport.value);
+    if (write) await runReview();
+  } finally { busy.value = false; }
+}
+
+/** 读审核清单：待审 / 已通过 / 已驳回。 */
+async function runReview() {
+  const d = (dir.value || "").trim();
+  if (!d) { props.say("先填一个目录（审核清单在导出目录里）"); return; }
+  busy.value = true;
+  try {
+    const r = await call("/vault/review?dir=" + encodeURIComponent(d));
+    if (r.status !== 200) { props.say(r.data.error || ("读台账失败：HTTP " + r.status)); return; }
+    review.value = r.data.summary || null;
+  } finally { busy.value = false; }
+}
+
+/** 改一条状态（通过 / 驳回）。写清单 = 裁决，只有桌面端能点。 */
+async function setStatus(item, status) {
+  const d = (dir.value || "").trim();
+  if (!d) return;
+  busy.value = true;
+  try {
+    const r = await call("/vault/review", "POST",
+                         { dir: d, name: item.source || item.name, status });
+    if (r.status === 403) { props.say(r.data.error || "只能在桌面端里做"); return; }
+    if (r.status !== 200) { props.say(r.data.error || ("改状态失败：HTTP " + r.status)); return; }
+    props.say("已标记：" + item.name + " → " + status);
+    await runReview();
   } finally { busy.value = false; }
 }
 </script>
@@ -89,6 +121,13 @@ async function runExport(write) {
       <UiButton variant="primary" :disabled="busy" @click="runExport(true)">
         导出（会写文件）
       </UiButton>
+      <label class="meta flex items-center gap-1">
+        每批
+        <input v-model.number="batchSize" type="number" min="0" max="100"
+               class="h-[28px] w-[64px] px-2 border border-solid border-[var(--border)] rounded-[var(--r-sm)] bg-[var(--field)] text-[color:var(--ink)]" />
+        条
+      </label>
+      <UiButton :disabled="busy" @click="runReview">读审核清单</UiButton>
     </div>
 
     <div v-if="plan" class="flex gap-4 flex-wrap">
@@ -124,5 +163,26 @@ async function runExport(write) {
     </div>
 
     <div v-if="lastExport" class="meta text-[color:var(--ok)]">{{ lastExport }}</div>
+
+    <div v-if="review" class="text-[13px]">
+      <div class="meta">
+        审核清单：共 {{ review.total }} 条 ·
+        待审 {{ review.by_status?.["待审"] || 0 }} /
+        已通过 {{ review.by_status?.["已通过"] || 0 }} /
+        已驳回 {{ review.by_status?.["已驳回"] || 0 }}
+      </div>
+      <ul class="mt-1.5 pl-4 leading-[1.8]">
+        <li v-for="it in (review.items || []).slice(0, 20)" :key="it.cat + it.name"
+            class="flex items-center gap-2 flex-wrap">
+          <span class="inline-block px-1.5 rounded-full text-[12px] bg-[var(--accent-soft)] text-[color:var(--ink-accent)]">{{ it.status }}</span>
+          {{ it.name }}
+          <span class="meta">← {{ it.source }}</span>
+          <UiButton v-if="it.status !== '已通过'" :disabled="busy"
+                    @click="setStatus(it, '已通过')">通过</UiButton>
+          <UiButton v-if="it.status !== '已驳回'" :disabled="busy"
+                    @click="setStatus(it, '已驳回')">驳回</UiButton>
+        </li>
+      </ul>
+    </div>
   </section>
 </template>

@@ -146,6 +146,38 @@ def main():
         check("GUI 下 200", code == 200, (code, str(d.get("error"))[:80]))
         check("写了 2 个候选", len(files) == 2, files)
         check("文件名带“候选·”", all(f.startswith("候选·") for f in files), files)
+
+        print("\n[V6] 分批导出：分到 批次-XX/ 并生成台账")
+        out2 = Path(tempfile.mkdtemp(prefix="nf_vault_batch_"))
+        try:
+            code, d = req("POST", "/vault/export",
+                          {"dir": str(vault), "mode": "markdown", "out": str(out2),
+                           "write": True, "batch_size": 1}, gui=True)
+            check("分批导出 200", code == 200, (code, str(d.get("error"))[:80]))
+            check("批次目录出现", (out2 / "批次-01").is_dir() and (out2 / "批次-02").is_dir(),
+                  sorted(p.name for p in out2.iterdir()))
+            check("台账生成", (out2 / "候选清单.json").is_file(), "")
+
+            print("\n[V7] 审核台账：读得到，写要 GUI")
+            code, d = req("GET", "/vault/review?dir=" + urllib.parse.quote(str(out2)))
+            s = d.get("summary") or {}
+            check("GET 200", code == 200, (code, str(d.get("error"))[:60]))
+            check("台账 2 条且全待审",
+                  s.get("total") == 2 and (s.get("by_status") or {}).get("待审") == 2, s.get("by_status"))
+
+            code, d = req("POST", "/vault/review",
+                          {"dir": str(out2), "name": "顾行简", "status": "已通过"})
+            check("无 GUI 403", code == 403, (code, str(d.get("error"))[:60]))
+
+            code, d = req("POST", "/vault/review",
+                          {"dir": str(out2), "name": "顾行简", "status": "已通过"}, gui=True)
+            check("GUI 下 200", code == 200, (code, str(d.get("error"))[:60]))
+            code, d = req("GET", "/vault/review?dir=" + urllib.parse.quote(str(out2)))
+            s2 = d.get("summary") or {}
+            check("状态真的落了（已通过 1）",
+                  (s2.get("by_status") or {}).get("已通过") == 1, s2.get("by_status"))
+        finally:
+            shutil.rmtree(out2, ignore_errors=True)
     finally:
         try:
             proc.terminate()

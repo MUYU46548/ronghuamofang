@@ -112,22 +112,48 @@ def render_candidate(c: Dict[str, Any], book: str = "") -> str:
 
 
 def write_candidates(root_dir, target: Dict[str, Any], dry_run: bool = True,
-                     book: str = "") -> Dict[str, Any]:
-    """把候选写到 target（`setting_export.resolve_target` 的结果）。"""
+                     book: str = "", batch_size: int = 0) -> Dict[str, Any]:
+    """把候选写到 target（`setting_export.resolve_target` 的结果）。
+
+    `batch_size > 0` 时按批次分目录（`批次-01/`），并把这些行并进台账（`候选清单.json`）
+    —— 台账跟文件同生共死，清掉目录就一起没，不留“幽灵待审”。
+    """
     built = build_candidates(root_dir)
     written: List[Dict[str, str]] = []
     if not target.get("ok"):
         return {"built": built, "written": written, "error": target.get("error", "")}
-    d = Path(target["dir"])
-    for c in built["candidates"]:
+    base = Path(target["dir"])
+    size = max(0, int(batch_size or 0))
+    batch_rows: Dict[str, List[Dict[str, str]]] = {}
+    for n, c in enumerate(built["candidates"]):
+        bdir = base
+        bid = ""
+        if size:
+            bid = "批次-%02d" % (n // size + 1)
+            bdir = base / bid
         fn = "候选·%s·%s.md" % (c["cat"], re.sub(r"[\\/:*?\"<>|\n\r\t]+", "_", c["name"]))
-        p = d / fn
-        written.append({"cat": c["cat"], "name": c["name"], "path": str(p)})
+        p = bdir / fn
+        written.append({"cat": c["cat"], "name": c["name"], "source": c["source"],
+                        "path": str(p), "batch": bid})
+        batch_rows.setdefault(bid, []).append(
+            {"cat": c["cat"], "name": c["name"], "source": c["source"], "file": str(p)})
         if dry_run:
             continue
-        d.mkdir(parents=True, exist_ok=True)
+        bdir.mkdir(parents=True, exist_ok=True)
+        if p.exists():
+            try:
+                p.with_suffix(".md.bak").write_bytes(p.read_bytes())
+            except OSError:
+                pass
         p.write_text(render_candidate(c, book=book), encoding="utf-8", newline="\n")
-    return {"built": built, "written": written, "dry_run": bool(dry_run)}
+
+    ledger = {}
+    if size and not dry_run:
+        from utils.vault_review import merge_batch
+        for bid, rows in batch_rows.items():
+            ledger[bid] = merge_batch(base, bid, rows, dry_run=False)
+    return {"built": built, "written": written, "dry_run": bool(dry_run),
+            "batch_size": size, "ledger": ledger}
 
 
 def format_report(res: Dict[str, Any]) -> str:
@@ -150,4 +176,8 @@ def format_report(res: Dict[str, Any]) -> str:
     else:
         out.append("  已写 %d 个候选文件（status: 候选，搬进库前请自己过一遍）"
                    % len(res.get("written") or []))
+        led = res.get("ledger") or {}
+        if led:
+            out.append("  台账：%d 批 · 待审 %d 条"
+                       % (len(led), sum(int(v.get("added", 0)) for v in led.values())))
     return "\n".join(out)

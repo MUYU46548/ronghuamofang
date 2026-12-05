@@ -99,9 +99,54 @@ def handle_vault_export(h, body):
         from utils.vault_candidates import write_candidates
         tgt = resolve_target(api.ROOT, mode=body.get("mode") or None,
                              out_dir=body.get("out") or None)
-        res = write_candidates(d, tgt, dry_run=not write)
+        res = write_candidates(d, tgt, dry_run=not write,
+                               batch_size=int(body.get("batch_size") or 0))
         code = 200 if not res.get("error") else 400
         return code, {"ok": not res.get("error"), **res}
+    except Exception as e:                                     # noqa: BLE001
+        return 500, {"ok": False, "error": "%s: %s" % (type(e).__name__, str(e)[:200])}
+
+
+def handle_vault_review_get(h, body=None):
+    """`GET /vault/review?dir=…` —— 台账（待审 / 已通过 / 已驳回）。只读。"""
+    d = _dir_of(h, body or {})
+    if not d:
+        return 400, {"ok": False, "error": "缺 dir：候选导出目录（台账在它下面）"}
+    if not Path(d).is_dir():
+        return 400, {"ok": False, "error": "目录不存在：%s" % d}
+    try:
+        from utils.vault_review import summary
+        return 200, {"ok": True, "summary": summary(target_dir=d)}
+    except Exception as e:                                     # noqa: BLE001
+        return 500, {"ok": False, "error": "%s: %s" % (type(e).__name__, str(e)[:200])}
+
+
+def handle_vault_review_set(h, body):
+    """`POST /vault/review {dir, name, status}` —— 改一条状态。
+
+    写台账 = 改作者对候选的裁决记录，要求 GUI 双因子（与写设定集同一档）。
+    """
+    from utils.agent_guard import is_trusted_gui
+    if not is_trusted_gui(getattr(h, "headers", None) or {}):
+        try:
+            api._log_audit("/vault/review", "POST", 403, source="agent",
+                           detail="vault-review-denied")
+        except Exception:                                      # noqa: BLE001
+            pass
+        return 403, {"ok": False, "error": "改审核状态只能在桌面端里做",
+                     "hint": "读清单（GET /vault/review）不受影响"}
+    body = body if isinstance(body, dict) else {}
+    d = _dir_of(h, body)
+    if not d:
+        return 400, {"ok": False, "error": "缺 dir：候选导出目录"}
+    name = str(body.get("name") or "").strip()
+    status = str(body.get("status") or "").strip()
+    if not name or not status:
+        return 400, {"ok": False, "error": "要同时给 name 与 status"}
+    try:
+        from utils.vault_review import set_status
+        r = set_status(d, name, status)
+        return (200 if r.get("ok") else 400), r
     except Exception as e:                                     # noqa: BLE001
         return 500, {"ok": False, "error": "%s: %s" % (type(e).__name__, str(e)[:200])}
 
@@ -110,4 +155,6 @@ ROUTES = (
     ("GET", "/vault/plan", handle_vault_plan),
     ("POST", "/vault/candidates", handle_vault_candidates),
     ("POST", "/vault/export", handle_vault_export),
+    ("GET", "/vault/review", handle_vault_review_get),
+    ("POST", "/vault/review", handle_vault_review_set),
 )
