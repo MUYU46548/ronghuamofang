@@ -141,9 +141,17 @@ def handle_vault_review_set(h, body):
         return 400, {"ok": False, "error": "缺 dir：候选导出目录"}
     name = str(body.get("name") or "").strip()
     status = str(body.get("status") or "").strip()
-    if not name or not status:
-        return 400, {"ok": False, "error": "要同时给 name 与 status"}
+    names = body.get("names")
+    if not status:
+        return 400, {"ok": False, "error": "要给 status（待审 / 已通过 / 已驳回）"}
     try:
+        if isinstance(names, list) and names:
+            # 整批：作者问卷 Q3=B，整批由界面二次确认后发过来。
+            from utils.vault_review import set_status_many
+            r = set_status_many(d, [str(x) for x in names], status)
+            return (200 if r.get("ok") else 400), r
+        if not name:
+            return 400, {"ok": False, "error": "要同时给 name 与 status"}
         from utils.vault_review import set_status
         r = set_status(d, name, status)
         return (200 if r.get("ok") else 400), r

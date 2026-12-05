@@ -72,6 +72,13 @@ def save(target_dir, data: Dict[str, Any]) -> bool:
 
 
 def _key(it: Dict[str, Any]) -> str:
+    """台账行的身份：优先用稳定 id（来源路径的 sha1 前 12 位），没有才退回 分类|名称。
+
+    2026-12-05：抄 obsidian-importer 的 Source ID —— 主文件改名/搬目录后，
+    “同一条”还得是同一行，否则重复导出会多出一批“待审”。
+    """
+    if it.get("id"):
+        return "id:%s" % it["id"]
     return "%s|%s" % (it.get("cat") or "", it.get("name") or "")
 
 
@@ -89,9 +96,15 @@ def merge_batch(target_dir, batch_id: str, items: List[Dict[str, Any]],
             "source": it.get("source") or "", "file": it.get("file") or "",
             "batch": batch_id, "at": now,
         }
+        if it.get("id"):
+            row["id"] = it["id"]
+        if it.get("file_sha"):
+            row["file_sha"] = it["file_sha"]
         if k in idx:
             cur = idx[k]
             cur.update({"file": row["file"], "source": row["source"], "batch": batch_id})
+            if row.get("file_sha"):
+                cur["file_sha"] = row["file_sha"]
             refreshed += 1
             continue
         row["status"] = "待审"
@@ -124,6 +137,34 @@ def set_status(target_dir, name: str, status: str,
     hits[0]["at"] = _now()
     ok = save(target_dir, data)
     return {"ok": ok, "item": hits[0], "error": "" if ok else "台账写不进去（磁盘？）"}
+
+
+def set_status_many(target_dir, keys: List[str], status: str,
+                    only_pending: bool = True) -> Dict[str, Any]:
+    """批量改状态（整批通过 / 整批驳回）。
+
+    作者 2026-12-05 问卷 Q3=B：逐条 + 整批，**整批要二次确认**（确认在界面/调用方，
+    这里只负责“一次只改指定的这些”，并把改了几条如实报出来）。
+    `only_pending=True`：只动“待审”的，已通过/已驳回的不被整批覆盖（防手滑翻案）。
+    """
+    if status not in STATUSES:
+        return {"ok": False, "error": "状态只认：%s" % " / ".join(STATUSES)}
+    data = load(target_dir)
+    want = set(keys or [])
+    changed, skipped = 0, 0
+    now = _now()
+    for it in data["items"]:
+        if it.get("source") not in want and it.get("name") not in want:
+            continue
+        if only_pending and (it.get("status") or "待审") != "待审":
+            skipped += 1
+            continue
+        it["status"] = status
+        it["at"] = now
+        changed += 1
+    ok = save(target_dir, data)
+    return {"ok": ok, "changed": changed, "skipped": skipped,
+            "error": "" if ok else "清单写不进去（磁盘？）"}
 
 
 def summary(data: Optional[Dict[str, Any]] = None, target_dir=".") -> Dict[str, Any]:

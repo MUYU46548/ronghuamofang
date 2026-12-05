@@ -7508,13 +7508,24 @@ onUnmounted(() => {
       <!-- 设定引用核对（M10，2026-11-04）：改完章之后，哪些设定条目该复查 -->
       <SettingStalePanel :api="api" @say="say" />
       <SettingClosurePanel @say="say" />
-      <!-- 存量库整理（2026-12-05）：盘点 / 候选 / 导出。命令行同源，界面只是入口 ——
-           立项契约里写死“用户永远不会用终端”，所以能点才算做。 -->
-      <VaultOrganizePanel @say="say" />
       <!-- 设定版本（2026-11-02，视频③对标）：两版对照 + 一键恢复 -->
       <SettingVersionsPanel :api="api" @say="say" />
       <!-- 两人同场互动约束（C 组，2026-11-03）：关系不只在图上，还要能落成写法 -->
       <InteractionPanel :api="api" @say="say" />
+    </section>
+
+    <!-- 提炼整理（2026-12-05 问卷 Q6=C）：独立页签，名字叫“提炼整理”。
+         语义按作者原话：全书完成之后才做 —— 中间态不稳定，整理出来的东西会白费。 -->
+    <section v-if="tab === 'refine_organize'">
+      <div class="card span-12" style="margin-bottom: 12px;">
+        <div class="card-head"><h3>什么时候用</h3></div>
+        <div class="meta" style="line-height: 1.9;">
+          全书写完、定稿之后再进来整理。写到一半就整理，拿出来的是中间态 ——
+          下次改稿它就不对了，等于白整理一遍。<br>
+          这里的操作只读你的库、只往沙盒/导出目录写候选，**不改设定集**（改不改由你搬）。
+        </div>
+      </div>
+      <VaultOrganizePanel @say="say" />
     </section>
 
     <div v-if="settingEditor.open" class="drawer-mask" @click.self="settingEditor.open = false">

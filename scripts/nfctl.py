@@ -2137,6 +2137,8 @@ def main(argv=None):
     p_vc.add_argument("--mode", default=None, choices=["obsidian", "markdown"],
                       help="落地模式（覆盖 config/export.yaml）")
     p_vc.add_argument("--out", default=None, help="覆盖落地目录")
+    p_vc.add_argument("--classify", default="keyword", choices=["keyword", "model"],
+                      help="分类方式：keyword=关键词（零 token，默认）/ model=模型判（每 30 份 1 次调用）")
     p_vc.add_argument("--batch-size", type=int, default=0,
                       help="按批导出（每批 N 条，分到 批次-01/… 并记台账）；0=不分批")
     p_vr = sub.add_parser("vault-review", parents=[common],
@@ -2380,7 +2382,12 @@ def main(argv=None):
             print("缺 --dir：要整理的资料目录（Obsidian 库或任意 Markdown 目录）。")
             return 2
         tgt = resolve_target(root, mode=args.mode, out_dir=args.out)
-        res = write_candidates(args.dir, tgt, dry_run=not args.write,
+        _cm = None
+        if args.classify == "model":
+            # 作者问卷 Q2=B：暂时让模型分类（每 30 份 1 次调用）；判过的会在候选里标明。
+            from utils.vault_candidates import model_classifier
+            _cm = model_classifier(root)
+        res = write_candidates(args.dir, tgt, dry_run=not args.write, classify_model=_cm,
                                batch_size=args.batch_size)
         print(json.dumps(res, ensure_ascii=False, indent=2) if as_json
               else _vcf(res))

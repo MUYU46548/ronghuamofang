@@ -45,7 +45,7 @@ export const MIN_VISIBLE = 6;
  * ⚠️ 保留这个常量而不是删掉它：`toggleVisible` 仍需一个可配的上限，
  * 将来若要按屏宽动态算（比如窄屏上限更小），改这里的值即可，判据已覆盖。
  */
-export const MAX_VISIBLE = 18;
+export const MAX_VISIBLE = 19;
 
 /**
  * 三个组的 id 与显示名。
@@ -85,6 +85,9 @@ export const NAV_ITEMS = [
   { id: "sandbox", label: "改稿审核", group: "review" },
   { id: "proofread", label: "校对", group: "review" },
   { id: "style", label: "文风", group: "review" },
+  // 2026-12-05 作者问卷 Q6：新开一个页签，名字叫“提炼整理”（防歧义）。
+  // 语义：全书完成之后才做（否则都是中间态，不稳定）。
+  { id: "refine_organize", label: "提炼整理", group: "review", isNew: true },
   // ---- 系统 ----
   { id: "cost", label: "成本", group: "system" },
   { id: "asks", label: "要你定的事", group: "system" },
@@ -117,8 +120,8 @@ export const PRESETS = [
       // 写作 7
       "pipeline", "chapters", "materials", "story", "outline", "outline_chapters",
       "discuss_book",
-      // 审校 5
-      "review", "refine", "sandbox", "proofread", "style",
+      // 审校 6（2026-12-05 加“提炼整理”：新页作者要能看见，不然等于藏起来）
+      "review", "refine", "sandbox", "proofread", "style", "refine_organize",
       // 系统 4（asks / export 收起）
       "cost", "inbox", "project", "settings",
     ],
@@ -138,6 +141,7 @@ export const PRESETS = [
     desc: "稿子已经在手上了：章节 / 审稿 / 精修 / 改稿审核 / 校对 / 文风 / 写作讨论",
     visible: [
       "chapters", "discuss_book", "review", "refine", "sandbox", "proofread", "style",
+      "refine_organize",
     ],
   },
   {
@@ -150,6 +154,7 @@ export const PRESETS = [
     visible: [
       "pipeline", "chapters", "materials", "story", "outline", "outline_chapters",
       "discuss_book", "review", "refine", "sandbox", "proofread", "style",
+      "refine_organize",
       "cost", "inbox", "asks", "project", "settings", "export",
     ],
   },

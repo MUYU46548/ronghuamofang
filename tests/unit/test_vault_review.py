@@ -21,7 +21,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 
 from utils.vault_review import (MANIFEST_NAME, load, manifest_path,  # noqa: E402
-                                merge_batch, set_status, summary)
+                                merge_batch, set_status, set_status_many, summary)
 
 PASS, FAIL = [], []
 
@@ -77,6 +77,26 @@ def main():
               amb.get("ok") is False and "精确定位" in amb.get("error", ""), amb)
         exact = set_status(d, "杂项/顾行简旧稿.md", "已驳回")
         check("用来源路径能精确改", exact.get("ok") is True, exact)
+
+        print("\n[R4b] 整批裁决（问卷 Q3=B）：只动待审的，二次确认在界面，这里只管范围")
+        d3 = Path(tempfile.mkdtemp(prefix="nf_review_batch_"))
+        try:
+            rows = [
+                {"cat": "角色", "name": "甲", "source": "a.md", "file": "a.md", "id": "id_a"},
+                {"cat": "角色", "name": "乙", "source": "b.md", "file": "b.md", "id": "id_b"},
+                {"cat": "角色", "name": "丙", "source": "c.md", "file": "c.md", "id": "id_c"},
+            ]
+            merge_batch(d3, "批次-01", rows, dry_run=False)
+            set_status(d3, "a.md", "已驳回")
+            r = set_status_many(d3, ["a.md", "b.md", "c.md"], "已通过")
+            check("改了 2 条、跳过 1 条已裁决", (r["changed"], r["skipped"]) == (2, 1), r)
+            s = summary(target_dir=d3)
+            check("已驳回的没被翻案", s["by_status"]["已驳回"] == 1, s["by_status"])
+            check("待审清零", s["by_status"]["待审"] == 0, s["by_status"])
+            bad = set_status_many(d3, ["a.md"], "瞎写")
+            check("非法状态被拒", bad.get("ok") is False, bad)
+        finally:
+            shutil.rmtree(d3, ignore_errors=True)
 
         print("\n[R5] dry_run 不落盘")
         d2 = Path(tempfile.mkdtemp(prefix="nf_review_dry_"))

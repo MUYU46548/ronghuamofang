@@ -107,6 +107,51 @@ def main():
             check("空目录 0 条", len(b2["candidates"]) == 0, b2["candidates"])
         finally:
             shutil.rmtree(empty, ignore_errors=True)
+
+        print("\n[C8] 稳定 id（抄 obsidian-importer 的 Source ID）：改名/搬目录也认得出")
+        from utils.vault_candidates import stable_id
+        check("同来源 id 相同", stable_id("角色/顾行简.md") == stable_id("角色/顾行简.md"))
+        check("不同来源 id 不同", stable_id("a.md") != stable_id("b.md"))
+        check("候选带 id", all(c.get("id") for c in built["candidates"]),
+              [c.get("id") for c in built["candidates"]])
+        md = render_candidate(gu, book="雾港核心")
+        check("frontmatter 带 rhmf_id", "rhmf_id:" in md, md[:120])
+
+        print("\n[C9] 你改过的那份，不覆盖（抄 obsidian-importer：update 不覆盖本地更新）")
+        out2 = Path(tempfile.mkdtemp(prefix="nf_cand_edit_"))
+        try:
+            tgt2 = {"ok": True, "mode": "markdown", "dir": str(out2), "error": ""}
+            write_candidates(v, tgt2, dry_run=False, batch_size=10)
+            target_file = next(out2.rglob("候选·角色·顾行简.md"))
+            target_file.write_text(target_file.read_text(encoding="utf-8") + "\n我加的批注\n",
+                                   encoding="utf-8")
+            r = write_candidates(v, tgt2, dry_run=False, batch_size=10)
+            check("被跳过并说清原因",
+                  any("改过" in x.get("why", "") for x in (r.get("skipped") or [])),
+                  r.get("skipped"))
+            check("文件里仍保留你的批注", "我加的批注" in target_file.read_text(encoding="utf-8"))
+        finally:
+            shutil.rmtree(out2, ignore_errors=True)
+
+        print("\n[C10] 模型分类（问卷 Q2=B）：标明“模型判的”，失败不悄悄退回关键词")
+        def fake_model(items):
+            return {i["source"]: "地点" for i in items}
+        b3 = build_candidates(v, classify_model=fake_model)
+        check("模型分类生效", all(c["cat"] == "地点" for c in b3["candidates"]),
+              [c["cat"] for c in b3["candidates"]])
+        check("标明 classified_by=model",
+              all(c.get("classified_by") == "model" for c in b3["candidates"]))
+        check("保留关键词判的原值（可回溯）",
+              any(c.get("keyword_cat") for c in b3["candidates"]),
+              [c.get("keyword_cat") for c in b3["candidates"]])
+        mdm = render_candidate(b3["candidates"][0])
+        check("候选文案里写明“模型判的”", "模型判的" in mdm, mdm[:160])
+
+        def boom(items):
+            raise RuntimeError("模型挂了")
+        b4 = build_candidates(v, classify_model=boom)
+        check("模型失败时整次中止（不退回关键词）",
+              b4.get("candidates") == [] and "模型分类失败" in str(b4.get("error")), b4.get("error"))
     finally:
         shutil.rmtree(v, ignore_errors=True)
 

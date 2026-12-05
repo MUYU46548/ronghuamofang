@@ -104,12 +104,38 @@ async function setStatus(item, status) {
     await runReview();
   } finally { busy.value = false; }
 }
+
+// 整批裁决（问卷 Q3=B）：先问一句，再改；只动“待审”的，已裁决的不被覆盖。
+const confirmBatch = ref(null);
+
+function askBatch(status) {
+  const pend = (review.value?.items || []).filter((x) => (x.status || "待审") === "待审");
+  if (!pend.length) { props.say("没有待审的条目"); return; }
+  confirmBatch.value = { status, count: pend.length,
+                         names: pend.map((x) => x.source || x.name) };
+}
+
+async function doBatch() {
+  const c = confirmBatch.value;
+  confirmBatch.value = null;
+  if (!c) return;
+  const d = (dir.value || "").trim();
+  busy.value = true;
+  try {
+    const r = await call("/vault/review", "POST",
+                         { dir: d, names: c.names, status: c.status });
+    if (r.status === 403) { props.say(r.data.error || "只能在桌面端里做"); return; }
+    if (r.status !== 200) { props.say(r.data.error || ("整批失败：HTTP " + r.status)); return; }
+    props.say("整批" + c.status + "：" + (r.data.changed || 0) + " 条");
+    await runReview();
+  } finally { busy.value = false; }
+}
 </script>
 
 <template>
   <section class="card span-12 flex flex-col gap-[10px]">
     <div class="card-head">
-      <h3>存量库整理</h3>
+      <h3>提炼整理</h3>
       <span class="meta">只读盘点 → 候选 → 落到沙盒/导出目录；不碰你的库本体</span>
     </div>
     <div class="flex items-center gap-2 flex-wrap">
@@ -170,6 +196,15 @@ async function setStatus(item, status) {
         待审 {{ review.by_status?.["待审"] || 0 }} /
         已通过 {{ review.by_status?.["已通过"] || 0 }} /
         已驳回 {{ review.by_status?.["已驳回"] || 0 }}
+      </div>
+      <div class="flex items-center gap-2 flex-wrap mt-1.5">
+        <UiButton :disabled="busy" @click="askBatch('已通过')">整批通过</UiButton>
+        <UiButton :disabled="busy" @click="askBatch('已驳回')">整批驳回</UiButton>
+        <span v-if="confirmBatch" class="meta">
+          确定把 {{ confirmBatch.count }} 条待审全部标成“{{ confirmBatch.status }}”？
+        </span>
+        <UiButton v-if="confirmBatch" variant="primary" :disabled="busy" @click="doBatch">确认</UiButton>
+        <UiButton v-if="confirmBatch" :disabled="busy" @click="confirmBatch = null">取消</UiButton>
       </div>
       <ul class="mt-1.5 pl-4 leading-[1.8]">
         <li v-for="it in (review.items || []).slice(0, 20)" :key="it.cat + it.name"
