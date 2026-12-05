@@ -1,7 +1,7 @@
 {
   "name": "ronghuamofang-console",
-  "version": "0.9.16",
-  "description": "绒花墨坊桌面控制台（消费本地 nf_api）",
+  "version": "0.9.21",
+  "description": "绒花墨坊-AI小说创作工作台",
   "author": "暮雨 (MUYU46548)",
   "private": true,
   "main": "main/index.js",

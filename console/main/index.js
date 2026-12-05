@@ -405,7 +405,16 @@ function getWorkspaceSource() {
 //     现给测试子进程本轮专用 TMPDIR/TEMP/TMP，跑完整棵删除（69 个文件一行未改）；
 //     ② `nfctl test --pattern` 不再崩 —— render_test_results 假定 errors 元素都是 dict，
 //     窄跑路径会塞字符串，实测 AttributeError 让"只跑某个用例"完全不可用。
-const SEED_VERSION = 101;  // 0.9.15 → 界面测试版（2026-12-02）：payload 实质变更，必须刷新已装工作区 ——
+const SEED_VERSION = 103;  // 0.9.18 → 流水线页外观收口（2026-12-03）：payload 实质变更，必须刷新已装工作区 ——
+                           //   · scripts/nf_api_domains/selftest.py：体检“书名与章数”缺哪项说哪项。
+                           // 0.9.17 → 界面修复版（2026-12-03）：payload 实质变更，必须刷新已装工作区 ——
+                           //   · scripts/nf_api_domains/discuss_thread.py：/discuss/read 支持书级
+                           //     （原来 int("book") 直接 400，写作讨论永远显示“没有内容”）；
+                           //   · scripts/utils/discussion.py：新增 load_ai_payload（界面读最近一轮用量）；
+                           //   · scripts/utils/license.py：条款升到 v2.0（免责声明重写，旧 ack 失效）；
+                           //   · scripts/nf_api_domains/selftest.py：体检文案去黑话（provider/nf_api）；
+                           //   · scripts/nfctl.py：打包核验按**包里真实版本**报，payload 清单补三份文件。
+                           // 0.9.15 → 界面测试版（2026-12-02）：payload 实质变更，必须刷新已装工作区 ——
                            //   · scripts/utils/discuss_to_spec.py：新增（讨论定稿 → 规格书 brain，
                            //     补上“聊完还得再填一遍问卷”那段断点）；
                            //   · scripts/utils/facts.py：新增（materials/facts/ 事实依据注入 stage4）；

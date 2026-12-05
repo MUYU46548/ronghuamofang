@@ -174,7 +174,7 @@ async function main() {
     const r = await ghApi('POST', `/repos/${REPO_OWNER}/${REPO_NAME}/releases`, {
       tag_name: tagName,
       name: `绒花墨坊 ${version}`,
-      body: `绒花墨坊桌面控制台 ${version}`,
+      body: `绒花墨坊-AI小说创作工作台 ${version}`,
       draft: false,
       prerelease: false,
     });

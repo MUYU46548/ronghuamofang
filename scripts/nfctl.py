@@ -1638,6 +1638,10 @@ PAYLOAD_MUST_MATCH = [
     "scripts/utils/approval_policy.py", "scripts/stage1_consolidate.py",
     "scripts/stage4_writing.py", "scripts/orchestrator.py",
     "scripts/nf_api_domains/setting_state.py",
+    # 2026-12-03：讨论读写与许可闸也进“打出来的包必须与工作区一致”清单 ——
+    # 这两处改坏/忘重打包，界面会显示旧行为，而 release-check 原本只看主链路。
+    "scripts/nf_api_domains/discuss_thread.py", "scripts/utils/discussion.py",
+    "scripts/utils/license.py",
     "prompts/stage1_materials.md", "config/system.yaml",
 ]
 
@@ -1739,6 +1743,37 @@ def _check_prompt_factory(root, python_exe):
             "tail": tail}
 
 
+def _packaged_version(dist):
+    """打包产物里**真正的**版本号（2026-12-03 修）。
+
+    原来只读 `dist/latest.yml`。但 `npm run pack`（--dir 冒烟打包）不会重写它，
+    于是打了 0.9.17 之后 release-check 仍报 `version=0.9.16` —— 看起来像"包没打上"。
+    现在优先读 `win-unpacked/resources/app.asar` 的 package.json（和 dsh_diag 同一份
+    解析），读不到才退回 latest.yml。
+    """
+    asar = dist / "win-unpacked" / "resources" / "app.asar"
+    try:
+        from nf_api_domains.dsh_diag import _read_asar_package
+        pkg = _read_asar_package(asar) or {}
+        v = str(pkg.get("version") or "")
+        if v:
+            return v
+    except Exception:                                        # noqa: BLE001
+        pass
+    return _latest_yml_version(dist)
+
+
+def _latest_yml_version(dist):
+    try:
+        for line in (dist / "latest.yml").read_text(
+                encoding="utf-8", errors="replace").splitlines():
+            if line.startswith("version:"):
+                return line.split(":", 1)[1].strip()
+    except Exception:                                        # noqa: BLE001
+        pass
+    return ""
+
+
 def _dist_step(root):
     """核对“装出来的包”是否仍与工作区一致 —— 抓“改了代码但没重打包”。"""
     import hashlib
@@ -1749,11 +1784,10 @@ def _dist_step(root):
     if not latest.exists() or not payload_root.is_dir():
         return {"name": "打包产物核验", "status": "SKIP", "tail": "console/dist 下无产物（尚未打包）"}
 
-    ver = ""
-    for line in latest.read_text(encoding="utf-8", errors="replace").splitlines():
-        if line.startswith("version:"):
-            ver = line.split(":", 1)[1].strip()
-            break
+    ver = _packaged_version(dist)
+    yml_ver = _latest_yml_version(dist)
+    stale_note = ("" if (not yml_ver or yml_ver == ver)
+                  else "（latest.yml 仍是 %s：这次只跑了 --dir 冒烟打包）" % yml_ver)
 
     stale = []
     for rel in PAYLOAD_MUST_MATCH:
@@ -1772,8 +1806,8 @@ def _dist_step(root):
                 "tail": "payload 落后于工作区: %s —— 需 bump SEED_VERSION 后重打包（先 bump 再 dist）"
                         % "、".join(stale)}
     return {"name": "打包产物核验", "status": "PASS",
-            "tail": "version=%s，payload 与工作区一致（%d 个关键文件已比对）"
-                    % (ver, len(PAYLOAD_MUST_MATCH))}
+            "tail": "version=%s%s，payload 与工作区一致（%d 个关键文件已比对）"
+                    % (ver, stale_note, len(PAYLOAD_MUST_MATCH))}
 
 
 def release_check(root: Path, skip_e2e: bool = False) -> dict:
