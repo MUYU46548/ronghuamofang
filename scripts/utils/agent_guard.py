@@ -332,6 +332,10 @@ MONEY_ENDPOINTS = frozenset({
     "/review/run",                  # 章节审查（reviewer 逐章）
     "/review/semantic",             # 语义审稿
     "/proofread/run",               # 校对（llm=true 时走模型）
+    # 从零出大纲（2026-12-05）：并进规格书 + 写设定集 + 起跑阶段 1–2，会真调模型。
+    # 它同时是定稿动作（下面 FORBIDDEN 里也有），两边都要登记：
+    # 花钱闸管“额度”，禁名单管“能不能替作者拍板”，两件事不是一个闸。
+    "/briefing/to-outline",
     "/judge/feelings/propose",      # 第三条证据：模型出候选
     "/outline/field/candidates",    # 定向改写候选
     "/outline/sample/candidates",   # 章级写作方向样例

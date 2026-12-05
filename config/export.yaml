@@ -1,0 +1,36 @@
+# =========================================================
+# 设定导出（写完的书 → 词条）—— 两种模式，作者各自可改
+# =========================================================
+# 为什么有这份配置（作者 2026-12-05）：
+#   “小说写完后设定如何回写（不回写日后必忘，现在 Obsidian 还漏一堆资料）。”
+#   两种模式：
+#     A · obsidian —— 候选词条写进**沙盒**，你审完自己搬进库。**永不直接写库本体。**
+#     B · markdown —— 写到普通目录，纯 Markdown，任何笔记/写作软件都能开。
+#
+# 两个路径都**由你决定**，这里只给默认值兜底：
+#   · A 的沙盒默认 `<vault>/rhmf-sandbox`
+#     —— 默认放库内：不在库里，随库同步/备份一起走不到，等于丢了。
+#   · B 的目录默认 `exports/setting`
+#     —— 故意**不**放 data/ 下面：data 会随“换书/清空书”被归档或清掉，
+#        导出的设定是你要长期留着的东西，不能跟着书数据一起没。
+#
+# 用法：
+#   python scripts/nfctl.py setting-export --dry-run     # 只看会写哪些文件
+#   python scripts/nfctl.py setting-export               # 真写
+#   python scripts/nfctl.py setting-export --mode markdown --dir <你的笔记目录>
+# =========================================================
+
+setting_export:
+  # obsidian | markdown
+  mode: obsidian
+
+  obsidian:
+    # Obsidian 库根目录（你填）。空 = 没配，导出会直接拒绝，不会猜一个路径。
+    vault: ""
+    # 沙盒目录。空 = 默认 <vault>/rhmf-sandbox。
+    # 硬边界：**必须在库内**，配到库外会被拒绝（库外目录不算“沙盒”，是裸写盘）。
+    sandbox: ""
+
+  markdown:
+    # 输出目录。空 = 默认 exports/setting（相对项目根，与 data/ 分开）。
+    out_dir: ""

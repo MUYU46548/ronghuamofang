@@ -2118,6 +2118,13 @@ def main(argv=None):
                           help="世界规则闸（零 token 只读；查正文有没有写进设定里不存在的东西）")
     p_wr.add_argument("--chapter", type=int, default=None, help="只查第 N 章")
     p_wr.add_argument("--file", default=None, help="查指定正文文件（相对项目根或绝对路径）")
+    p_se = sub.add_parser("setting-export", parents=[common],
+                          help="设定导出（书 → 词条）：Obsidian 沙盒 / 兼容 Markdown 两种模式")
+    p_se.add_argument("--dry-run", action="store_true", help="只报会写哪些文件，盘上零改动")
+    p_se.add_argument("--mode", default=None, choices=["obsidian", "markdown"],
+                      help="覆盖 config/export.yaml 的模式")
+    p_se.add_argument("--dir", default=None,
+                      help="覆盖输出目录（obsidian 模式=沙盒；markdown 模式=输出目录）")
     sub.add_parser("editrate", parents=[common],
                    help="人工改动率：AI 交稿后人改了多少（零 token 只读 history）")
     p_serve = sub.add_parser("serve", parents=[common], help="启动本地调试看板（零依赖）")
@@ -2318,6 +2325,19 @@ def main(argv=None):
         print(json.dumps(data, ensure_ascii=False, indent=2) if as_json
               else format_report(data))
         return 1 if int(data.get("errors") or 0) > 0 else 0
+
+    if args.cmd == "setting-export":
+        # 设定导出（2026-12-05）：书 → 词条。两种模式，路径都由作者定。
+        # 默认 --dry-run 语义在这里**不默认**：不带 --dry-run 才真写（与其它命令一致）。
+        # A 模式（obsidian）只写沙盒，库本体一个字节都不动；沙盒配到库外会被拒。
+        from utils.setting_export import export_setting, format_report
+        data = export_setting(root, dry_run=bool(args.dry_run),
+                              mode=args.mode, out_dir=args.dir)
+        print(json.dumps(data, ensure_ascii=False, indent=2) if as_json
+              else format_report(data))
+        if (data.get("target") or {}).get("error") or data.get("error"):
+            return 2
+        return 0
 
     if args.cmd == "editrate":
         # 人工改动率（2026-11-28）：零 token，只读 data/chapters/history。
