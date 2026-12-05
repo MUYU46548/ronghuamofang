@@ -38,6 +38,8 @@ import EntryDiscuss from "./EntryDiscuss.vue";
 import VaultDirsPanel from "./VaultDirsPanel.vue";
 import ReviewLedgerPanel from "./ReviewLedgerPanel.vue";
 import SettingClosurePanel from "./SettingClosurePanel.vue";
+// 存量库整理（2026-12-05）：盘点 / 候选 / 导出。命令行同源，界面只是入口。
+import VaultOrganizePanel from "./VaultOrganizePanel.vue";
 import ParagraphPoolPanel from "./ParagraphPoolPanel.vue";
 import SettingVersionsPanel from "./SettingVersionsPanel.vue";
 import SettingStalePanel from "./SettingStalePanel.vue";
@@ -7506,6 +7508,9 @@ onUnmounted(() => {
       <!-- 设定引用核对（M10，2026-11-04）：改完章之后，哪些设定条目该复查 -->
       <SettingStalePanel :api="api" @say="say" />
       <SettingClosurePanel @say="say" />
+      <!-- 存量库整理（2026-12-05）：盘点 / 候选 / 导出。命令行同源，界面只是入口 ——
+           立项契约里写死“用户永远不会用终端”，所以能点才算做。 -->
+      <VaultOrganizePanel @say="say" />
       <!-- 设定版本（2026-11-02，视频③对标）：两版对照 + 一键恢复 -->
       <SettingVersionsPanel :api="api" @say="say" />
       <!-- 两人同场互动约束（C 组，2026-11-03）：关系不只在图上，还要能落成写法 -->
