@@ -230,6 +230,43 @@ def test_spawn_guards():
               captured.get("kw", {}).get("cwd"))
 
 
+def test_backend_gate_lazy():
+    """惰性闸（2026-12-05）：第一条请求才拉，且只拉一次。"""
+    print("\n[E] 惰性后端闸：垫片起来不拉，第一条请求才拉")
+
+    calls = {"n": 0}
+
+    def fake_ensure():
+        calls["n"] += 1
+        return True
+
+    g = br.BackendGate(ensure=fake_ensure)
+    check("E1 刚起来时 checked=False（没探测过）", g.checked is False, g.checked)
+    check("E2 刚起来时零调用（不是启动就拉）", calls["n"] == 0, calls["n"])
+    g.on_request()
+    check("E3 第一条请求后调了一次", calls["n"] == 1, calls["n"])
+    check("E4 就绪标记为 True", g.ready is True, g.ready)
+    g.on_request()
+    g.on_request()
+    check("E5 后续请求不再重复拉（只拉一次）", calls["n"] == 1, calls["n"])
+
+    # 反证：ensure 抛异常不许把请求拦死（照常转发，由 -32002 兜底）
+    def boom():
+        raise RuntimeError("后端挂了")
+
+    g2 = br.BackendGate(ensure=boom)
+    g2.on_request()
+    check("E6 ensure 抛错时不炸、ready=False", g2.ready is False, g2.ready)
+    check("E7 抛错也只算检查过一次", g2.checked is True, g2.checked)
+
+    # 关闭档：ensure_backend 里 NF_BRIDGE_NO_AUTOSTART=1 直接返 False（沿用 B1 判据），
+    # 这里只验闸把它当“没就绪”而不是“没检查”
+    g3 = br.BackendGate(ensure=lambda: False)
+    g3.on_request()
+    check("E8 后端没就绪时 checked=True 但 ready=False",
+          g3.checked is True and g3.ready is False, (g3.checked, g3.ready))
+
+
 def main():
     print("=" * 62)
     print("  垫片后端自启动单测（离线，注入假实现）")
@@ -238,6 +275,7 @@ def main():
     test_ensure_backend_guards()
     test_health_ok_real_socket()
     test_spawn_guards()
+    test_backend_gate_lazy()
     print("\n" + "=" * 62)
     print("  通过 %d / 失败 %d" % (len(PASS), len(FAIL)))
     for f in FAIL:

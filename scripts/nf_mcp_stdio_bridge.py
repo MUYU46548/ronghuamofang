@@ -58,12 +58,14 @@ Windows 路径里的反斜杠要写成 `\\`）::
 
     .venv/Scripts/python.exe scripts/nf_mcp_stdio_bridge.py [--tcp-host 127.0.0.1] [--tcp-port 8766]
 
-## 后端自启动（2026-10-06）
+## 后端自启动（2026-10-06 起；2026-12-05 改惰性）
 
-客户端 spawn 本垫片时 8765/8766 往往都没起。垫片启动时会先探 `/health`，
-不通就**代拉一次 nf_api**（它连带起 8766 MCP 线程），最多等 12 秒再进循环 ——
-“MCP 配置写一次即可用”。守卫：
+客户端 spawn 本垫片时 8765/8766 往往都没起，所以垫片会在**收到第一条 JSON-RPC
+请求时**探 `/health`，不通就代拉一次 nf_api（它连带起 8766 MCP 线程），最多等 12 秒。
 
+- 2026-12-05 作者定：**只在 MCP 客户端真连上（真的发请求）时才拉**。
+  旧口径是“垫片一起来就拉”，后果是幽灵后台 —— 用户没开桌面端、也没有客户端在用，
+  8765 上却多了个 nf_api；插件探到 /health ok 就把“已连接”写进每个会话的上下文。
 - `NF_BRIDGE_NO_AUTOSTART=1` 或 `--no-autostart`：完全关闭代拉
   （单元测试 / 握手自检用它隔离，绝不能把测试代拉到 8765 的真实服务）。
 - 项目根解析与 `console/main/project-root.js` 同链：`NF_ROOT` →
@@ -389,6 +391,42 @@ def ensure_backend(wait_s=AUTOSTART_WAIT_S, health=None, resolve=None, spawn=Non
     return False
 
 
+class BackendGate:
+    """惰性后端闸（2026-12-05 作者定：只在 MCP 客户端**真连上**时才拉 nf_api）。
+
+    ## 为什么要从“启动就拉”改成“第一条请求再拉”
+
+    旧口径：垫片一起来就探 8765，不通就代拉。后果是**幽灵后台**——
+    用户根本没开桌面端、也没有任何 MCP 客户端在用，光是垫片被 spawn，
+    8765 上就多一个 nf_api；插件再探 /health 得到 ok，就会把“已连接”写进
+    每个会话的上下文（作者 2026-12-05 报的正是这个：没启动客户端，却说已连接）。
+
+    ## 口径
+
+    - 垫片被 spawn 本身**不算**“客户端在用”（宿主可能只是探测一下）；
+    - 收到第一条 JSON-RPC 请求 = 客户端真的在说话 → 这时才确保后端；
+    - 只确保一次（后续请求不再重复探测，失败也不反复拉起）；
+    - `NF_BRIDGE_NO_AUTOSTART=1` / `--no-autostart` 仍然完全关闭（测试逃生门）。
+    """
+
+    def __init__(self, ensure=None):
+        self._ensure = ensure if ensure is not None else ensure_backend
+        self.checked = False
+        self.ready = False
+
+    def on_request(self):
+        """第一条请求时调用：确保后端就绪一次。返回是否就绪。"""
+        if self.checked:
+            return self.ready
+        self.checked = True
+        try:
+            self.ready = bool(self._ensure())
+        except Exception as e:                                 # noqa: BLE001
+            _log("惰性确保后端时出错（不拦请求，照常转发/由 -32002 兜底）: %s" % e)
+            self.ready = False
+        return self.ready
+
+
 def _tcp_to_stdout(conn, stop):
     """读线程：8766 → stdout（纯透传，不解析）。"""
     while not stop.is_set():
@@ -405,12 +443,13 @@ def _tcp_to_stdout(conn, stop):
             _write_stdout(line.strip())
 
 
-def run(host, port):
+def run(host, port, gate=None):
     conn = TcpConn(host, port)
+    gate = gate if gate is not None else BackendGate()
     stop = threading.Event()
     threading.Thread(target=_tcp_to_stdout, args=(conn, stop), daemon=True).start()
 
-    _log("stdio 垫片已就绪 → tcp://%s:%d（stdout 只走协议，日志在本行）" % (host, port))
+    _log("stdio 垫片已就绪 → tcp://%s:%d（惰性：收到第一条请求才确保 8765）" % (host, port))
 
     for raw in sys.stdin.buffer:
         line = raw.strip()
@@ -421,6 +460,9 @@ def run(host, port):
         except (ValueError, UnicodeDecodeError) as e:
             _write_stdout(json.dumps(_parse_error(None, str(e)[:120])).encode("utf-8"))
             continue
+        # 第一条真请求 = 客户端真的在用；到这一步才拉后端（见 BackendGate 的口径）。
+        if not gate.checked:
+            gate.on_request()
         rid = req.get("id") if isinstance(req, dict) else None
 
         if not conn.send(line + b"\n"):
@@ -445,10 +487,9 @@ def main(argv=None):
     if a.no_autostart:
         os.environ["NF_BRIDGE_NO_AUTOSTART"] = "1"
     try:
-        # 先确保 8765 就绪（不通才代拉，最多等 AUTOSTART_WAIT_S 秒），再进循环。
-        # 放在 run() 前：客户端 spawn 后立刻发 initialize，这段等待发生在
-        # 第一条请求之前 —— 挡住的就是首请求 -32002。
-        ensure_backend()
+        # 2026-12-05 起**不在这里代拉**：被 spawn 不等于客户端在用（宿主可能只是探一下），
+        # 起来就拉会造成“用户没开桌面端，8765 上却有个 nf_api”的幽灵后台。
+        # 真正的触发点在 run() 收到第一条请求时（见 BackendGate）。
         return run(a.tcp_host, a.tcp_port)
     except KeyboardInterrupt:
         return 0
