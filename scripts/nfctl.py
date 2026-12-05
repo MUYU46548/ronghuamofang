@@ -2129,6 +2129,14 @@ def main(argv=None):
                           help="存量库盘点（只读）：哪些算资料 / 哪些重复 / 哪些同名冲突")
     p_vi.add_argument("--dir", default=None,
                       help="要盘点的目录（你的 Obsidian 库，或任意 Markdown 目录）")
+    p_vc = sub.add_parser("vault-candidates", parents=[common],
+                          help="存量资料 → 候选词条（零 token；默认只列不写）")
+    p_vc.add_argument("--dir", default=None, help="资料目录（Obsidian 库或任意 Markdown 目录）")
+    p_vc.add_argument("--write", action="store_true",
+                      help="真写候选文件（落到沙盒/导出目录；默认只列）")
+    p_vc.add_argument("--mode", default=None, choices=["obsidian", "markdown"],
+                      help="落地模式（覆盖 config/export.yaml）")
+    p_vc.add_argument("--out", default=None, help="覆盖落地目录")
     sub.add_parser("editrate", parents=[common],
                    help="人工改动率：AI 交稿后人改了多少（零 token 只读 history）")
     p_serve = sub.add_parser("serve", parents=[common], help="启动本地调试看板（零依赖）")
@@ -2353,6 +2361,22 @@ def main(argv=None):
         d = plan(args.dir)
         print(json.dumps(d, ensure_ascii=False, indent=2) if as_json
               else format_report(d))
+        return 0
+
+    if args.cmd == "vault-candidates":
+        # 存量资料 → 候选词条（2026-12-05）：零 token；默认只列，--write 才落地。
+        # 落地走 setting_export 的同一套口径（沙盒 / 导出目录），不新开第二条写盘路径。
+        from utils.setting_export import resolve_target
+        from utils.vault_candidates import format_report as _vcf, write_candidates
+        if not args.dir:
+            print("缺 --dir：要整理的资料目录（Obsidian 库或任意 Markdown 目录）。")
+            return 2
+        tgt = resolve_target(root, mode=args.mode, out_dir=args.out)
+        res = write_candidates(args.dir, tgt, dry_run=not args.write)
+        print(json.dumps(res, ensure_ascii=False, indent=2) if as_json
+              else _vcf(res))
+        if res.get("error"):
+            return 2
         return 0
 
     if args.cmd == "editrate":
