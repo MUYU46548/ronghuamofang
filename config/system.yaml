@@ -443,3 +443,17 @@ obsidian:
 logging:
   level: info
   rotate_days: 30
+
+# ── 成品标点修复（2026-12-06）────────────────────────────────────────────
+# stage7 生成 docx 之后洗一遍中文标点：半角引号 → 中文引号、直角引号 → “ ”、
+# ... → ……、单破折号 → ——，并给这些标点补中文字体（否则 Word 按西文字体排成一根直杠）。
+# **默认开启**：下面这段不写也等于开启。要关就照抄并把 enabled 改成 false，
+# 或者去“设置 → Word 模板 → 成品标点修复”里点。
+# output:
+#   punct_fix:
+#     enabled: true
+#     fix_font: true
+#     font: ""
+#     on_unbalanced: warn      # warn = 只警告；fail = 当失败（删成品）
+#     extra_literal: []        # 追加字面替换：[{from: 甲, to: 乙}]
+

@@ -58,6 +58,15 @@ def test_quotes():
        "“二十八个。”程砧数完，“栈道封死了。”")
     got = normalize_chinese_punctuation("外\u300e内\u300f外")
     eq("\u300e\u300f成对转单引号", got, "外‘内’外")
+    # 嵌套（2026-12-06，《无名的网格》第五章实际稿）：外层双、内层单。
+    # 逐字 translate 会得到三个开引号一个闭引号 —— 引号从那里起全歪。
+    got = normalize_chinese_punctuation(
+        "\u300c评估：强调隐蔽性和\u300c一击必杀\u300d，避免正面冲突。\u300d")
+    eq("嵌套直角引号：内层转单引号", got,
+       "“评估：强调隐蔽性和‘一击必杀’，避免正面冲突。”")
+    check("嵌套后引号双对配平",
+          got.count(chr(0x201C)) == got.count(chr(0x201D))
+          and got.count(chr(0x2018)) == got.count(chr(0x2019)), got)
     # 奇数个半角引号：最后一个保持原样，不硬转
     eq("孤儿引号保持原样", normalize_chinese_punctuation('"说了半句'), '"说了半句')
     # 单引号：只有前后都是汉字/中文标点才转

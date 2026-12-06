@@ -1168,8 +1168,11 @@ def test_about_project(browser, mock_proc=None):
         page.wait_for_timeout(450)
         wpane = page.locator(".set-pane", has_text="Word 成品模板（templates/")
         check("\u300cWord 模板\u300d面板渲染（h4 + 说明）",
-              wpane.count() == 1 and wpane.locator("h4").count() == 1, wpane.count())
-        wsel = wpane.locator("select.model-select")
+              wpane.count() == 1
+              and wpane.locator("h4", has_text="Word 成品模板").count() == 1, wpane.count())
+        # 2026-12-06：这个 pane 里现在还有“成品标点修复”卡（它自带一个 select）——
+        # 取**第一个** model-select（模板下拉），别按全页数量断言。
+        wsel = wpane.locator("select.model-select").first
         check("下拉列出 mock 清单的 2 个模板",
               wsel.locator("option").count() == 2, wsel.locator("option").count())
         check("当前值 = 出厂模板（GET 回读真的接上了）",

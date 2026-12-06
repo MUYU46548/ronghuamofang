@@ -453,8 +453,41 @@ def run_stage(cfg, proj, progress, db, cost, client=None, task_dir=None, run_id=
         return False, (f"stage7 导出前校验未通过（{len(all_errs)} 项）—— "
                        f"已按“校验不过不出文件”拦下：{_named}")
 
+    # ---- 成品标点修复（2026-12-06，默认开启）：最后一道标点闸 ----
+    # 作者原话：“防止 AI 瞎搞标点，而且前面的判据全没抓出来，相当于最后阶段的成品把关。”
+    # 形态规则只有一份实现（utils.text_norm），文档层（run 对齐 + 中文字体）在 utils.docx_punct；
+    # 本阶段只负责“按配置决定跑不跑、跑完把结果说清楚”。
+    from utils import punct_fix as _pf
+    pf_opts = _pf.load_config(cfg)
+    if pf_opts["enabled"] and pf_opts.get("extra_literal"):
+        md_text, _lit = _pf.apply_literal(md_text, pf_opts["extra_literal"])
+        if _lit:
+            print("[stage7] 追加标点规则生效：%s"
+                  % "、".join("%s×%d" % (k, v) for k, v in _lit.items()))
+
     md_to_docx(md_text, book_docx, book_title=book_name, author=author,
                template_path=template_path, page_break=page_break)
+
+    if pf_opts["enabled"]:
+        _res = _pf.fix_docx(book_docx, pf_opts)
+        if not _res["ok"]:
+            # 洗不动不等于书坏了：成品已经生成，这一层是**加值**，如实警告、不拦出书。
+            print("[stage7] 标点修复未执行：%s" % _res["error"])
+        else:
+            _rep = _res["report"]
+            print("[stage7] " + _pf.summary(_rep, pf_opts))
+            for _w in (getattr(_rep, "warnings", []) or [])[:5]:
+                print(f"[stage7] 标点警告：{_w}")
+            _blocked, _why = _pf.should_block(_rep, pf_opts)
+            if _blocked:
+                try:
+                    book_docx.unlink()
+                except Exception:                            # noqa: BLE001
+                    pass
+                progress.set_stage(7, "failed", error=_why)
+                print("[stage7] 成品标点未通过 —— 文件已删除：%s" % _why)
+                return False, (f"stage7 成品标点未通过（{_why}）—— "
+                               f"残次成品已删除；把 output.punct_fix.on_unbalanced 改回 warn 可放行")
 
     # ---- 导出后校验（成品层）：不过就删文件 ----
     out_errs, out_warns = check_docx_output(book_docx, md_text=md_text)

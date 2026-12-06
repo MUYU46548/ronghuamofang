@@ -43,6 +43,7 @@ import VaultOrganizePanel from "./VaultOrganizePanel.vue";
 import AskBookPanel from "./AskBookPanel.vue";
 import EntityDriftPanel from "./EntityDriftPanel.vue";
 import RewriteAuditPanel from "./RewriteAuditPanel.vue";
+import PunctFixCard from "./PunctFixCard.vue";
 import ParagraphPoolPanel from "./ParagraphPoolPanel.vue";
 import SettingVersionsPanel from "./SettingVersionsPanel.vue";
 import SettingStalePanel from "./SettingStalePanel.vue";
@@ -8894,6 +8895,9 @@ onUnmounted(() => {
         出口校验：成品与模板逐项核对（占位符 / 章节层级 / 样式逐字一致 / 页面设置），
         基线就是这里选的这份模板。出厂默认：{{ wordTpl.default || "（读取中…）" }}。
       </div>
+
+      <!-- 成品标点修复（2026-12-06）：最后一道标点闸，默认开 -->
+      <PunctFixCard :api="api" @say="say" />
           </div><!-- /set-pane word -->
           <div class="set-pane" v-show="settingsTab === 'general'">
 

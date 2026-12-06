@@ -459,6 +459,22 @@ def main():
                 rw["error"] = "%s: %s" % (type(exc).__name__, exc)
             measure["pages"]["review_rewrite_audit"] = rw
 
+            # ---------- 设置 → Word 模板 → 成品标点修复卡 ----------
+            pf = {"ran": False}
+            try:
+                page.click("nav.tabs button:has-text('设置')")
+                page.wait_for_timeout(900)
+                page.click("button.set-nav-btn:has-text('Word 模板')")
+                page.wait_for_timeout(1200)
+                body = page.inner_text("body")
+                pf["ran"] = "成品标点修复" in body
+                pf["shows_default_on"] = "出厂默认：开" in body
+                pf["has_toggle"] = page.locator("input[type=checkbox]").count() > 0
+                shoot(page, out_dir, "settings_word_punct")
+            except Exception as exc:                           # noqa: BLE001
+                pf["error"] = "%s: %s" % (type(exc).__name__, exc)
+            measure["pages"]["settings_punct_fix"] = pf
+
             # ---------- 对话框关闭钮（预算弹窗，真打开再量） ----------
             page.click("nav.tabs button:has-text('流水线')")
             page.wait_for_timeout(900)

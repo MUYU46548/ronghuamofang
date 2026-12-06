@@ -204,6 +204,7 @@ try:
     from nf_api_domains import lookup_tools as dom_lookup     # noqa: E402 (资料工具 2026-11-03)
     from nf_api_domains import canon_qa as dom_canon_qa       # noqa: E402 (考据问答 2026-12-06)
     from nf_api_domains import rewrite_audit as dom_rw_audit  # noqa: E402 (改稿前后对比 2026-12-06)
+    from nf_api_domains import punct_fix as dom_punct_fix     # noqa: E402 (成品标点修复 2026-12-06)
     from nf_api_domains import semantic_review as dom_semrev  # noqa: E402 (语义审稿 2026-11-03)
     from nf_api_domains import stage5 as dom_stage5        # noqa: E402 (stage5 改稿裁定闸 2026-11-04)
     from nf_api_domains import products as dom_products    # noqa: E402 (产物闸：候选 → 作者批准 2026-11-11)
@@ -3074,6 +3075,9 @@ class Handler(BaseHTTPRequestHandler):
         elif p == "/rewrite/audit":
             # 改稿前后对比（2026-12-06）：从作者自己的删改反推写作判据；只读、只读工作区内文件。
             self._send(*_dom(dom_rw_audit.handle_rewrite_audit(self)))
+        elif p == "/config/punct_fix":
+            # 成品标点修复开关（2026-12-06）：读配置。
+            self._send(*_dom(dom_punct_fix.handle_punct_fix_get(self)))
         elif p == "/notes/list":
             self._send(*_dom(dom_lookup.handle_notes_list(self)))
         elif p == "/rewrite/studio/list":
@@ -4376,6 +4380,9 @@ class Handler(BaseHTTPRequestHandler):
             elif p == "/config/target_words":
                 # 单章字数区间设置（创作决策，非安全闸门；越界值一律 400 拒绝）。
                 self._send(*_dom(dom_project.handle_config_target_words_set(self, body)))
+            elif p == "/config/punct_fix":
+                # 成品标点修复设置（2026-12-06）：创作偏好，非安全闸门；未知键一律 400。
+                self._send(*_dom(dom_punct_fix.handle_punct_fix_set(self, body)))
             elif p == "/config/discuss":
                 # 讨论轮设置（创作偏好，非安全闸门；越界值一律 400 拒绝）。
                 self._send(*_dom(dom_project.handle_config_discuss_set(self, body)))

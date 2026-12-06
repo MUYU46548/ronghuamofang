@@ -41,16 +41,57 @@ _PAREN_CJK = re.compile(r"\(([^()\n]*[" + CJK + r"][^()\n]*)\)")
 _REPEAT_PUNCT = re.compile("([，。；：、！？!?])\\1+")
 _CJK_SPACE = re.compile("(?<=[%s])[ \t]+(?=[%s])" % (CJK, CJK))
 
-_QUOTE_TRANS = str.maketrans({
-    "\u300c": "\u201c", "\u300d": "\u201d",     # “” → “”
-    "\u300e": "\u2018", "\u300f": "\u2019",     # ‘’ → ‘’（内层单引号）
-    "\u201c": "\u201c", "\u201d": "\u201d",
-})
+# 直角引号（U+300C~U+300F）→ 中文弯引号，**按嵌套层级配对**（外层双、内层单）。
+# 逐字 translate 处理不了嵌套，见 pair_corner_quotes 里的取证。
+_CORNER_DQ_OPEN, _CORNER_DQ_CLOSE = "\u300c", "\u300d"
+_CORNER_SQ_OPEN, _CORNER_SQ_CLOSE = "\u300e", "\u300f"
 
 # 开引号判定：前一个字符属于这些（含行首）→ 认为是“开”
 _QUOTE_OPEN_PREV = set("，。；：！？、…—\u3000 \t（〔【《〈\u300e\u300c“‘\"'([{,;:!?")
 # 结尾语境：这些字符后面跟的 " 通常是闭引号（前面没有开引号的孤儿引号）
 _QUOTE_CLOSE_PREV = set("”’】》\u300d\u300f）…—")
+
+
+def pair_corner_quotes(text):
+    """直角引号 → 中文弯引号，按嵌套层级配对：外层 “ ”，内层 ‘ ’。
+
+    ## 为什么不能逐字 translate（2026-12-06，《无名的网格》实际稿取证）
+
+    第五章档案里有一句：
+
+        评估：目标的战斗风格偏向刺客，强调隐蔽性和[直角开]一击必杀[直角闭]，
+        避免正面冲突。[直角闭]
+
+    外层是一对直角双引号，内层又套了一对直角双引号。逐字替换的结果是
+    **三个开引号、一个闭引号** —— 从那里往后整段引号全歪（Word 里肉眼可见），
+    而旧的验收只看“直角引号清零”，配平与否没人管。
+
+    中文排版的内层引号是单引号，所以这里按层级奇偶换：0 层 “ ”，1 层 ‘ ’。
+    U+300E / U+300F 那对单直角引号本身就是单引号形态，直接换 ‘ ’，不参与层级计数。
+
+    返回 `(新文本, 换掉的字符数)`。不改动任何非引号字符。
+    """
+    out = []
+    depth = 0
+    n = 0
+    for ch in text:
+        if ch == _CORNER_DQ_OPEN:
+            out.append("\u201c" if depth % 2 == 0 else "\u2018")
+            depth += 1
+            n += 1
+        elif ch == _CORNER_DQ_CLOSE:
+            depth = max(0, depth - 1)
+            out.append("\u201d" if depth % 2 == 0 else "\u2019")
+            n += 1
+        elif ch == _CORNER_SQ_OPEN:
+            out.append("\u2018")
+            n += 1
+        elif ch == _CORNER_SQ_CLOSE:
+            out.append("\u2019")
+            n += 1
+        else:
+            out.append(ch)
+    return "".join(out), n
 
 
 def _pair_ascii_double(line):
@@ -105,8 +146,12 @@ def _pair_ascii_single(line):
     return "".join(chars)
 
 
-def _normalize_prose(text):
-    """不含保护区的正文归一化。"""
+def _normalize_prose(text, strip_cjk_space=True):
+    """不含保护区的正文归一化。
+
+    `strip_cjk_space=False` 时保留汉字之间的空格 —— 文档层（docx_punct）必需：
+    `第N章 深红` 的那个空格是版式的一部分，删掉就把章标题写残了。
+    """
     counts = {}
 
     def bump(key, n=1):
@@ -116,9 +161,10 @@ def _normalize_prose(text):
         bump("zero_width", len(_ZERO_WIDTH.findall(text)))
         text = _ZERO_WIDTH.sub("", text)
 
-    if "\u300c" in text or "\u300e" in text:
-        bump("cjk_bracket_quote", text.count("\u300c") + text.count("\u300e"))
-        text = text.translate(_QUOTE_TRANS)
+    if _CORNER_DQ_OPEN in text or _CORNER_SQ_OPEN in text:
+        bump("cjk_bracket_quote",
+             text.count(_CORNER_DQ_OPEN) + text.count(_CORNER_SQ_OPEN))
+        text, _corner_n = pair_corner_quotes(text)
 
     if '"' in text:
         before = text
@@ -176,7 +222,7 @@ def _normalize_prose(text):
         text = _REPEAT_PUNCT.sub("\\1", text)
         bump("repeat_punct", n)
 
-    if _CJK_SPACE.search(text):
+    if strip_cjk_space and _CJK_SPACE.search(text):
         n = len(_CJK_SPACE.findall(text))
         text = _CJK_SPACE.sub("", text)
         bump("cjk_space", n)
@@ -247,10 +293,10 @@ def normalize_chapter_title(text, fmt=None):
     return TITLE_LINE_RE.sub(repl, text), changed[0]
 
 
-def normalize_chinese_punctuation(text):
+def normalize_chinese_punctuation(text, strip_cjk_space=True):
     """归一化整篇正文：注释块与代码围栏整块跳过，其余按规则处理。
 
-    返回归一化后的文本。幂等。
+    返回归一化后的文本。幂等。`strip_cjk_space=False` 保留汉字间空格（文档层用）。
     """
     if not text:
         return text
@@ -263,7 +309,8 @@ def normalize_chinese_punctuation(text):
             continue
         sub = COMMENT_BLOCK.split(seg)
         for j, s in enumerate(sub):
-            out.append(s if j % 2 == 1 else _normalize_prose(s)[0])
+            out.append(s if j % 2 == 1
+                       else _normalize_prose(s, strip_cjk_space)[0])
     return "".join(out)
 
 
@@ -291,8 +338,12 @@ def normalize_chapter_file(path):
     return True, counts
 
 
-def normalize_chinese_punctuation_with_counts(text):
-    """与 `normalize_chinese_punctuation` 同逻辑，额外返回各类替换计数（供日志）。"""
+def normalize_chinese_punctuation_with_counts(text, strip_cjk_space=True):
+    """与 `normalize_chinese_punctuation` 同逻辑，额外返回各类替换计数（供日志）。
+
+    `strip_cjk_space=False` 保留汉字间空格 —— docx 层（`utils.docx_punct`）走这条，
+    因为成品章标题 `第N章 深红` 的空格是版式，不是脏数据。
+    """
     if not text:
         return text, {}
     parts = FENCE_BLOCK.split(text)
@@ -307,7 +358,7 @@ def normalize_chinese_punctuation_with_counts(text):
             if j % 2 == 1:
                 out.append(s)
             else:
-                s2, c = _normalize_prose(s)
+                s2, c = _normalize_prose(s, strip_cjk_space)
                 out.append(s2)
                 for k, v in c.items():
                     total[k] = total.get(k, 0) + v
