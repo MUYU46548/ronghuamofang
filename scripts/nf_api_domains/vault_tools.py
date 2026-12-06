@@ -52,23 +52,55 @@ def handle_vault_plan(h, body=None):
 
 
 def handle_vault_candidates(h, body):
-    """`POST /vault/candidates {dir, limit?}` —— **只列不写**：资料 → 候选词条。"""
+    """`POST /vault/candidates {dir, offset?, limit?}` —— **只列不写**：资料 → 候选词条。
+
+    分页（2026-12-06 补，上千文件时界面只给 40 条且不说还有多少）：
+    - `limit=0`（缺省）= 全部；`offset` 从 0 起；
+    - 回执带 `total`（去重后的候选总数）/ `offset` / `limit` / `truncated`（本页之后还剩多少）；
+    - `offset` / `limit` 只收非负整数，传错 **400 说清**（不静默当 0 —— 那会让界面
+      以为自己翻到了第一页）。
+    """
     d = _dir_of(h, body if isinstance(body, dict) else {})
     if not d:
         return 400, {"ok": False, "error": "缺 dir：要整理的资料目录"}
     if not Path(d).is_dir():
         return 400, {"ok": False, "error": "目录不存在：%s" % d}
+    body = body if isinstance(body, dict) else {}
+
+    def _nonneg(key, default=0):
+        raw = body.get(key)
+        if raw in (None, ""):
+            return default, ""
+        try:
+            v = int(raw)
+        except (TypeError, ValueError):
+            return None, "%s 必须是整数（收到 %r）" % (key, raw)
+        if v < 0:
+            return None, "%s 不能是负数（收到 %d）" % (key, v)
+        return v, ""
+
+    offset, err = _nonneg("offset", 0)
+    if err:
+        return 400, {"ok": False, "error": err}
+    limit, err = _nonneg("limit", 0)
+    if err:
+        return 400, {"ok": False, "error": err}
+
     try:
         from utils.vault_candidates import build_candidates
         built = build_candidates(d)
-        rows = built.get("candidates") or []
-        limit = int((body or {}).get("limit") or 0) if isinstance(body, dict) else 0
-        if limit > 0:
-            built["candidates"] = rows[:limit]
-            built["truncated"] = max(0, len(rows) - limit)
-        return 200, {"ok": True, "result": built}
     except Exception as e:                                     # noqa: BLE001
         return 500, {"ok": False, "error": "%s: %s" % (type(e).__name__, str(e)[:200])}
+
+    rows = built.get("candidates") or []
+    total = len(rows)
+    page = rows[offset: offset + limit] if limit > 0 else rows[offset:]
+    built["candidates"] = page
+    built["total"] = total
+    built["offset"] = offset
+    built["limit"] = limit
+    built["truncated"] = max(0, total - (offset + len(page)))
+    return 200, {"ok": True, "result": built}
 
 
 def handle_vault_export(h, body):

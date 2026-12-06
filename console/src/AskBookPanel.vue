@@ -142,7 +142,7 @@ async function run() {
     </div>
 
     <UiEmptyState v-else-if="!err" class="mt-3">
-      <p style="margin: 0">还没问。上面写一句，点“问一句”。</p>
+      <p style="margin: 0">还没问。上面写一句，点“查一下”。</p>
       <p style="margin: 8px 0 0">
         它会去设定集、素材卡、名词表和正文里找原句，并告诉你“第几章第几行”。
         书上没写的，它会直接说“没记载”，不会替你编一个。

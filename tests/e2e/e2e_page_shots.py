@@ -323,6 +323,7 @@ def main():
         stdout=log_fh, stderr=subprocess.STDOUT, cwd=str(ROOT), env=env)
 
     measure = {"viewport": VIEWPORT, "site": site, "api": api, "pages": {}}
+    org_vault = None
     try:
         deadline = time.time() + 30
         while time.time() < deadline and not port_busy(api_port):
@@ -383,6 +384,40 @@ def main():
             shoot(page, out_dir, "refine_organize_1280_top")
             shoot(page, out_dir, "refine_organize_1280_full", full=True)
 
+            # ---------- 提炼整理：候选分页（2026-12-06，60 份 → 两页） ----------
+            oc = {"ran": False}
+            org_vault = None
+            try:
+                org_vault = Path(tempfile.mkdtemp(prefix="nf_ui_org_"))
+                for i in range(60):
+                    d = org_vault / ("资料/组%02d" % (i % 6))
+                    d.mkdir(parents=True, exist_ok=True)
+                    (d / ("资料%04d.md" % i)).write_text(
+                        "---\nname: 资料%04d\n---\n\n# 资料%04d\n\n%s\n"
+                        % (i, i, "这是一份用来验证候选分页的资料，正文写足八十个字以上。"
+                                 "内容不重要，数量与翻页才是要看的。" * 3), encoding="utf-8")
+                inp = page.locator("input[placeholder^='例如：我的文档']")
+                if inp.count():
+                    inp.first.fill(str(org_vault))
+                    page.click("button:has-text('预览候选')")
+                    page.wait_for_timeout(1400)
+                    body = page.inner_text("body")
+                    oc["ran"] = True
+                    oc["total_shown"] = "共 60" in body
+                    oc["pager"] = "下一页" in body and "上一页" in body
+                    oc["first_page"] = "第 1–40 条" in body
+                    shoot(page, out_dir, "refine_organize_candidates")
+                    nb = page.locator("button:has-text('下一页')")
+                    if nb.count() and not nb.first.is_disabled():
+                        nb.first.click()
+                        page.wait_for_timeout(1200)
+                        body2 = page.inner_text("body")
+                        oc["page2"] = "第 41–60 条" in body2
+                        shoot(page, out_dir, "refine_organize_candidates_page2")
+            except Exception as exc:                       # noqa: BLE001
+                oc["error"] = "%s: %s" % (type(exc).__name__, exc)
+            measure["pages"]["refine_organize_candidates"] = oc
+
             # ---------- 设定页（设定查询） ----------
             page.click("nav.tabs button:has-text('设定')")
             page.wait_for_timeout(1200)
@@ -406,9 +441,12 @@ def main():
             ask = {"panel": bool(measure["pages"]["story"]["ask_panel"]), "ran": False}
             if ask["panel"]:
                 try:
-                    page.click("button:has-text('用示例问题')")
-                    page.wait_for_timeout(200)
-                    page.click("button:has-text('问一句')")
+                    # 2026-12-06：原来的“用示例问题”按钮在 0.10.1 已删（示例里带真书名）。
+                    # 现在自己填一句、点“查一下”；夹具正文里有灰隼号的原文。
+                    ta = page.locator("textarea[placeholder^='问一件这本书里写过']")
+                    if ta.count():
+                        ta.first.fill("灯枢堂的移动战舰叫什么？第一次出现在第几章？")
+                    page.click("button:has-text('查一下')")
                     page.wait_for_timeout(1500)
                     body = page.inner_text("body")
                     ask["ran"] = "设定查询" in body
@@ -671,6 +709,8 @@ def main():
             shutil.rmtree(str(vault_dir.parent), ignore_errors=True)
         if vault2_dir:
             shutil.rmtree(str(vault2_dir.parent), ignore_errors=True)
+        if org_vault:
+            shutil.rmtree(str(org_vault), ignore_errors=True)
         log_fh.close()
 
     (out_dir / "measure.json").write_text(

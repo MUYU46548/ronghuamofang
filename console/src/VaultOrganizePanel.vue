@@ -32,6 +32,10 @@ const dir = ref("");
 const busy = ref(false);
 const plan = ref(null);
 const cands = ref(null);
+// 候选分页（2026-12-06）：上千份资料时只回 40 条，界面必须说清“共多少、这是第几页”。
+// 后端按 offset/limit 切片；界面不自己切（否则“总数”和“已显示”会各说一套）。
+const PAGE_SIZE = 40;
+const candOffset = ref(0);
 const lastExport = ref("");
 const review = ref(null);
 // 审核清单在**导出目录**里，不在源目录；拿错目录会一直读不到（2026-12-05 实测）。
@@ -75,17 +79,27 @@ async function runPlan() {
   } finally { busy.value = false; }
 }
 
-async function runCandidates() {
+async function runCandidates(offset = 0) {
   const d = srcDir();
   if (!d) { props.say("先填一个目录"); return; }
   busy.value = true;
   try {
-    const r = await call("/vault/candidates", "POST", { dir: d, limit: 40 });
+    const r = await call("/vault/candidates", "POST",
+                         { dir: d, limit: PAGE_SIZE, offset: Math.max(0, Number(offset) || 0) });
     if (r.status !== 200) { props.say(r.data.error || ("预览失败：HTTP " + r.status)); return; }
     cands.value = r.data.result || null;
-    props.say("预览 " + ((cands.value?.candidates || []).length) + " 条候选（还没写文件）");
+    candOffset.value = cands.value?.offset || 0;
+    const rows = (cands.value?.candidates || []).length;
+    const total = cands.value?.total || 0;
+    props.say(total > rows
+      ? ("候选共 " + total + " 条，正在看第 " + (candOffset.value + 1) + "–"
+         + (candOffset.value + rows) + " 条（还没写文件）")
+      : ("预览 " + rows + " 条候选（还没写文件）"));
   } finally { busy.value = false; }
 }
+
+function candPrev() { runCandidates(candOffset.value - PAGE_SIZE); }
+function candNext() { runCandidates(candOffset.value + PAGE_SIZE); }
 
 async function runExport(write) {
   const d = srcDir();
@@ -206,7 +220,7 @@ async function doBatch() {
         <span class="meta">只读（不改你的库）</span>
         <div class="flex flex-wrap items-center gap-2">
           <UiButton variant="primary" :disabled="busy" @click="runPlan">盘点</UiButton>
-          <UiButton :disabled="busy" @click="runCandidates">预览候选</UiButton>
+          <UiButton :disabled="busy" @click="runCandidates(0)">预览候选</UiButton>
           <UiButton :disabled="busy" @click="runReview">读审核清单</UiButton>
         </div>
       </div>
@@ -281,15 +295,25 @@ async function doBatch() {
         <!-- 候选 -->
         <div v-if="cands" class="flex flex-col gap-2">
           <span class="meta">
-            候选 {{ (cands.candidates || []).length }} 条（按路径/标题关键词分类，可能不准）
+            资料 {{ cands.files || 0 }} 份 → 候选 {{ cands.total ?? (cands.candidates || []).length }} 条
+            （按路径/标题关键词分类，可能不准）
           </span>
-          <ul class="mt-0 pl-4 leading-[1.8] text-[13px]">
-            <li v-for="c in (cands.candidates || []).slice(0, 10)" :key="c.cat + c.name">
-              <span class="inline-block px-1.5 rounded-full text-[12px] bg-[var(--accent-soft)] text-[color:var(--ink-accent)]">{{ c.cat }}</span>
-              {{ c.name }}
-              <span class="meta">← {{ c.source }}</span>
-            </li>
-          </ul>
+          <div v-if="(cands.total || 0) > (cands.candidates || []).length"
+               class="meta flex items-center gap-2 flex-wrap">
+            正在看第 {{ (cands.offset || 0) + 1 }}–{{ (cands.offset || 0) + (cands.candidates || []).length }} 条
+            / 共 {{ cands.total }} 条（导出时按全部处理）
+            <UiButton :disabled="busy || !(cands.offset > 0)" @click="candPrev">上一页</UiButton>
+            <UiButton :disabled="busy || !(cands.truncated > 0)" @click="candNext">下一页</UiButton>
+          </div>
+          <div class="max-h-[320px] overflow-y-auto rounded-[var(--r-sm)] border border-[var(--border)] px-2 py-1">
+            <ul class="mt-0 pl-4 leading-[1.8] text-[13px]">
+              <li v-for="c in (cands.candidates || [])" :key="c.cat + c.name">
+                <span class="inline-block px-1.5 rounded-full text-[12px] bg-[var(--accent-soft)] text-[color:var(--ink-accent)]">{{ c.cat }}</span>
+                {{ c.name }}
+                <span class="meta">← {{ c.source }}</span>
+              </li>
+            </ul>
+          </div>
         </div>
 
         <!-- 审核清单 -->

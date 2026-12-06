@@ -32,10 +32,15 @@ CHANGELOG”）。本文件从工程审查修复起正式启用。
   `--root` 场景会备份到另一个项目（与 `set_book_fields` 那次事故同族）。现在跟着设定集走。
 - **库里没有可带入条目时不再生成空的 `setting.json`**：阶段 1 有“无新素材但已有有效设定集 →
   复用”的短路，空文件会让新书以为“已经归并过”而静默跳过。
+- **提炼整理的候选预览只显示 40 条、还不说后面有多少**（1200 份资料的库，用户以为整理完了）：
+  现在回执带 `total / offset / limit / truncated`，界面显示“正在看第 1–40 条 / 共 1200 条”
+  并可翻页；列表改成可滚动的完整一页（不再 `slice(0, 10)` 藏条）；导出仍按全部处理。
+  实测 1200 份（约 1 MB 纯文本）：盘点 0.09s、候选 0.12s、导出预演 0.16s。
+- **设定查询空态还写着“问一句”**：按钮 0.10.1 已改名“查一下”，空态文案跟着改。
 
 ### 判据
 
-- `nfctl test` **361/361**
+- `nfctl test` **362/362**（新增 `tests/http/test_vault_scale_http.py`：1200 份资料的分页与耗时）
 - `nfctl e2e`：ux / panels / panels-a / settings-a / layout-guard **全绿**
   （ux 374 · panels 28 · panels-a 53 · settings-a 42 · layout-guard 68）
 - 真截图（1280×860，同一份夹具数据）：`docs/screens/ui-round/before|after/`
