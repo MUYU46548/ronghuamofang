@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import io
+import json
 import os
 import sys
 from pathlib import Path
@@ -57,9 +58,21 @@ def shot(page, name):
 def main():
     from playwright.sync_api import sync_playwright
 
+    # 2026-12-06：设置页整节是 `v-if="tab === 'settings' && models"`，而 `models` 由 `/state`
+    # 回填 —— 没有后端时它永远是空，设置页整页不渲染（本套件因此 4 条红）。
+    # run_all 会注入 `NF_E2E_REAL`（真 nf_api + fixture_project）；单跑时没有就退化成
+    # 原行为（设置页那几条会红，并如实说明原因），不假装通过。
+    real_api = os.environ.get("NF_E2E_REAL", "").strip()
+    if not real_api:
+        print("    [提示] 没有 NF_E2E_REAL：设置页依赖 /state，设置相关断言会红（单跑属正常）")
+
     with sync_playwright() as pw:
         browser = pw.chromium.launch(args=["--disable-gpu"])
-        page = browser.new_page(viewport={"width": 1440, "height": 940})
+        ctx = browser.new_context(viewport={"width": 1440, "height": 940})
+        if real_api:
+            ctx.add_init_script(
+                "window.__NF_API_BASE__ = %s;" % json.dumps(real_api.rstrip("/")))
+        page = ctx.new_page()
 
         # ---------------------------------------------------------------- 1 分组
         print("\n[1] 导航分组（写作 / 审校 / 系统）")

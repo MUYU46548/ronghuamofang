@@ -51,7 +51,10 @@ SUITES = {
         "desc": "导航分组与写作讨论（分组标题人话 / 更多下拉 / 结论卡不挤对话区 / 布局设置 / 窄屏回退）",
         "stack": True,
         "browser": True,
-        "env": {"NF_E2E_SITE": "http://127.0.0.1:{site}"},
+        # 2026-12-06：设置页整节要 `/state`（`models` 由它回填），没后端就整页不渲染。
+        # 给它真 nf_api，别让“没起后端”伪装成“界面坏了”。
+        "env": {"NF_E2E_SITE": "http://127.0.0.1:{site}",
+                "NF_E2E_REAL": "http://127.0.0.1:{real}"},
     },
     "layout-guard": {
         "script": "e2e_layout_guard.py",
