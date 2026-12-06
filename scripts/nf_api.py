@@ -1990,7 +1990,7 @@ def act_skip_stage(stage, reason=""):
 
 def act_project_create(name, genre=None, chapters=None, style_notes=None,
                        author=None, archive_current=True, force=False,
-                       preset_applied=False):
+                       preset_applied=False, import_vault=False):
     """新建项目：归档当前工作区 → 初始化空工作区 → 写入 project.yaml 基本信息。
 
     这是“一键新建项目”的完整语义（此前必须手工改 project.yaml + 手动归档）。
@@ -2068,6 +2068,24 @@ def act_project_create(name, genre=None, chapters=None, style_notes=None,
         return False, ("工作区已就绪，但写入 config/project.yaml 失败: " + str(msg2)
                        + "（可手工填写后重试）")
     notes.append(msg2)
+    # 从设定库带入设定（2026-12-06）：作者口径“换书/新建书时给一个勾选，默认开”。
+    # **建项目本身不因此失败**：合并不了（没绑库 / 库目录不在 / JSON 坏）只记一笔，
+    # 书照建 —— 新建项目是主操作，导入设定是附加项，反过来的失败语义会让用户
+    # 建不出书却不知道为什么。
+    if import_vault:
+        try:
+            import obsidian_integrate as _oi
+            st = _oi.merge_vault_into_setting(root=ROOT)
+            if st.get("empty_source"):
+                notes.append("设定库没有可带入的条目（可能五类目录还没指）")
+            else:
+                notes.append("从设定库带入：新增 %d 条、补空 %d 处、分歧 %d 处"
+                             % (st["added_count"], st["filled_count"], st["conflict_count"]))
+        except ValueError as e:
+            notes.append("未带入设定库内容（%s）" % str(e)[:80])
+        except Exception as e:                               # noqa: BLE001
+            notes.append("设定库合并不成功（不影响建项目）：%s"
+                         % (type(e).__name__ + ": " + str(e)[:60]))
     return True, "；".join(notes)
 
 
@@ -4225,6 +4243,10 @@ class Handler(BaseHTTPRequestHandler):
                 # 实现搬进 nf_api_domains.setting_state（问题总账第 3 条：分发器留 elif，
                 # 分支体搬走）。指纹闸 / 备份 / 写盘顺序见该函数文档。
                 self._send(*_dom(dom_setting_state.handle_setting_save(self, body)))
+            elif p == "/setting/vault_merge":
+                # 从已绑定的设定库增量合并（2026-12-06）：语义在
+                # obsidian_integrate.merge_setting_from_vault，这里只转发。
+                self._send(*_dom(dom_project.handle_setting_vault_merge(self, body)))
             elif p == "/refine/chapter":
                 self._send(*_dom(dom_refine.handle_refine_chapter(self, body)))
             elif p == "/refine/paragraph":
@@ -4532,6 +4554,23 @@ class Handler(BaseHTTPRequestHandler):
                     self._send(400, {"error": "name 必填"})
                     return
                 ok, msg = sb_mod.restore(name, yes=bool(body.get("yes")))
+                # 从设定库带入缺失设定（2026-12-06）：作者要的“换书不用重新导设定”。
+                # 失败不把恢复判成失败（书已经在工作区了），只把原因写进回执。
+                if ok and body.get("import_vault"):
+                    try:
+                        import obsidian_integrate as _oi
+                        st = _oi.merge_vault_into_setting(root=ROOT)
+                        if st.get("empty_source"):
+                            msg += "；设定库没有可带入的条目（可能五类目录还没指）"
+                        else:
+                            msg += ("；从设定库带入：新增 %d 条、补空 %d 处、分歧 %d 处"
+                                    % (st["added_count"], st["filled_count"],
+                                       st["conflict_count"]))
+                    except ValueError as e:
+                        msg += "；未带入设定库内容（%s）" % str(e)[:80]
+                    except Exception as e:                   # noqa: BLE001
+                        msg += "；设定库合并不成功：%s" % (type(e).__name__ + ": "
+                                                          + str(e)[:60])
                 self._send(200 if ok else 400, {"ok": ok, "message": msg})
             elif p == "/project/archive/delete":
                 # 删除归档（默认进回收站）；守卫与业务都在域模块，这里只转发。
@@ -4581,6 +4620,8 @@ class Handler(BaseHTTPRequestHandler):
                     force=bool(body.get("force")),
                     # 向导第 0 步已铺设预设 → 工作区就是新项目，别再归档清空
                     preset_applied=bool(body.get("preset_applied")),
+                    # 从设定库带入（默认关；界面勾选默认开时显式传 true）
+                    import_vault=bool(body.get("import_vault")),
                 )
                 self._send(200 if ok else 400, {"ok": ok, "message": msg}
                            if ok else {"ok": False, "error": msg})

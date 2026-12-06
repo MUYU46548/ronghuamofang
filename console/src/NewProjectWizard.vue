@@ -18,8 +18,31 @@ const emit = defineEmits(["close", "created"]);
 const step = ref(0);
 const busy = ref(false);
 const err = ref("");
-const form = ref({ name: "", genre: "奇幻", chapters: 12, style_notes: "", archive_current: true });
+const form = ref({ name: "", genre: "奇幻", chapters: 12, style_notes: "", archive_current: true, import_vault: true });
 const touched = ref({ name: false, chapters: false });   // 未交互不报错（别一打开就飘红）
+
+// 设定库（2026-12-06）：绑过的库是长期资产 —— 新建书时默认把库里缺的设定带进来。
+// “默认开”只在**真的绑了库**时成立；没绑就不显示这个勾选（不给假开关）。
+const vault = ref({ configured: false, path: "", md_count: 0, loading: false });
+
+async function loadVault() {
+  vault.value.loading = true;
+  try {
+    const r = await props.api("/config/vault");
+    if (r.status === 200 && r.data?.ok) {
+      vault.value = {
+        configured: !!r.data.configured,
+        path: r.data.path || "",
+        md_count: r.data.md_count || 0,
+        loading: false,
+      };
+    } else {
+      vault.value = { configured: false, path: "", md_count: 0, loading: false };
+    }
+  } catch (_) {
+    vault.value = { configured: false, path: "", md_count: 0, loading: false };
+  }
+}
 
 // ⓪ 出厂预设（2026-10-21，roadmap v0.20 首跑向导）
 const factoryPresets = ref([]);
@@ -82,8 +105,10 @@ watch(() => props.open, (v) => {
     chapters: props.defaults?.chapters || 12,
     style_notes: "",
     archive_current: true,   // 默认归档，最安全
+    import_vault: true,      // 绑了库就默认带入（真正的闸在 loadVault().configured）
   };
   loadPresets();
+  loadVault();
 });
 
 const nameErr = computed(() => {
@@ -127,6 +152,8 @@ async function submit() {
     archive_current: form.value.archive_current,
     // 第 0 步已铺设预设 → 后端跳过归档/初始化，保住刚铺的素材
     preset_applied: presetApplied.value,
+    // 从设定库带入（2026-12-06）：只对“真绑了库”的书生效；没绑时后端会明说
+    import_vault: !!(vault.value.configured && form.value.import_vault),
   });
   busy.value = false;
   if (r.status === 200 && r.data?.ok) {
@@ -269,12 +296,33 @@ async function submit() {
 
       <!-- 步骤 3：确认 -->
       <template v-else>
+        <!-- 从设定库带入（2026-12-06）：只在真绑了库时出现；默认开。
+             语义写清楚（缺的补、已有的不动、冲突只列），别让人以为会整体覆盖。 -->
+        <label v-if="vault.configured" class="wiz-check" style="margin-bottom:10px;">
+          <input type="checkbox" v-model="form.import_vault" />
+          <span>从设定库带入设定
+            <span class="meta">（缺的补、已有的不动、冲突只列）</span>
+            <span class="meta" style="display:block;">
+              库：{{ vault.path }}<template v-if="vault.md_count"> · {{ vault.md_count }} 篇 markdown</template>
+            </span>
+          </span>
+        </label>
+        <div v-else-if="!vault.loading" class="meta" style="margin-bottom:10px;">
+          还没绑定设定库 —— 绑了之后，新建书可以把库里缺的设定自动带进来
+          （设置 → 知识库）。
+        </div>
         <table class="cost-table">
           <tbody>
             <tr><td style="width:110px;">书名</td><td><b>{{ form.name.trim() }}</b></td></tr>
             <tr><td>类型</td><td>{{ form.genre }}</td></tr>
             <tr><td>章节数</td><td>{{ form.chapters }}</td></tr>
             <tr><td>风格笔记</td><td>{{ form.style_notes.trim() || "（不注入）" }}</td></tr>
+            <tr><td>设定库</td><td>
+              <template v-if="vault.configured">
+                {{ form.import_vault ? "带入库里缺的设定（已有的不动）" : "不带入（只建空设定集）" }}
+              </template>
+              <template v-else>未绑定（不影响建项目）</template>
+            </td></tr>
             <tr><td>当前项目</td><td>
               {{ presetApplied ? "已铺设预设（原项目已归档），素材保留"
                  : hasWork ? (form.archive_current ? "归档为“" + (current || form.name) + "”" : "不归档（会被拒绝）")

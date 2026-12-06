@@ -101,5 +101,13 @@ def handle_config_vault_dirs_save(h, body):
         return 500, {"ok": False, "error": "%s: %s" % (type(e).__name__, e)}
     if not ok:
         return 500, {"ok": False, "error": msg}
+    # 写完必须清缓存（2026-12-06 修）：`load_obsidian_config()` 是**缓存**的，
+    # 而本端点此前没清 —— 保存完“设定目录”，下一次扫描仍按旧目录跑（扫空且
+    # 不报错），与 `/config/vaults/dirs` 的行为不一致。用户看到的是“存了没生效”。
+    try:
+        from utils.setting_schema import reset_obsidian_config_cache
+        reset_obsidian_config_cache()
+    except Exception as e:                                   # noqa: BLE001
+        return 500, {"ok": False, "error": "配置已写入，但清缓存失败（重启后生效）：%s" % e}
     return 200, {"ok": True, "saved": values, "message": msg,
                  "hint": "已写入 config/system.local.yaml（不进 Git）；下次扫描/生成生效。"}

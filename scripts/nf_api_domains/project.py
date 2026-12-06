@@ -1757,6 +1757,59 @@ def handle_config_vaults_scan(h):
         return 500, {"ok": False, "error": type(e).__name__ + ": " + str(e)[:200]}
 
 
+def handle_setting_vault_merge(h, body):
+    """`POST /setting/vault_merge` —— 从已绑定的设定库**增量合并**进本书设定集。
+
+    2026-12-06 接线（作者口径：库是长期资产、书只是消费者；“换书不用重新导设定”）。
+
+    语义**不在这里重写**，全部沿用 `obsidian_integrate.merge_setting_from_vault`：
+
+    | 情况 | 处理 |
+    |---|---|
+    | 库里有、本书没有 | 追加 |
+    | 同名（`base_name` 归一）且字段空着 | 补上空字段 |
+    | 同名但已有非空值 | **不动**，进 `vault_conflicts.json` 等人裁决 |
+    | `locked: true` | 完全不碰 |
+    | `plot_fragments` / `timeline` | 原样保留（书级数据，永不由库覆盖） |
+
+    - 源 = `scan_vault_multi()`（当前库 + 已启用的库，当前库优先）——与写作注入
+      同一份扫描，不会出现“写作读了两个库、同步只导一个”；
+    - 落点全部按 `api.ROOT`（`--root` 场景不会写进进程 cwd 那一份）；
+    - 不设 GUI-only：这是**创作决策**（把库里定下来的设定带进本书），不是审批/
+      止烧那类安全闸门。
+    """
+    try:
+        import obsidian_integrate as _oi
+        # 只读**已绑定**的库（不接 body 里的任意路径：库路径的唯一真源是
+        # `obsidian.vault_path`，换库走 /config/vaults/switch）。
+        st = _oi.merge_vault_into_setting(root=api.ROOT)
+    except ValueError as e:
+        # 未绑库 / 设定集坏了：都是**用户能自己修**的状态，400 + 原话
+        return 400, {"ok": False, "error": str(e)[:300]}
+    except Exception as e:                                   # noqa: BLE001
+        return 500, {"ok": False, "error": type(e).__name__ + ": " + str(e)[:200]}
+
+    parts = ["新增 %d 条" % st["added_count"],
+             "补空 %d 处" % st["filled_count"],
+             "分歧 %d 处（未自动改）" % st["conflict_count"]]
+    if st.get("empty_source"):
+        # 没有可带入的内容时**不写空设定集**（理由见 merge_vault_into_setting）。
+        return 200, dict(st, message=(
+            "设定库里没有可带入的条目（库绑了，但五类目录可能还没指）——"
+            "没有生成空的设定集。去“设置 → 知识库 → 设定目录”把角色/地点等目录指上，再同步。"))
+    if st["skipped_locked"]:
+        parts.append("locked 跳过 %d 条" % len(st["skipped_locked"]))
+    if st["kept_fragments"]:
+        parts.append("剧情碎片/时间线保留 %d 条" % st["kept_fragments"])
+    msg = "已从设定库同步：" + "、".join(parts)
+    if st["added"]:
+        head = "、".join(st["added"][:8])
+        msg += "；新增：" + head + ("…" if st["added_count"] > 8 else "")
+    if st["dead_roots"]:
+        msg += "；%d 个库目录不在了（已跳过）" % len(st["dead_roots"])
+    return 200, dict(st, message=msg)
+
+
 # system.local.yaml 可能从来没被创建过（用户没改过本地覆盖）——写入前先补骨架。
 # 抬头注释要说明"这里的目录名是私人的"，否则用户会以为可以随便放进 system.yaml。
 _VAULT_LOCAL_SKELETON = (
@@ -2664,6 +2717,8 @@ ROUTES = (
     ("POST", "/config/vaults/enable", handle_config_vaults_enable),
     ("POST", "/config/vaults/model", handle_config_vaults_model),
     ("GET", "/config/vaults/scan", handle_config_vaults_scan),
+    # 从库同步（合并）（2026-12-06）：缺的补、有值不动、冲突只报、时间线/伏笔不动
+    ("POST", "/setting/vault_merge", handle_setting_vault_merge),
     # 加强模式（第一波防御 · 任务三，2026-10-22）：单章拆段落群生成开关
     ("GET", "/config/enhanced_mode", handle_config_enhanced_mode),
     ("POST", "/config/enhanced_mode", handle_config_enhanced_mode_set),

@@ -63,7 +63,7 @@ def scan_vault_worldbuilding(vault_path=None):
     """
     return scan_vault(vault_path)["world"]
 
-def _backup_setting_if_exists(setting_path):
+def _backup_setting_if_exists(setting_path, history_dir=None):
     """覆盖前把现有 setting.json 备份到 data/setting/history/setting_v{N}.json。
 
     命名沿用 `setting_refine.py` 的既有约定（`setting_v{N}.json` 递增），
@@ -75,12 +75,19 @@ def _backup_setting_if_exists(setting_path):
     归并出来的角色、剧情碎片、时间线**全部丢掉且不可恢复**。
     本项目纪律：破坏性操作前必须备份。这里补上。
 
+    `history_dir` 缺省 = **设定集同目录下的 `history/`**（2026-12-06 修）。
+    旧实现写死相对路径 `data/setting/history` —— 它按**进程 cwd** 解析，
+    而 API 在 `--root` 模式下 cwd 与项目根可以不同（与 `set_book_fields`
+    那次事故同族：界面说“已备份”，文件落进了另一个项目）。改后备份永远
+    跟着设定集走；CLI 传相对路径时结果与旧行为逐字一致（父目录就是
+    `data/setting`）。
+
     返回备份路径，或 None（原文件不存在 / 备份失败）。
     """
     src = Path(setting_path)
     if not src.exists():
         return None
-    hist = Path("data/setting/history")
+    hist = Path(history_dir) if history_dir else (src.parent / "history")
     hist.mkdir(parents=True, exist_ok=True)
     nums = []
     for p in hist.glob("setting_v*.json"):
@@ -181,7 +188,8 @@ def build_setting_from_vault(vault_path=None, output_path=None):
 
 
 def merge_setting_from_vault(vault_path=None, output_path="data/setting/setting.json",
-                             conflict_path="data/setting/vault_conflicts.json"):
+                             conflict_path="data/setting/vault_conflicts.json",
+                             vault_data=None):
     """把 vault 词条**增量合并**进现有设定集（2026-10-20，台账三·“设定库闭环”）。
 
     ## 与 build_setting_from_vault 的区别（这是它存在的全部理由）
@@ -206,6 +214,13 @@ def merge_setting_from_vault(vault_path=None, output_path="data/setting/setting.
     让旧笔记悄悄盖掉定稿，等于把审阅工作作废 —— 而那正是闭环要防的事。
     冲突进 `vault_conflicts.json`，再由 GUI“素材裁决”三态拍板（adopt/reject/uncertain）。
 
+    ## `vault_data`（2026-12-06）
+
+    不传 = 走 `scan_vault_characters` / `scan_vault_worldbuilding`（单库，CLI 与旧
+    行为）。传 = 直接吃一份 `scan_vault_multi()` 形的扫描结果（`characters` /
+    `world`）—— GUI 的“从库同步”用这条，保证**同步的源与写作时读的源是同一份**
+    （多库同时读，当前库优先），不会出现“写作读了两个库、同步只导了一个库”。
+
     Returns: stats dict（added / filled / conflicts / skipped_locked / kept_fragments）
     """
     p = Path(output_path)
@@ -220,8 +235,14 @@ def merge_setting_from_vault(vault_path=None, output_path="data/setting/setting.
     if not isinstance(setting, dict):
         raise ValueError("设定集顶层不是对象，拒绝合并（避免把文件写坏）")
 
-    chars = scan_vault_characters(vault_path)
-    world = scan_vault_worldbuilding(vault_path)
+    if vault_data is not None:
+        if not isinstance(vault_data, dict):
+            raise ValueError("vault_data 必须是扫描结果对象（含 characters / world）")
+        chars = list(vault_data.get("characters") or [])
+        world = list(vault_data.get("world") or [])
+    else:
+        chars = scan_vault_characters(vault_path)
+        world = scan_vault_worldbuilding(vault_path)
 
     from utils.setting_schema import base_name, is_locked
 
@@ -244,15 +265,26 @@ def merge_setting_from_vault(vault_path=None, output_path="data/setting/setting.
             k = _key(inc["name"])
             cur = index.get(k)
             if cur is None:
-                bucket.append(inc)
-                index[k] = inc
+                # 新增条目：剥掉多库扫描附带的定位字段（`vault` / `vault_path`
+                # 是扫描层的东西，不该写进设定集），并补齐来源与“不是模型推的”
+                # 两个约定字段 —— docstring 承诺过，旧实现漏了后半句。
+                entry = {f: v for f, v in inc.items()
+                         if f not in ("vault", "vault_path")}
+                entry.setdefault("source", "vault")
+                entry.setdefault("llm_inferred", False)
+                bucket.append(entry)
+                index[k] = entry
                 stats["added"].append(inc["name"])
                 continue
             if is_locked(cur):
                 stats["skipped_locked"].append(inc["name"])
                 continue
             for field, val in inc.items():
-                if field in ("name", "path", "tags", "type", "source", "llm_inferred"):
+                if field in ("name", "path", "tags", "type", "source", "llm_inferred",
+                             # 多库扫描附带的定位字段（2026-12-06）：它们描述
+                             # “这条是从哪个库扫来的”，不是设定集字段 —— 漏掉
+                             # 这两个键会把辅库路径写进本书定稿（补齐空字段时）。
+                             "vault", "vault_path"):
                     continue
                 mine = cur.get(field)
                 empty = (mine is None or mine == "" or mine == [] or mine == {})
@@ -314,7 +346,7 @@ def merge_setting_from_vault(vault_path=None, output_path="data/setting/setting.
     })
     setting["meta"] = meta
 
-    backup = _backup_setting_if_exists(output_path)
+    backup = _backup_setting_if_exists(output_path, p.parent / "history")
     if backup:
         print("[obsidian_integrate] 合并前已备份 → %s" % backup)
     write_text(output_path, json.dumps(setting, ensure_ascii=False, indent=2))
@@ -329,6 +361,95 @@ def merge_setting_from_vault(vault_path=None, output_path="data/setting/setting.
     stats["conflicts"] = conflicts
     stats["backup"] = str(backup) if backup else ""
     return stats
+
+
+def _project_root():
+    """本模块所属项目根（`scripts/` 的父目录）。
+
+    ⚠️ 只作**兜底**用：API 侧一律显式传 `root=api.ROOT`（`--root` 场景下
+    脚本位置与工作区可以不是同一个东西，与 `switch_book.PROJECT_ROOT` 同一条）。
+    """
+    return Path(__file__).resolve().parents[1]
+
+
+def merge_vault_into_setting(root=None, vault_path=None):
+    """“从库同步（合并）”的唯一入口：把已绑定的库并进本书设定集。
+
+    2026-12-06 接线用（作者口径：库是长期资产、书只是消费者）。
+
+    - 源：不传 `vault_path` 时走 `scan_vault_multi()` —— 与写作注入**同一份扫描**，
+      多库同时读、当前库优先；传了就只扫那一个库。
+    - 落点：`<root>/data/setting/setting.json` + `vault_conflicts.json`，
+      备份进 `<root>/data/setting/history/`（全绝对路径，不按 cwd）。
+    - 语义**不在这里重写**：缺的补、有值不动、冲突只报、locked 不碰、
+      `plot_fragments` / `timeline` 原样保留 —— 全部沿用
+      `merge_setting_from_vault`（那套语义已有用例钉住）。
+
+    Returns: dict（ok / vault_path / added / filled / conflicts / … / message 由调用方拼）
+    Raises: ValueError（没绑库 / 设定集坏了）—— 调用方转成可行动错误。
+    """
+    root = Path(root) if root else _project_root()
+    setting_path = root / "data" / "setting" / "setting.json"
+    conflict_path = root / "data" / "setting" / "vault_conflicts.json"
+
+    from obsidian_bridge import is_vault_configured, scan_vault_multi, get_vault_path
+
+    if not vault_path and not is_vault_configured():
+        raise ValueError(
+            "还没绑定设定库：去“设置 → 知识库”填库路径（只读，不会写你的库）。"
+            "绑定后换书/新建书都能从库里补设定，不用重新导一遍。")
+
+    data, multi_meta = None, {}
+    if not vault_path:
+        data = scan_vault_multi()
+        multi_meta = data.get("meta") or {}
+
+    # ⚠️ 书里还没有设定集、库里也一条都扫不到（典型：库绑了但五类目录没指）时
+    # **不写空文件**（2026-12-06）。stage1 有一条“无新素材但已有设定集 → 复用”的
+    # 短路（`stage1_consolidate.py:416-423`）：空的可复用设定集会把它伪装成
+    # “已经归并过”，新书阶段 1 静默跳过 —— 那比“没导入”更糟。
+    if data is not None and not setting_path.exists():
+        n_in = len(data.get("characters") or []) + len(data.get("world") or [])
+        if n_in == 0:
+            return {
+                "ok": True,
+                "vault_path": str(get_vault_path() or "").replace("\\", "/"),
+                "setting_path": setting_path.as_posix(),
+                "conflict_path": conflict_path.as_posix(),
+                "added": [], "added_count": 0,
+                "filled": [], "filled_count": 0,
+                "conflicts": [], "conflict_count": 0,
+                "skipped_locked": [], "kept_fragments": 0, "backup": "",
+                "vault_conflicts": multi_meta.get("conflicts") or [],
+                "vaults": multi_meta.get("vaults") or [],
+                "dead_roots": multi_meta.get("dead_roots") or [],
+                "vault_model": multi_meta.get("vault_model") or "",
+                "empty_source": True,
+            }
+
+    stats = merge_setting_from_vault(
+        vault_path, str(setting_path), str(conflict_path), vault_data=data)
+
+    return {
+        "ok": True,
+        "vault_path": str(vault_path or get_vault_path() or "").replace("\\", "/"),
+        "setting_path": setting_path.as_posix(),
+        "conflict_path": conflict_path.as_posix(),
+        "added": stats.get("added") or [],
+        "added_count": len(stats.get("added") or []),
+        "filled": stats.get("filled") or [],
+        "filled_count": len(stats.get("filled") or []),
+        "conflicts": stats.get("conflicts") or [],
+        "conflict_count": len(stats.get("conflicts") or []),
+        "skipped_locked": stats.get("skipped_locked") or [],
+        "kept_fragments": stats.get("kept_fragments") or 0,
+        "backup": stats.get("backup") or "",
+        # 库与库之间的同名覆盖（当前库优先）：只报告，不进 setting.json。
+        "vault_conflicts": multi_meta.get("conflicts") or [],
+        "vaults": multi_meta.get("vaults") or [],
+        "dead_roots": multi_meta.get("dead_roots") or [],
+        "vault_model": multi_meta.get("vault_model") or "",
+    }
 
 
 def extract_character_names_from_text(text):

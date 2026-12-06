@@ -33,6 +33,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
+import urllib.request
 
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
 
@@ -273,6 +274,23 @@ def shoot(page, out_dir, name, full=False):
     return p
 
 
+def api_post(api, path, body):
+    """从截图脚本直接调本地 API（造“绑了库”的数据状态用，不经过界面）。"""
+    data = json.dumps(body or {}, ensure_ascii=False).encode("utf-8")
+    r = urllib.request.Request(api + path, data=data, method="POST",
+                               headers={"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(r, timeout=30) as resp:
+            return resp.status, json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        try:
+            return e.code, json.loads(e.read().decode("utf-8"))
+        except Exception:                                    # noqa: BLE001
+            return e.code, {}
+    except Exception:                                        # noqa: BLE001
+        return 0, {}
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--tag", default="before")
@@ -422,6 +440,127 @@ def main():
                 drift["error"] = "%s: %s" % (type(exc).__name__, exc)
             measure["pages"]["story_entity_drift"] = drift
 
+            # ---------- 设定页：绑定设定库 + 从库同步（2026-12-06） ----------
+            # “改前 / 改后”都要能跑：旧界面没有这条，就如实记 bar_visible=false，
+            # 截图仍然出（用眼睛看“多了/少了什么”，不靠断言自证）。
+            vb = {"ran": False}
+            vault_dir = None
+            vault2_dir = None
+            try:
+                vault_dir = Path(tempfile.mkdtemp(prefix="nf_ui_vault_")) / "我的库"
+                (vault_dir / "人物").mkdir(parents=True, exist_ok=True)
+                (vault_dir / "人物" / "测试库角色.md").write_text(
+                    "---\nname: 测试库角色\ndescription: 只在库里有的角色\n---\n库里的角色。\n",
+                    encoding="utf-8")
+                (vault_dir / ".obsidian").mkdir(exist_ok=True)
+                c1, _ = api_post(api, "/config/vault", {"path": str(vault_dir)})
+                c2, _ = api_post(api, "/config/vault_dirs", {"characters": "人物"})
+                # 第二个库：让“换库”下拉真的出现（只有一个库时它按设计不显示）
+                vault2_dir = Path(tempfile.mkdtemp(prefix="nf_ui_vault2_")) / "第二个库"
+                (vault2_dir / "人物").mkdir(parents=True, exist_ok=True)
+                (vault2_dir / "人物" / "另一个库角色.md").write_text(
+                    "---\nname: 另一个库角色\ndescription: 第二个库里的角色\n---\n第二个库。\n",
+                    encoding="utf-8")
+                c3, _ = api_post(api, "/config/vaults/add", {"path": str(vault2_dir)})
+                vb["bind_status"] = [c1, c2, c3]
+                # 组件在“进入设定页”时读一次库状态。这里是**先在设定页上**改配置，
+                # 所以要主动点条上的“刷新”，等价于用户绑完回来看一眼。
+                page.click("nav.tabs button:has-text('设定')")
+                page.wait_for_timeout(1200)
+                rbtn = page.locator("[data-f='setting-vault-bar'] button:has-text('刷新')")
+                if rbtn.count():
+                    rbtn.first.click()
+                    page.wait_for_timeout(1200)
+                body = page.inner_text("body")
+                vb["bar_visible"] = "绑定的设定库" in body
+                vb["shows_path"] = (str(vault_dir).replace("\\", "/")
+                                    in body.replace("\\", "/"))
+                vb["has_switch"] = "换到别的库" in body
+                shoot(page, out_dir, "story_vault_bound")
+                # 换库：选第二个库 → 点“换库”，断言当前库真的换了（不能只看下拉在）
+                sel = page.locator("[data-f='setting-vault-bar'] select.model-select")
+                sw = page.locator("[data-f='setting-vault-bar'] button:has-text('换库')")
+                if sel.count() and sw.count():
+                    try:
+                        sel.first.select_option(value=vault2_dir.as_posix())
+                        page.wait_for_timeout(300)
+                        sw.first.click()
+                        page.wait_for_timeout(1400)
+                        body2 = page.inner_text("body")
+                        vb["switched"] = (str(vault2_dir).replace("\\", "/")
+                                          in body2.replace("\\", "/"))
+                        vb["switched_bar"] = "绑定的设定库" in body2
+                        shoot(page, out_dir, "story_vault_switched")
+                        body = body2
+                    except Exception as exc:               # noqa: BLE001
+                        vb["switch_error"] = "%s: %s" % (type(exc).__name__, exc)
+                btn = page.locator("button:has-text('从库同步')")
+                if btn.count():
+                    btn.first.scroll_into_view_if_needed()
+                    btn.first.click()
+                    page.wait_for_timeout(1600)
+                    body = page.inner_text("body")
+                    vb["ran"] = True
+                    vb["result_shown"] = "已同步" in body
+                    vb["new_entry_listed"] = "测试库角色" in body
+                    vb["multi_entry_listed"] = "另一个库角色" in body
+                    shoot(page, out_dir, "story_vault_sync")
+            except Exception as exc:                           # noqa: BLE001
+                vb["error"] = "%s: %s" % (type(exc).__name__, exc)
+            measure["pages"]["story_vault"] = vb
+
+            # ---------- 项目页：恢复时从设定库带入（勾选默认开） ----------
+            pj = {"ran": False}
+            try:
+                # 造一条归档条目（只写 _meta.json，不搬任何真实数据）
+                b = tmp_root / "data" / "books" / "样书归档"
+                (b / "data").mkdir(parents=True, exist_ok=True)
+                (b / "_meta.json").write_text(json.dumps(
+                    {"book": "样书归档", "archived_at": "2026-12-06 21:00:00", "items": []},
+                    ensure_ascii=False), encoding="utf-8")
+                page.click("nav.tabs button:has-text('项目')")
+                page.wait_for_timeout(1500)
+                body = page.inner_text("body")
+                pj["ran"] = True
+                pj["checkbox"] = "恢复时从设定库带入缺失设定" in body
+                if pj["checkbox"]:
+                    cb = page.locator("label:has-text('恢复时从设定库带入缺失设定') input[type=checkbox]")
+                    pj["checked"] = cb.first.is_checked() if cb.count() else None
+                shoot(page, out_dir, "project_vault_restore")
+            except Exception as exc:                           # noqa: BLE001
+                pj["error"] = "%s: %s" % (type(exc).__name__, exc)
+            measure["pages"]["project_vault"] = pj
+
+            # ---------- 新建项目向导：第 4 步的“从设定库带入” ----------
+            nw = {"ran": False}
+            try:
+                page.click("button:has-text('新建项目')")
+                page.wait_for_timeout(900)
+                # 步骤 1（选预设）→ 跳过；步骤 2 填书名 → 步骤 3 → 步骤 4 确认
+                page.click("button.mini.primary:has-text('下一步')")
+                page.wait_for_timeout(500)
+                page.fill("input[placeholder='如：示例书名']", "设定带入演示书")
+                page.click("button.mini.primary:has-text('下一步')")
+                page.wait_for_timeout(600)
+                page.click("button.mini.primary:has-text('下一步')")
+                page.wait_for_timeout(800)
+                body = page.inner_text("body")
+                nw["ran"] = True
+                nw["checkbox"] = "从设定库带入设定" in body
+                if nw["checkbox"]:
+                    cb = page.locator("label:has-text('从设定库带入设定') input[type=checkbox]")
+                    nw["checked"] = cb.first.is_checked() if cb.count() else None
+                shoot(page, out_dir, "newproject_vault_import")
+                page.click("button:has-text('取消')")
+                page.wait_for_timeout(300)
+            except Exception as exc:                           # noqa: BLE001
+                nw["error"] = "%s: %s" % (type(exc).__name__, exc)
+                try:
+                    page.click("button:has-text('取消')")
+                except Exception:                              # noqa: BLE001
+                    pass
+            measure["pages"]["newproject_vault"] = nw
+
             # ---------- 写作讨论（D-305 S1 独立页签，验它真的在） ----------
             try:
                 page.click("nav.tabs button:has-text('写作讨论')")
@@ -507,6 +646,10 @@ def main():
         except Exception:                                      # noqa: BLE001
             pass
         shutil.rmtree(tmp_root, ignore_errors=True)
+        if vault_dir:
+            shutil.rmtree(str(vault_dir.parent), ignore_errors=True)
+        if vault2_dir:
+            shutil.rmtree(str(vault2_dir.parent), ignore_errors=True)
         log_fh.close()
 
     (out_dir / "measure.json").write_text(

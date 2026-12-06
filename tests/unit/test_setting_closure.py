@@ -426,6 +426,107 @@ def case_brief_dict_form():
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def case_merge_root_aware():
+    print("\n[P5] 合并写盘跟着项目根走（不按进程 cwd）＋ 多库源（2026-12-06）")
+    tmp = Path(tempfile.mkdtemp())
+    try:
+        (tmp / "data" / "setting").mkdir(parents=True)
+        sp = tmp / "data" / "setting" / "setting.json"
+        sp.write_text(json.dumps(SETTING, ensure_ascii=False, indent=2), encoding="utf-8")
+        cp = tmp / "data" / "setting" / "vault_conflicts.json"
+
+        # ① 全程绝对路径、**不 chdir**：旧实现会把备份写进进程 cwd 的 data/setting/history
+        st = OI.merge_setting_from_vault(
+            None, str(sp), str(cp),
+            vault_data={
+                "characters": [
+                    {"name": "阿岚", "role": "码头记账的", "source": "vault",
+                     "path": "辅库/人物/阿岚.md", "vault": "辅库",
+                     "vault_path": "E:/别的库"},
+                ],
+                "world": [],
+            })
+        hist = sorted((tmp / "data" / "setting" / "history").glob("setting_v*.json"))
+        check("P5 备份落在**设定集同目录**的 history/（不是进程 cwd）",
+              bool(hist), hist)
+        data = json.loads(sp.read_text(encoding="utf-8"))
+        entry = next((c for c in data["characters"] if c["name"] == "阿岚"), {})
+        check("P5 vault_data 的新条目被合并进来", bool(entry), data["characters"])
+        check("P5 新增条目剥掉扫描层字段（不带 vault / vault_path）",
+              "vault" not in entry and "vault_path" not in entry, entry)
+        check("P5 新增条目补 llm_inferred=false（docstring 承诺过）",
+              entry.get("llm_inferred") is False, entry)
+        check("P5 timeline / plot_fragments 仍然一字不动",
+              data["timeline"] == SETTING["timeline"]
+              and data["plot_fragments"] == SETTING["plot_fragments"], data.get("timeline"))
+
+        # ② merge_vault_into_setting：未绑库 → 可行动的 ValueError（界面拿它当 400 原话）
+        import obsidian_bridge as OB
+        old = (OB.is_vault_configured, OB.scan_vault_multi, OB.get_vault_path)
+        try:
+            OB.is_vault_configured = lambda: False
+            try:
+                OI.merge_vault_into_setting(root=tmp)
+                raised = ""
+            except ValueError as e:
+                raised = str(e)
+            check("P5 未绑库时报 ValueError 且指名去哪绑",
+                  "还没绑定设定库" in raised and "设置" in raised, raised)
+
+            # ③ 已绑库 → 用 scan_vault_multi（与写作同一份源），写进 root
+            root2 = Path(tempfile.mkdtemp())
+            try:
+                (root2 / "data" / "setting").mkdir(parents=True)
+                OB.is_vault_configured = lambda: True
+                OB.get_vault_path = lambda: tmp
+                OB.scan_vault_multi = lambda: {
+                    "characters": [{"name": "测试库角色", "role": "库里的",
+                                    "source": "vault", "path": "人物/测试库角色.md",
+                                    "vault": "主库", "vault_path": str(tmp)}],
+                    "world": [],
+                    "meta": {"vault_model": "multi",
+                             "conflicts": [{"name": "甲", "kept": "主库", "dropped": "辅库"}],
+                             "vaults": [{"name": "主库", "characters": 1}],
+                             "dead_roots": []},
+                }
+                st2 = OI.merge_vault_into_setting(root=root2)
+                sp2 = root2 / "data" / "setting" / "setting.json"
+                check("P5 新建书路径：设定集由零建起来", sp2.is_file())
+                d2 = json.loads(sp2.read_text(encoding="utf-8")) if sp2.is_file() else {}
+                check("P5 建出来的设定集含库条目",
+                      any(c.get("name") == "测试库角色" for c in d2.get("characters") or []),
+                      d2.get("characters"))
+                check("P5 回报带库间同名覆盖（只报告、不写进设定集）",
+                      st2["vault_conflicts"] and "辅库" in str(st2["vault_conflicts"]),
+                      st2["vault_conflicts"])
+                check("P5 回报带统计（added_count / kept_fragments）",
+                      st2["added_count"] == 1 and st2["kept_fragments"] == 0, st2)
+            finally:
+                shutil.rmtree(root2, ignore_errors=True)
+
+            # ④ 库里一条都扫不到 + 书里本来没有设定集 → **不写空文件**
+            #    （stage1 有“无素材但已有设定集 → 复用”的短路，空文件会让新书静默跳过阶段1）
+            root3 = Path(tempfile.mkdtemp())
+            try:
+                OB.scan_vault_multi = lambda: {
+                    "characters": [], "world": [], "timeline": [],
+                    "meta": {"vault_model": "multi", "vaults": [],
+                             "conflicts": [], "dead_roots": []},
+                }
+                st3 = OI.merge_vault_into_setting(root=root3)
+                sp3 = root3 / "data" / "setting" / "setting.json"
+                check("P5 库里没条目时**不生成空设定集**（不骗 stage1 复用）",
+                      not sp3.exists(), sp3)
+                check("P5 回报 empty_source=True（界面据此说清原因）",
+                      st3.get("empty_source") is True, st3)
+            finally:
+                shutil.rmtree(root3, ignore_errors=True)
+        finally:
+            (OB.is_vault_configured, OB.scan_vault_multi, OB.get_vault_path) = old
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def main():
     print("=" * 62)
     print("  设定库闭环自检（docs/收口台账-20261019.md 三·设定库闭环）")
@@ -435,6 +536,7 @@ def main():
     case_brief()
     case_brief_dict_form()
     case_brief_dedup()
+    case_merge_root_aware()
     print("\n" + "=" * 62)
     print("  通过 %d / 失败 %d" % (len(PASS), len(FAIL)))
     for f in FAIL:

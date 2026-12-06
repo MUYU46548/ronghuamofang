@@ -37,6 +37,7 @@ import ChapterMetrics from "./ChapterMetrics.vue";
 import EntryDiscuss from "./EntryDiscuss.vue";
 import VaultDirsPanel from "./VaultDirsPanel.vue";
 import ReviewLedgerPanel from "./ReviewLedgerPanel.vue";
+import SettingVaultBar from "./SettingVaultBar.vue";
 import SettingClosurePanel from "./SettingClosurePanel.vue";
 // 存量库整理（2026-12-05）：盘点 / 候选 / 导出。命令行同源，界面只是入口。
 import VaultOrganizePanel from "./VaultOrganizePanel.vue";
@@ -731,7 +732,7 @@ function switchTab(t) {
     if (costs.value.length === 0) refreshCosts();
     refreshStreamingCost();
   }
-  if (t === "project") loadProjects();
+  if (t === "project") { loadProjects(); loadVaultCfg(); }
   if (t === "outline" && outlineRef.value) outlineRef.value.load(false);
   if (t === "sandbox") {
     // 每次进来自查一次：产物可能在别处刚写完（徽标可能已过时）
@@ -1819,10 +1820,16 @@ function onBookArchived() {
 }
 
 async function restoreProject(name) {
-  if (!window.confirm(`确定恢复项目“${name}”？\n\n当前工作区数据将先自动归档，然后替换为 ${name} 的数据。`)) return;
-  const r = await api("/project/restore", "POST", { name, yes: true });
+  // 从设定库带入（2026-12-06）：作者要的“换书不用重新导设定”。
+  // 只在真绑了库且有已归档项目时才出现开关；默认开（勾选在列表上方）。
+  const importVault = !!(vaultCfg.value.data?.configured && restoreImportVault.value);
+  const tail = importVault
+    ? "\n\n恢复后会从设定库把本书缺的设定补进来（已有的不动，冲突只列，时间线与剧情碎片不动）。"
+    : "";
+  if (!window.confirm(`确定恢复项目“${name}”？\n\n当前工作区数据将先自动归档，然后替换为 ${name} 的数据。${tail}`)) return;
+  const r = await api("/project/restore", "POST", { name, yes: true, import_vault: importVault });
   if (r.status === 200 && r.data.ok) {
-    say("已恢复: " + name);
+    say(r.data.message || ("已恢复: " + name));
     loadProjects();
     refresh();
   } else {
@@ -1840,6 +1847,8 @@ const archViewer = ref({ open: false, name: "", root: "", entries: [], count: 0,
                         current: "", content: "", contentLoading: false, contentError: "" });
 const archDelete = ref({ open: false, name: "", confirm: "", agreed: false, purge: false,
                         busy: false, warn: "" });
+// 换书时从设定库带入（2026-12-06）：默认开；只在已绑库时显示（模板里判 configured）
+const restoreImportVault = ref(true);
 
 function fmtSize(n) {
   const v = Number(n || 0);
@@ -7488,6 +7497,15 @@ onUnmounted(() => {
     </section>
 
     <!-- Story Bible（B1） -->
+    <!-- 设定库条（2026-12-06）：设定页顶部先说清“这本书绑的是哪个库”，
+         再给“换库”与“从库同步（合并）”。库是长期资产、书只是消费者 ——
+         换书/新建书不用重新导设定。 -->
+    <section v-if="tab === 'story'" data-f="story-vault">
+      <SettingVaultBar :api="api" :setting-dirty="settingDirty" @say="say"
+                       @merged="loadSetting(true)"
+                       @goto-settings="switchTab('settings')" />
+    </section>
+
     <section v-if="tab === 'story' && settingData" class="card">
       <div class="card-head">
         <h3>设定集（角色 / 地点 / 伏笔都在这里）</h3>
@@ -9467,6 +9485,15 @@ onUnmounted(() => {
       </div>
       <div v-if="projects.archived.length" style="margin-top: 14px;">
         <h4>已归档项目</h4>
+        <!-- 换书带设定（2026-12-06）：恢复的书若已有同名条目就不动，
+             只补库里多出来的；所以默认开也不会覆盖这本书自己的定稿。 -->
+        <label v-if="vaultCfg.data && vaultCfg.data.configured" class="wiz-check"
+               style="margin: 4px 0 8px; display: flex;">
+          <input type="checkbox" v-model="restoreImportVault" />
+          <span>恢复时从设定库带入缺失设定
+            <span class="meta">（缺的补、已有的不动、冲突只列；时间线与剧情碎片不动）</span>
+          </span>
+        </label>
         <div v-for="b in projects.archived" :key="b.name" class="art-row">
           <span class="pill st-done">{{ b.display_name }}</span>
           <span class="art-path">{{ b.items }} 项 / {{ b.size_kb }} KB · {{ b.archived_at }}</span>
