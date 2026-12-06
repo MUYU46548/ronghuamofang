@@ -505,6 +505,27 @@ def main():
                     vb["new_entry_listed"] = "测试库角色" in body
                     vb["multi_entry_listed"] = "另一个库角色" in body
                     shoot(page, out_dir, "story_vault_sync")
+
+                # 有未保存修改时，“从库同步”必须是灰的（否则盘上结果会盖掉内存稿）
+                dv = {"ran": False}
+                try:
+                    page.click(".setting-row:has-text('岑渡')")
+                    page.wait_for_timeout(500)
+                    inp = page.locator(".drawer input.text-input").first
+                    if inp.count():
+                        inp.fill("临时改动（未保存）")
+                        page.wait_for_timeout(300)
+                    page.click(".drawer button:has-text('关闭')")
+                    page.wait_for_timeout(400)
+                    sbtn = page.locator(
+                        "[data-f='setting-vault-bar'] button:has-text('从库同步')")
+                    dv["ran"] = True
+                    dv["disabled"] = sbtn.first.is_disabled() if sbtn.count() else None
+                    dv["hint"] = "先保存" in page.inner_text("body")
+                    shoot(page, out_dir, "story_vault_dirty_disabled")
+                except Exception as exc:                   # noqa: BLE001
+                    dv["error"] = "%s: %s" % (type(exc).__name__, exc)
+                vb["dirty_guard"] = dv
             except Exception as exc:                           # noqa: BLE001
                 vb["error"] = "%s: %s" % (type(exc).__name__, exc)
             measure["pages"]["story_vault"] = vb
