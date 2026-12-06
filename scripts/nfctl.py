@@ -2183,6 +2183,11 @@ def main(argv=None):
     p_ent = sub.add_parser("entities", parents=[common],
                            help="正文专名对账：哪些名字正文在用、设定/素材/口径里却没有")
     p_ent.add_argument("--chapter", type=int, default=None, help="只查第 N 章（默认全书）")
+    p_ra = sub.add_parser("rewrite-audit", parents=[common],
+                          help="改稿前后对比：从你删/改/加了什么，反推写作判据（只读，不调模型）")
+    p_ra.add_argument("--before", required=True, help="改前：一个 .md/.txt 文件，或一个目录")
+    p_ra.add_argument("--after", required=True, help="改后：一个 .md/.txt 文件，或一个目录")
+    p_ra.add_argument("--name", default="", help="这轮对比的名字（写进报告抬头）")
     sub.add_parser("doc-audit", parents=[common],
                    help="设定集 + 大纲体检：同名说法不一/空字段/只有名字/时间线乱序/大纲里的人地"
                         "不在设定里（只读，不调模型）")
@@ -2494,6 +2499,25 @@ def main(argv=None):
         if data["verdict"] == "no_text":
             return 2
         return 1 if data["verdict"] == "unregistered" else 0
+
+    if args.cmd == "rewrite-audit":
+        # 改稿前后对比（2026-12-06）：作者原话“改完进行前后对比，马上有这四条判据”。
+        # 判据来自**作者自己的删改**，不是我们凭口味定的；只读、不写盘。
+        from utils.rewrite_audit import audit as _audit_rw
+        from utils.rewrite_audit import read_source as _read_rw
+        from utils.rewrite_audit import render as _render_rw
+        try:
+            before_text, before_files = _read_rw(args.before)
+            after_text, after_files = _read_rw(args.after)
+        except ValueError as exc:
+            print(json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False)
+                  if as_json else "[rewrite-audit] 读不了：%s" % exc)
+            return 2
+        data = _audit_rw(before_text, after_text, name=args.name)
+        data["files"] = {"before": before_files, "after": after_files}
+        print(json.dumps(data, ensure_ascii=False, indent=2) if as_json
+              else _render_rw(data))
+        return 0
 
     if args.cmd == "doc-audit":
         # 设定集 + 大纲体检（2026-12-06）：只读，命中必须带“文件 + 条目 + 原句”。

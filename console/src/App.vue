@@ -42,6 +42,7 @@ import SettingClosurePanel from "./SettingClosurePanel.vue";
 import VaultOrganizePanel from "./VaultOrganizePanel.vue";
 import AskBookPanel from "./AskBookPanel.vue";
 import EntityDriftPanel from "./EntityDriftPanel.vue";
+import RewriteAuditPanel from "./RewriteAuditPanel.vue";
 import ParagraphPoolPanel from "./ParagraphPoolPanel.vue";
 import SettingVersionsPanel from "./SettingVersionsPanel.vue";
 import SettingStalePanel from "./SettingStalePanel.vue";
@@ -7396,6 +7397,9 @@ onUnmounted(() => {
            前面原本是两张“配置/空态”面板（阶段 5 裁定、判定基准集），首屏全是它们，
            真正要干活的地方被挤到第二屏 —— 2026-11-14 调序。 -->
       <ReviewConsole :self-engine="selfEngine" @goto-refine="switchToRefine" />
+
+      <!-- 改稿前后对比（2026-12-06）：作者手工改完稿，最想知道的是“我改的这些说明了什么”。 -->
+      <RewriteAuditPanel :api="api" />
 
       <div class="block-title">
         前置设置与裁定

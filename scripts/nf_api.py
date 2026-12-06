@@ -203,6 +203,7 @@ try:
     from nf_api_domains import discuss_thread as dom_thread  # noqa: E402 (讨论件 2026-11-03)
     from nf_api_domains import lookup_tools as dom_lookup     # noqa: E402 (资料工具 2026-11-03)
     from nf_api_domains import canon_qa as dom_canon_qa       # noqa: E402 (考据问答 2026-12-06)
+    from nf_api_domains import rewrite_audit as dom_rw_audit  # noqa: E402 (改稿前后对比 2026-12-06)
     from nf_api_domains import semantic_review as dom_semrev  # noqa: E402 (语义审稿 2026-11-03)
     from nf_api_domains import stage5 as dom_stage5        # noqa: E402 (stage5 改稿裁定闸 2026-11-04)
     from nf_api_domains import products as dom_products    # noqa: E402 (产物闸：候选 → 作者批准 2026-11-11)
@@ -3070,6 +3071,9 @@ class Handler(BaseHTTPRequestHandler):
         elif p == "/canon/entities":
             # 正文专名对账（2026-12-06）：正文在用、设定里没有的名字（只读，只报不改）。
             self._send(*_dom(dom_canon_qa.handle_canon_entities(self)))
+        elif p == "/rewrite/audit":
+            # 改稿前后对比（2026-12-06）：从作者自己的删改反推写作判据；只读、只读工作区内文件。
+            self._send(*_dom(dom_rw_audit.handle_rewrite_audit(self)))
         elif p == "/notes/list":
             self._send(*_dom(dom_lookup.handle_notes_list(self)))
         elif p == "/rewrite/studio/list":

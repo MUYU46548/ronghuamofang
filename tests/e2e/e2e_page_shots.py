@@ -101,6 +101,23 @@ def build_root():
         p = root / "data" / "chapters" / "refined" / ("%s.md" % stem)
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(text, encoding="utf-8")
+
+    # 改稿前后对比的夹具（两稿都放工作区内，端点只读工作区）
+    rw_before = (
+        "她推开门，屋里似乎没有人，只有一盏灯在窗边亮着，她站了很久才走进去，心里想着昨天的雨。\n\n"
+        "她知道，这里发生过什么。就这样，她坐了整整一夜。\n\n"
+        "因为下过雨，所以台阶是湿的，于是她放慢了脚步。\n"
+    )
+    rw_after = (
+        "她推开门。屋里没有人。灯在窗边亮着。\n\n"
+        "她坐了一夜。\n\n"
+        "“几点了？”她问。\n\n"
+        "“……不知道。”屋里的人说。\n\n"
+        "台阶是湿的。她踩上去，一步一步。\n"
+    )
+    (root / "sample-rewrite").mkdir(parents=True, exist_ok=True)
+    (root / "sample-rewrite" / "before.md").write_text(rw_before, encoding="utf-8")
+    (root / "sample-rewrite" / "after.md").write_text(rw_after, encoding="utf-8")
     return root
 
 
@@ -419,6 +436,28 @@ def main():
                 shoot(page, out_dir, "discuss_book_1280_top")
             except Exception as exc:                           # noqa: BLE001
                 measure["pages"]["discuss_book"] = {"error": "%s: %s" % (type(exc).__name__, exc)}
+
+            # ---------- 审稿页：改稿前后对比（真跑一次） ----------
+            rw = {"ran": False}
+            try:
+                page.click("nav.tabs button:has-text('审稿')")
+                page.wait_for_timeout(1200)
+                before_input = page.locator("input[placeholder='例：Temp/ob35/改前']")
+                after_input = page.locator("input[placeholder='例：Temp/ob35/改后']")
+                if before_input.count() and after_input.count():
+                    before_input.first.fill("sample-rewrite/before.md")
+                    after_input.first.fill("sample-rewrite/after.md")
+                    page.click("button:has-text('对比')")
+                    page.wait_for_timeout(1500)
+                    body = page.inner_text("body")
+                    rw["ran"] = "改稿前后对比" in body
+                    rw["has_attribution"] = "为什么要重写" in body
+                    rw["has_criteria"] = "规则草案" in body
+                    rw["has_metric"] = "汉字" in body
+                    shoot(page, out_dir, "review_rewrite_audit")
+            except Exception as exc:                           # noqa: BLE001
+                rw["error"] = "%s: %s" % (type(exc).__name__, exc)
+            measure["pages"]["review_rewrite_audit"] = rw
 
             # ---------- 对话框关闭钮（预算弹窗，真打开再量） ----------
             page.click("nav.tabs button:has-text('流水线')")
