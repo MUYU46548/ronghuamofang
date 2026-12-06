@@ -41,11 +41,16 @@ CHANGELOG”）。本文件从工程审查修复起正式启用。
 ### 判据
 
 - `nfctl test` **362/362**（新增 `tests/http/test_vault_scale_http.py`：1200 份资料的分页与耗时）
-- `nfctl e2e`：ux / panels / panels-a / settings-a / layout-guard **全绿**
-  （ux 374 · panels 28 · panels-a 53 · settings-a 42 · layout-guard 68）
+- `nfctl e2e` **27/27 套全绿**（ux 374 · panels 28 · panels-a 53 · settings-a 42 · layout-guard 68 ·
+  f4b1 31 · f4b3 31 · judge 38 · outline-style 20 · review-console 19 · btn-geometry 9 ·
+  plan-board 20 · metrics 21 · discuss-ui 26 · discuss-api 35 · stop 7 · para 19 · rewrite 20 ·
+  short 15 · full 102s 全链 · branch-sample · discuss-loop · discuss-brief · field-refine …）
 - 真截图（1280×860，同一份夹具数据）：`docs/screens/ui-round/before|after/`
-  里的 `story_*`、`project_vault_restore`、`newproject_vault_import`、`story_vault_sync`
-- `quality_gate` 通过；`ui_copy_audit --check` 命中 0
+  里的 `story_*`、`project_vault_restore`、`newproject_vault_import`、`story_vault_sync`；
+  分页的改前/改后在 `before-organize|after/refine_organize_candidates*`
+- `quality_gate` 通过；`ui_copy_audit --check` 命中 0；`leak_scan` 零命中（1052 文件）
+- `release-check`：version=0.11.0，payload 与工作区一致（18 个关键文件）；安装包
+  `console/dist/ronghuamofang-console-setup-0.11.0.exe`
 
 ---
 
