@@ -125,7 +125,7 @@
 /**
  * 设定库闭环 · 素材裁决面板（2026-10-20，台账三·“设定库闭环”）。
  *
- * 数据源：GET /setting/conflicts（零 token，`utils.material_state.audit`）
+ * 数据源：GET /setting/conflicts（不调模型，`utils.material_state.audit`）
  * 写操作：POST /setting/status {name, action: adopt|reject|uncertain, reason?}
  *
  * 为什么要有这个面板：端点早就齐了（`/setting/conflicts`、`/canon`、`/status`），

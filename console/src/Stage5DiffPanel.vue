@@ -2,7 +2,7 @@
 /**
  * stage5 改稿裁定（2026-11-04，N1=B；2026-11-14 改逐处步进 P1-1）。
  *
- * 数据源（零 token，只读盘）：
+ * 数据源（不调模型，只读盘）：
  *   GET  /review/stage5/list            待裁定清单
  *   GET  /review/stage5/chapter?n=      单章逐条 old/new
  *   POST /review/stage5/decide          勾“采用 / 不采用”（GUI-only）

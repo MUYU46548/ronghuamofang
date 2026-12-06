@@ -1917,7 +1917,7 @@ def test_merge_conflicts(browser):
         box.locator("summary").click()
         page.wait_for_timeout(300)
         box.locator("input.import-path").fill("E:/mock/old.txt")
-        box.locator("button:has-text('预演（零 token）')").click()
+        box.locator("button:has-text('预演（不调模型）')").click()
         page.wait_for_timeout(700)
         box.locator("button:has-text('开始提炼')").click()
         page.wait_for_timeout(3600)          # 等一次轮询（2.5s）拿到“已完成”

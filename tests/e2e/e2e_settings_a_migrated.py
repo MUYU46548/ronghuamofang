@@ -222,7 +222,7 @@ def main():
         ss = page.locator("[data-panel='setting-stale']").first
         ss.wait_for(state="visible", timeout=10000)
         stxt = ss.inner_text()
-        check("C1 标题与说明可见", "设定引用核对" in stxt and "零 token" in stxt, stxt[:150])
+        check("C1 标题与说明可见", "设定引用核对" in stxt and "不调模型" in stxt, stxt[:150])
         check("C2 汇总行渲染（条设定 / 条待核）",
               "条设定" in stxt and "条待核" in stxt, stxt[:260])
         # 待核徽标

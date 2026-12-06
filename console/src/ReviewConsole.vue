@@ -68,7 +68,7 @@ function commentKey(chapterNo, findingId) {
   return draftKey("comment", chapterNo, findingId);
 }
 
-/** 每敲一下就存（localStorage 在本机，零 token、不发请求）。 */
+/** 每敲一下就存（localStorage 在本机，不调模型、不发请求）。 */
 function keepCommentDraft(chapterNo, findingId) {
   saveDraft(commentKey(chapterNo, findingId),
             commentText.value[`${chapterNo}_${findingId}`] || "");
@@ -110,7 +110,7 @@ async function submitComment(chapterNo, findingId) {
   }
 }
 
-// ---------- 三份稿对照（零 token，只读盘） ----------
+// ---------- 三份稿对照（不调模型，只读盘） ----------
 // 为什么放在审稿页：原稿 / 检查稿 / 润色稿的差额，就是“检查与润色认为该删什么”的实证清单。
 // 六本书的经验全在这三份稿里，不给入口等于继续烂在硬盘上。
 const ts = ref(null);        // GET /review/three_state 的返回
@@ -170,7 +170,7 @@ function toggleThreeState() {
   if (tsOpen.value && !ts.value) loadThreeState();
 }
 
-// ---------- 读不通的句子（零 token，只读盘） ----------
+// ---------- 读不通的句子（不调模型，只读盘） ----------
 // 与“AI 腔”分开：腔调是像不像 AI，读不通是一句也没读懂。这里只报结构缺件。
 const ur = ref(null);
 const urOpen = ref(false);
@@ -197,7 +197,7 @@ function toggleUnreadable() {
   if (urOpen.value && !ur.value) loadUnreadable();
 }
 
-// ---------- 章职能核查（零 token，只读盘） ----------
+// ---------- 章职能核查（不调模型，只读盘） ----------
 // 七维管对错、审美管好看，中间这层一直空着：这一章有没有兑现章大纲写的事。
 const cf = ref(null);
 const cfOpen = ref(false);
@@ -663,7 +663,7 @@ onMounted(() => { loadProducts(); });
       </div>
     </section>
 
-    <!-- 三份稿对照（2026-11-14）：零 token，只读盘。跟有没有审查报告无关，所以放在报告判断之前。 -->
+    <!-- 三份稿对照（2026-11-14）：不调模型，只读盘。跟有没有审查报告无关，所以放在报告判断之前。 -->
     <section class="card ts-card mb-3.5">
       <div class="ts-head row-wrap">
         <h4 class="m-0 text-[14px]">三份稿对照<span class="meta ml-1.5">（原稿 → 检查稿 → 润色稿）</span></h4>
@@ -717,7 +717,7 @@ onMounted(() => { loadProducts(); });
       <div v-else-if="tsOpen && ts" class="meta">{{ ts.hint }}</div>
     </section>
 
-    <!-- 读不通的句子（2026-11-14）：零 token，只读盘。跟有无审查报告无关。 -->
+    <!-- 读不通的句子（2026-11-14）：不调模型，只读盘。跟有无审查报告无关。 -->
     <section class="card ts-card mb-3.5">
       <div class="ts-head row-wrap">
         <h4 class="m-0 text-[14px]">读不通的句子<span class="meta ml-1.5">（不花钱，只看句子结构）</span></h4>
@@ -754,7 +754,7 @@ onMounted(() => { loadProducts(); });
       </template>
     </section>
 
-    <!-- 章职能核查（2026-11-14）：拿章大纲对正文，零 token、不给分。 -->
+    <!-- 章职能核查（2026-11-14）：拿章大纲对正文，不调模型、不给分。 -->
     <section class="card ts-card mb-3.5">
       <div class="ts-head row-wrap">
         <h4 class="m-0 text-[14px]">这章干成它该干的事了吗<span class="meta ml-1.5">（对照章大纲，不花钱）</span></h4>

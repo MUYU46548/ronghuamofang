@@ -80,7 +80,7 @@ import { API } from "./apiBase.js";
 
 // 素材页签内的子视图：素材（materials/raw） / 碎片（materials/original_scraps）
 const materialSub = ref("cards");
-// 阶段 1 会读哪些 / 跳过哪些（GET /materials/scan，零 token）。不让用户猜“算不算卡片”。
+// 阶段 1 会读哪些 / 跳过哪些（GET /materials/scan，不调模型）。不让用户猜“算不算卡片”。
 const materialScan = ref(null);
 const materialScanOpen = ref(false);
 
@@ -245,7 +245,7 @@ const interveneDraft = ref("");
 const intervenePending = ref(null);
 /* 裁定账本（2026-11-08，竞品三路之三）：插话用完即删，删了就查不到；
  * 这里读 `data/state/intervene_history.jsonl`，让“我在第几章插过什么、哪一章用掉的”
- * 事后还能回看。零 token、只读。 */
+ * 事后还能回看。不调模型、只读。 */
 const interveneHist = ref([]);
 const interveneHistOpen = ref(false);
 async function loadInterveneHistory() {
@@ -477,7 +477,7 @@ function maybeNotifyStale(cur) {
 /* ---------- 自检：能不能跑？试一章就知道（2026-11-24） ----------
    暮雨原话：“我不可能去看 data/state/progress.json 和 logs/runs.db 是否真出现
    chapter_log 行，也不会去看，那是你应该测的东西。”
-   所以把“测”的结论搬到界面上：体检（零 token）→ 试写一章（一次调用）→ 收据（零 token）。
+   所以把“测”的结论搬到界面上：体检（不调模型）→ 试写一章（一次调用）→ 收据（不调模型）。
    三件事都走 /selftest/*，界面这里不自己猜任何状态。 */
 const selftest = ref({ loading: false, pre: null, error: "",
                        running: false, chapter: null, receipt: null, note: "" });
@@ -542,7 +542,7 @@ async function refresh() {
     }
     if (j && j.status === 200) lastJob.value = j.data;
     guideReloadKey.value += 1;   // 引导的“下一步”跟着状态换（每 2.5s 一次，只读端点）
-    // 自检体检只在拿到状态后拉一次（零 token，但没必要每 2.5 秒问一遍）
+    // 自检体检只在拿到状态后拉一次（不调模型，但没必要每 2.5 秒问一遍）
     if (!selftestLoaded && state.value) { selftestLoaded = true; loadSelftest(); }
     loadLock();        // L-5：界面必须自己说出"锁在谁手里"，与状态同频刷新
     loadIntervene();   // 清单第 4 条：有没有待用的插话
@@ -2386,7 +2386,7 @@ async function loadMaterials() {
   // 对账失败不影响素材列表（它是提示，不是依赖）。
   const rc = await api("/materials/reconcile");
   materialReconcile.value = rc.status === 200 ? rc.data : null;
-  // 阶段 1 会读哪些 / 跳过哪些（零 token，只读）；失败同样不影响列表。
+  // 阶段 1 会读哪些 / 跳过哪些（不调模型，只读）；失败同样不影响列表。
   const sc = await api("/materials/scan");
   materialScan.value = sc.status === 200 ? sc.data : null;
   loadMatUndo();       // 可撤回操作清单（失败不影响列表）
@@ -3451,7 +3451,7 @@ const nextActions = computed(() => {
   if (stages[5] && (stages[5].status === "done" || stages[5].status === "running")) {
     acts.push({ id: "tab:proofread", kind: "tab", tab: "proofread",
                 label: "去校对（标点/错字/章节节奏）",
-                desc: "零 token 的确定性检查，交付 Word 前必跑" });
+                desc: "不调模型的确定性检查，交付 Word 前必跑" });
   }
   if (stages.length && stages.every((s) => s.status === "done")) {
     acts.push({ id: "publish", kind: "publish",
@@ -3550,7 +3550,7 @@ function importPayload(extra) {
 }
 
 /* 成书提炼（0.7.13，集成自 SP-1024）：把一本**写完的书**抽成正典四表。
-   两段式：预演（零 token、不写盘）→ 开始提炼（后台 job）→ 合并预览 → 确认并进设定集。
+   两段式：预演（不调模型、不写盘）→ 开始提炼（后台 job）→ 合并预览 → 确认并进设定集。
    为什么不是一键：提炼要花 token 且会读出几十张卡，用户得先看见规模再决定。 */
 const extractPath = ref("");
 const extractName = ref("");
@@ -4027,7 +4027,7 @@ function reopenGuide() {
 }
 
 /* ---------- 新手序列引导（I-1，2026-11-03） ----------
-   判据全部在后端 `/onboarding/status`（确定性、零 token）；这里只负责两件事：
+   判据全部在后端 `/onboarding/status`（确定性、不调模型）；这里只负责两件事：
      · 把“下一步”的 action 翻译成真实的界面动作（切页签 / 开向导）；
      · 高亮目标控件 —— 旧版只写“去素材页签”，用户还得自己在页签里找入口。 */
 const guideReloadKey = ref(0);
@@ -7240,7 +7240,7 @@ onUnmounted(() => {
                  placeholder="把书稿 .txt 的完整路径粘在这里（或点“浏览…”挑文件）" />
           <UiButton  @click="pickExtractBook" title="用系统对话框挑文件">浏览…</UiButton>
           <input v-model="extractName" class="import-split" placeholder="目录名（可空，默认文件名）" />
-          <UiButton  :disabled="extractBusy || !extractPath.trim()" @click="previewExtractBook">预演（零 token）</UiButton>
+          <UiButton  :disabled="extractBusy || !extractPath.trim()" @click="previewExtractBook">预演（不调模型）</UiButton>
           <UiButton variant="primary"  :disabled="extractBusy || !extractPreview || !extractPreview.ok || !!extractCamp"
                   @click="startExtractBook">开始提炼</UiButton>
         </div>
@@ -8058,7 +8058,7 @@ onUnmounted(() => {
               <span v-if="models.engine === 'self'" class="eng-badge">使用中</span>
             </div>
             <div class="eng-desc">程序不调用任何模型：每阶段把任务书写到 data/state/tasks/self/，你执行完把文件写到位再点运行。</div>
-            <div class="eng-tags"><span>零 token</span><span>文件齐了就直接放行</span></div>
+            <div class="eng-tags"><span>不调模型</span><span>文件齐了就直接放行</span></div>
           </button>
           </div>
         </div>
@@ -10005,7 +10005,7 @@ onUnmounted(() => {
                （作者截图里的“超出边框的超长条条”）。这里只留短名，解释放到下面一行。 -->
           <select v-model="initEngine" class="model-select" style="width:100%; min-width:0;">
             <option value="dsh">DSH 后台执行（推荐）</option>
-            <option value="self">只出任务书（零 token）</option>
+            <option value="self">只出任务书（不调模型）</option>
           </select>
           <div class="meta" style="margin-top: 4px; line-height: 1.7;">
             默认 <b>DSH</b>：由本机 DeepSeek Harness 调模型，凭据与额度都在那边；

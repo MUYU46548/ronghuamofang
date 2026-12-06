@@ -57,7 +57,7 @@ def main():
         panel.get_by_text("条待核").first.wait_for(timeout=8000)
         text = panel.inner_text()
 
-        check("面板标题与说明可见", "设定引用核对" in text and "零 token" in text, text[:120])
+        check("面板标题与说明可见", "设定引用核对" in text and "不调模型" in text, text[:120])
         check("渲染出待核条目“周砚清”", "周砚清" in text)
         check("渲染出待核条目“青石站”", "青石站" in text)
         check("渲染出新引用“停了的怀表”", "停了的怀表" in text)

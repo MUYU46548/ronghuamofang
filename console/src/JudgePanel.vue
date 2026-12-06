@@ -525,7 +525,7 @@ onMounted(loadReport);
       <div v-if="err" class="judge-err my-1.5 text-[13px] text-[color:var(--bad)]">{{ err }}</div>
 
       <div v-if="!report || !report.exists" class="meta judge-empty px-0 py-2 leading-[1.7]">
-        还没有判定记录。点“开始回测”会用盘上现有的稿跑一遍（零 token、断网也能跑）。
+        还没有判定记录。点“开始回测”会用盘上现有的稿跑一遍（不调模型、断网也能跑）。
         <br />这一步只读，不会改动任何稿件或成品。
       </div>
 

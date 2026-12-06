@@ -167,7 +167,7 @@ def main():
         hop = page.locator("div.sep-dashed", has_text="交接稿").first
         hop.wait_for(state="visible", timeout=8000)
         check("C1 标题与说明可见",
-              "交接稿" in hop.inner_text() and "零 token" in hop.inner_text())
+              "交接稿" in hop.inner_text() and "不调模型" in hop.inner_text())
         check("C2 未导出时明说“还没导出过”（不是空白）",
               "还没导出过" in hop.inner_text(), hop.inner_text()[:160])
         # 未导出 → 复制/打开文件必须禁用（空点一次会拿到 undefined）

@@ -92,7 +92,7 @@ const draftKey = computed(() => "mofang_discuss_book_draft_" + (picked.value || 
 const engine = computed(() => String(bookState.value?.engine || "").toLowerCase());
 const engineLabel = computed(() => {
   if (engine.value === "dsh") return "DSH 后台执行";
-  if (engine.value === "self") return "自任务（零 token）";
+  if (engine.value === "self") return "自任务（不调模型）";
   return engine.value || "读取中";
 });
 const agentMode = computed(() => !!bookState.value?.agent_mode);

@@ -6,7 +6,7 @@
  * 触发：  POST /proofread/run {scope, llm, dry_run}
  * 闭环：  勾选"建议" → POST /refine/chapter 定向精修本章（复用既有精修链路）
  *
- * 确定性检查（标点/错字/格式/节奏）零 token；LLM 语义校对默认关闭，需显式勾选。
+ * 确定性检查（标点/错字/格式/节奏）不调模型；LLM 语义校对默认关闭，需显式勾选。
  */
 import { ref, computed, onMounted } from "vue";
 
@@ -116,7 +116,7 @@ async function runProofread() {
   if (running.value) return;
   const opts = [];
   opts.push("范围：" + (scope.value || "自动（润色稿 > 检查稿 > 原稿）"));
-  opts.push("确定性检查：标点 / 错字 / 格式 / 节奏（零 token）");
+  opts.push("确定性检查：标点 / 错字 / 格式 / 节奏（不调模型）");
   if (useLlm.value) opts.push("AI 语义校对：开启（会消耗 token）");
   if (!window.confirm("确定运行校对？\n\n" + opts.join("\n"))) return;
   running.value = true;
@@ -211,7 +211,7 @@ onMounted(() => loadReport(true));
       </div>
       <div class="meta">
         确定性检查（标点配对 / 省略号破折号统一 / 全半角 / 高频错字 / 的地得 / 别名混用 / 字数节奏）
-        零 token 开销；AI 语义校对负责设定矛盾、称谓混乱、病句，需显式开启。
+        不调模型；AI 语义校对负责设定矛盾、称谓混乱、病句，需显式开启。
       </div>
     </div>
 

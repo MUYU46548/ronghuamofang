@@ -2,7 +2,7 @@
 /**
  * 旧段落池（2026-11-14，P1=A 作者拍板）。
  *
- * 数据源（零 token）：
+ * 数据源（不调模型）：
  *   GET  /pool/stats    规模 / 建索引时间
  *   GET  /pool/facets   人名、地名下拉（取索引里真出现过的）
  *   GET  /pool/search   检索

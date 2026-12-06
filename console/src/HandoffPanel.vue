@@ -4,7 +4,7 @@
  *
  * 一键把“写到哪了 + 接下来写什么”拼成 data/handoff/第N章后.md：
  *   作品身份 / 写作要求 / 设定摘要 / 未回收伏笔 / 最近章节 / 下一章大纲（全文内联）。
- * 纯确定性拼装（零 token），可直接把全文粘给任何模型 —— 换模型/换会话不再靠重跑。
+ * 纯确定性拼装（不调模型），可直接把全文粘给任何模型 —— 换模型/换会话不再靠重跑。
  *
  * 关键取舍：**缺料明说，不编造**。下一章大纲没生成、滚动摘要为空，稿里写明
  * “尚未生成 + 怎么补”而不是拿空段糊过去 —— 接手方必须知道哪里是空的。
@@ -79,7 +79,7 @@ async function openFile() {
   <div class="sep-dashed">
     <div class="row-baseline mb-2">
       <b class="text-[color:var(--ink)]">交接稿</b>
-      <span class="meta">换模型 / 换会话前导出一份，新会话只靠它就能接写下一章（零 token）</span>
+      <span class="meta">换模型 / 换会话前导出一份，新会话只靠它就能接写下一章（不调模型）</span>
       <span class="spacer"></span>
       <UiButton variant="primary" :disabled="busy" @click="exportNow">
         {{ busy ? "拼装中…" : result ? "重新导出" : "导出交接稿" }}

@@ -2,7 +2,7 @@
 /**
  * 残稿面板（2026-10-20，预警 P1“残稿可见可采纳”）。
  *
- * 数据源：GET /truncated（只读盘，零 token）。
+ * 数据源：GET /truncated（只读盘，不调模型）。
  *
  * 为什么必须做：`finish_reason=length` 时我们不落盘（纪律正确），但残缺文本一直
  * 隔离在 `data/state/truncated/` 里，**人看不见**。失败之后用户只看到“失败”，
