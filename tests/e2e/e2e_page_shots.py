@@ -64,7 +64,11 @@ def port_busy(port):
 
 
 def build_root():
-    """夹具工作区的副本 + 预算暂停态（好让预算弹窗能被真的打开来量）。"""
+    """夹具工作区的副本 + 预算暂停态（好让预算弹窗能被真的打开来量）。
+
+    再补一本书的最小正典（设定集 + 三章正文）：好让“问这本书”能真的查出
+    “名字 / 首见章 / 交付日期” —— 截图里要有**真答案**，不是空态。
+    """
     root = Path(tempfile.mkdtemp(prefix="nf_ui_round_"))
     shutil.copytree(FIXTURE, root, dirs_exist_ok=True)
     prog = root / "data" / "state" / "progress.json"
@@ -76,6 +80,27 @@ def build_root():
     data["budget"]["paused"] = True
     data["budget"]["paused_message"] = "夹具：预算已到（量关闭钮用）"
     prog.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    setting = {
+        "characters": [{"name": "岑渡", "role": "引航员", "traits": ["寡言"],
+                        "snippet": "认得每一道暗礁"}],
+        "world": {"locations": [{"name": "灰闸口", "description": "退潮才露出来的旧闸"}],
+                  "factions": [{"name": "荣安堂", "description": "以船运起家的旧商号"}],
+                  "items": [], "magic_system": []},
+        "plot_fragments": [], "timeline": [],
+    }
+    sp = root / "data" / "setting" / "setting.json"
+    sp.parent.mkdir(parents=True, exist_ok=True)
+    sp.write_text(json.dumps(setting, ensure_ascii=False, indent=2), encoding="utf-8")
+    chapters = {
+        "01": "第一章\n\n荣安堂的船队靠上灰闸口，岑渡在船头记水位。\n",
+        "02": "第二章\n\n荣安堂那艘专属移动战舰泊在闸外，舰身漆成灰白。\n",
+        "03": "第三章\n\n荣安堂的“灰隼”号战舰首次下水，交付日期定在秋分。\n",
+    }
+    for stem, text in chapters.items():
+        p = root / "data" / "chapters" / "refined" / ("%s.md" % stem)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(text, encoding="utf-8")
     return root
 
 
@@ -322,6 +347,46 @@ def main():
             }
             shoot(page, out_dir, "refine_organize_1280_top")
             shoot(page, out_dir, "refine_organize_1280_full", full=True)
+
+            # ---------- 设定页（问这本书） ----------
+            page.click("nav.tabs button:has-text('设定')")
+            page.wait_for_timeout(1200)
+            measure["pages"]["story"] = {
+                "cards": page.evaluate(JS_CARDS),
+                "cards_all": page.evaluate(JS_CARDS_ALL),
+                "ask_panel": page.evaluate(
+                    "() => { const el = [...document.querySelectorAll('.card')]"
+                    ".find(c => (c.innerText || '').includes('问这本书'));"
+                    " if (!el) return null; const r = el.getBoundingClientRect();"
+                    " return {top: Math.round(r.top), h: Math.round(r.height),"
+                    " w: Math.round(r.width)}; }"),
+                "clickables_small": page.evaluate(JS_CLICKABLES)[:20],
+                "type_scale": page.evaluate(JS_TYPE_SCALE),
+                "overflow": page.evaluate(JS_OVERFLOW),
+            }
+            shoot(page, out_dir, "story_1280_top")
+            shoot(page, out_dir, "story_1280_full", full=True)
+
+            # ---------- 问这本书：走一次真问题（要有真答案，不是空态） ----------
+            ask = {"panel": bool(measure["pages"]["story"]["ask_panel"]), "ran": False}
+            if ask["panel"]:
+                try:
+                    page.click("button:has-text('用示例问题')")
+                    page.wait_for_timeout(200)
+                    page.click("button:has-text('问一句')")
+                    page.wait_for_timeout(1500)
+                    body = page.inner_text("body")
+                    ask["ran"] = "问这本书" in body
+                    for mark in ("有记载", "没记载", "全书没有这个对象", "书里有这对象"):
+                        if mark in body:
+                            ask["verdict_text"] = mark
+                            break
+                    ask["has_quote"] = "原句" in body or "第 3 章" in body
+                    ask["mentions_gray_falcon"] = "灰隼" in body
+                    shoot(page, out_dir, "story_ask_result")
+                except Exception as exc:                       # noqa: BLE001
+                    ask["error"] = "%s: %s" % (type(exc).__name__, exc)
+            measure["pages"]["story_ask"] = ask
 
             # ---------- 对话框关闭钮（预算弹窗，真打开再量） ----------
             page.click("nav.tabs button:has-text('流水线')")

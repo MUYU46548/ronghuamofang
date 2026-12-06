@@ -40,6 +40,7 @@ import ReviewLedgerPanel from "./ReviewLedgerPanel.vue";
 import SettingClosurePanel from "./SettingClosurePanel.vue";
 // 存量库整理（2026-12-05）：盘点 / 候选 / 导出。命令行同源，界面只是入口。
 import VaultOrganizePanel from "./VaultOrganizePanel.vue";
+import AskBookPanel from "./AskBookPanel.vue";
 import ParagraphPoolPanel from "./ParagraphPoolPanel.vue";
 import SettingVersionsPanel from "./SettingVersionsPanel.vue";
 import SettingStalePanel from "./SettingStalePanel.vue";
@@ -7504,6 +7505,9 @@ onUnmounted(() => {
     <!-- 设定库闭环（2026-10-20）：素材冲突三态拍板（采纳/否决/待定）。
          端点早就有，GUI 一直缺 —— 没它等于"机器裁不了的分歧永远悬着"。 -->
     <section v-if="tab === 'story'">
+      <!-- 问这本书（2026-12-06）：作者问“荣安堂的移动战舰叫什么、有没有记载交付日期”，
+           原来只能得到编出来的答案。这里只回原文里写没写过，带章/行/原句。 -->
+      <AskBookPanel :api="api" />
       <!-- 设定引用核对（M10，2026-11-04）：改完章之后，哪些设定条目该复查 -->
       <SettingStalePanel :api="api" @say="say" />
       <SettingClosurePanel @say="say" />

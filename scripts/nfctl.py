@@ -2175,6 +2175,14 @@ def main(argv=None):
                       help="把交接稿正文也打到 stdout（默认只报路径与缺料）")
     p_pf = sub.add_parser("preflight", parents=[common],
                           help="空书预检：开写前逐项点名缺什么、去哪补（只读，不调模型）")
+    p_ask = sub.add_parser("ask", parents=[common],
+                           help="考据问答：只答这本书里写没写过，带章/行/原句；没写就说没写")
+    p_ask.add_argument("question", nargs="+", help="要问的问题（整句，可带问号）")
+    p_ask.add_argument("--max-mentions", type=int, default=12,
+                       help="每条子问题最多列几处原文（默认 12）")
+    p_ent = sub.add_parser("entities", parents=[common],
+                           help="正文专名对账：哪些名字正文在用、设定/素材/口径里却没有")
+    p_ent.add_argument("--chapter", type=int, default=None, help="只查第 N 章（默认全书）")
     sub.add_parser("doc-audit", parents=[common],
                    help="设定集 + 大纲体检：同名说法不一/空字段/只有名字/时间线乱序/大纲里的人地"
                         "不在设定里（只读，不调模型）")
@@ -2462,6 +2470,30 @@ def main(argv=None):
               else _render_preflight(data))
         # 必须补的项没补上 → 退出码 1：能当“开工前闸”用，不必解析文本。
         return 0 if data["ok"] else 1
+
+    if args.cmd == "ask":
+        # 考据问答（2026-12-06）：作者原话“它大概会炸，而且在小说里都是乱写的” ——
+        # 这里只从本书取原文，写没写都以章/行/原句为准；没写就说没写。
+        from utils.canon_qa import ask as _ask_canon
+        from utils.canon_qa import render as _render_canon
+        q = " ".join(args.question).strip()
+        data = _ask_canon(q, root=root, max_mentions=args.max_mentions)
+        print(json.dumps(data, ensure_ascii=False, indent=2) if as_json
+              else _render_canon(data))
+        # 有原文支撑 → 0；书里没这个对象 / 这件事实没写 → 1（能当“别编”的闸）
+        return 0 if data["verdict"] in ("grounded", "partial") else 1
+
+    if args.cmd == "entities":
+        # 正文专名对账（2026-12-06）：作者原话“在小说里都是乱写的，会和既往设定冲突” ——
+        # 正文自己冒出来的名字如果没进设定集，下一章就会和它打架。这里只报不改。
+        from utils.canon_qa import entity_drift, render_entity_drift
+        data = entity_drift(root, chapter=args.chapter)
+        print(json.dumps(data, ensure_ascii=False, indent=2) if as_json
+              else render_entity_drift(data))
+        # 有未登记专名 → 1（能当闸用）；没有正文 → 2（不是“通过”）。
+        if data["verdict"] == "no_text":
+            return 2
+        return 1 if data["verdict"] == "unregistered" else 0
 
     if args.cmd == "doc-audit":
         # 设定集 + 大纲体检（2026-12-06）：只读，命中必须带“文件 + 条目 + 原句”。
