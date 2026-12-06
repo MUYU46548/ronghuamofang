@@ -405,7 +405,15 @@ function getWorkspaceSource() {
 //     现给测试子进程本轮专用 TMPDIR/TEMP/TMP，跑完整棵删除（69 个文件一行未改）；
 //     ② `nfctl test --pattern` 不再崩 —— render_test_results 假定 errors 元素都是 dict，
 //     窄跑路径会塞字符串，实测 AttributeError 让"只跑某个用例"完全不可用。
-const SEED_VERSION = 105;  // 0.10.1 → 设定查询四处修复（2026-12-06 当天打回）：payload 实质变更 ——
+const SEED_VERSION = 106;  // 0.11.0 → 设定库绑定 + 从库同步（2026-12-06）：payload 实质变更 ——
+                           //   · scripts/obsidian_integrate.py：merge_vault_into_setting（多库源 / 绝对路径备份 /
+                           //     不写空 setting.json）+ merge_setting_from_vault(vault_data=)
+                           //   · scripts/nf_api_domains/project.py：POST /setting/vault_merge
+                           //   · scripts/nf_api.py：act_project_create(import_vault=) / /project/restore 带入
+                           //   · scripts/nf_api_domains/vault_tools.py：候选分页 offset/limit/total/truncated
+                           //   · scripts/nf_api_domains/vault_dirs.py：保存后清缓存（保存即生效）
+                           //   · console/src/SettingVaultBar.vue（新）、VaultOrganizePanel 分页、NewProjectWizard 勾选
+                           // 历史：0.10.1 → 105（设定查询四处修复）——
                            //   · scripts/utils/canon_qa.py：空工作区判 no_book（原来答“全书没有这个对象”，误导）
                            //   · scripts/nfctl.py：发版闸补上 leak_scan
                            //   · console/src/AskBookPanel.vue：改名“设定查询”、删写死示例、显示在查哪本书
