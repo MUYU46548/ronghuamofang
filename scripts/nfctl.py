@@ -2173,6 +2173,11 @@ def main(argv=None):
                       help="“第几章之后”（默认取已写最大章号；0 = 开局稿）")
     p_ho.add_argument("--print", dest="print_body", action="store_true",
                       help="把交接稿正文也打到 stdout（默认只报路径与缺料）")
+    p_pf = sub.add_parser("preflight", parents=[common],
+                          help="空书预检：开写前逐项点名缺什么、去哪补（只读，不调模型）")
+    sub.add_parser("doc-audit", parents=[common],
+                   help="设定集 + 大纲体检：同名说法不一/空字段/只有名字/时间线乱序/大纲里的人地"
+                        "不在设定里（只读，不调模型）")
     p_rel = sub.add_parser("release-check", parents=[common],
                            help="发版前必跑：质量门 + 全量测试 + MCP 真机握手 + e2e 视觉验收 + 产物核验")
     p_rel.add_argument("--skip-e2e", action="store_true",
@@ -2446,6 +2451,27 @@ def main(argv=None):
                 print("\n" + "=" * 62)
                 print(data["text"])
         return 0
+
+    if args.cmd == "preflight":
+        # 空书预检（2026-12-06）：作者原话“下一步缺什么、去哪补”——
+        # 只报“未完成”不构成下一步动作，所以每一项都必须带 fix。
+        from utils.preflight import collect as _collect_preflight
+        from utils.preflight import render_report as _render_preflight
+        data = _collect_preflight(root)
+        print(json.dumps(data, ensure_ascii=False, indent=2) if as_json
+              else _render_preflight(data))
+        # 必须补的项没补上 → 退出码 1：能当“开工前闸”用，不必解析文本。
+        return 0 if data["ok"] else 1
+
+    if args.cmd == "doc-audit":
+        # 设定集 + 大纲体检（2026-12-06）：只读，命中必须带“文件 + 条目 + 原句”。
+        from utils.doc_audit import collect as _collect_doc_audit
+        from utils.doc_audit import render_report as _render_doc_audit
+        data = _collect_doc_audit(root)
+        print(json.dumps(data, ensure_ascii=False, indent=2) if as_json
+              else _render_doc_audit(data))
+        # error 级命中 → 退出码 1；warn/info 不算红（不拿“疑似”当判决）。
+        return 0 if not data["counts"]["error"] else 1
 
     if args.cmd == "reconcile":
         from utils.index_reconcile import reconcile
