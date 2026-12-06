@@ -8,11 +8,20 @@
  * 三条口径与 CLI 同一份实现（/vault/plan、/vault/candidates、/vault/export、/vault/review），
  * 这里只负责把结果摆出来，不在界面里做第二套判断。
  *
+ * 2026-12-06 版式返工（作者原话“下方大片空白、页高不匀”）：
+ *   · 原来是一张“什么时候用”卡片 + 面板卡片**首尾相接**（间距 0），下面 540px 空白；
+ *     → 说明并进本组件左栏，两栏用项目既有的 12 栏刻度（.grid12），间距统一 16；
+ *   · 原来 7 个控件挤在一条 flex-wrap 里（窄一档就折成三层）；
+ *     → 按“只读 / 写文件”分两组，每组自己换行，与屏宽无关；
+ *   · 原来什么也没做时右下方是一整片空白；
+ *     → 结果区常驻，没有数据时给空态文案（缺数据说“还没盘点”，不装成 0）。
+ *
  * 为什么没有 <style scoped>：项目判据 test_ui_base 规定根组件最多一个 scoped 块，
  * 新组件一律用工具类 + 主题变量（硬编码色值在暗色主题下会看不清）。
  */
-import { ref } from "vue";
+import { computed, ref } from "vue";
 import UiButton from "./components/ui/UiButton.vue";
+import UiEmptyState from "./components/ui/UiEmptyState.vue";
 
 const props = defineProps({
   apiBase: { type: String, default: "" },
@@ -29,6 +38,13 @@ const review = ref(null);
 const exportDir = ref("");
 const batchSize = ref(10);
 const confirmBatch = ref(null);
+
+const resultHint = computed(() => {
+  if (review.value) return "审核清单已读取";
+  if (plan.value) return "已盘点（只读，没改你的库）";
+  if (cands.value) return "候选预览（还没写文件）";
+  return "还没开始";
+});
 
 async function call(path, method = "GET", body = null) {
   // 与全站一致：可用 window.__NF_API_BASE__ 覆盖（e2e / 非默认端口）。
@@ -158,100 +174,153 @@ async function doBatch() {
 </script>
 
 <template>
-  <section class="card span-12 flex flex-col gap-[10px]">
-    <div class="card-head">
-      <h3>提炼整理</h3>
-      <span class="meta">只读盘点 → 候选 → 落到沙盒/导出目录；不碰你的库本体</span>
-    </div>
+  <!-- 12 栏刻度由 style.css 的 .grid12 提供（与页面级同一套断点：<980 自动单列） -->
+  <div class="grid12">
+    <!-- 左：说明 + 目录 + 操作 -->
+    <section class="card span-5 flex flex-col gap-4">
+      <div class="card-head" style="margin-bottom: 0">
+        <h3>提炼整理</h3>
+        <span class="meta">只读 → 候选 → 沙盒</span>
+      </div>
 
-    <div class="flex items-center gap-2 flex-wrap">
-      <input v-model="dir" type="text"
-             class="h-[30px] px-[10px] border border-solid border-[var(--border)] rounded-[var(--r-sm)] bg-[var(--field)] text-[color:var(--ink)] text-[length:var(--fs-ui)] grow basis-[320px] min-w-[220px]"
-             placeholder="你的 Obsidian 库目录，或任意 Markdown 目录（例：我的文档\笔记）" />
-      <UiButton :disabled="busy" @click="runPlan">盘点</UiButton>
-      <UiButton :disabled="busy" @click="runCandidates">预览候选</UiButton>
-      <UiButton :disabled="busy" @click="runExport(false)">导出预览</UiButton>
-      <UiButton variant="primary" :disabled="busy" @click="runExport(true)">导出（会写文件）</UiButton>
-      <span class="meta flex items-center gap-1">
-        每批
-        <input v-model.number="batchSize" type="number" min="0" max="100"
-               class="h-[28px] w-[64px] px-2 border border-solid border-[var(--border)] rounded-[var(--r-sm)] bg-[var(--field)] text-[color:var(--ink)]" />
-        条
-      </span>
-      <UiButton :disabled="busy" @click="runReview">读审核清单</UiButton>
-    </div>
+      <p class="meta" style="margin: 0; line-height: 1.75">
+        全书写完、定稿之后再做。写到一半就整理，拿出来的是中间态，下次改稿就不对了。
+        这里只读你的库、只往沙盒/导出目录写候选；<b>不改设定集</b>（改不改由你搬）。
+      </p>
 
-    <div v-if="plan" class="flex gap-4 flex-wrap">
-      <div class="flex items-baseline gap-1 min-w-[64px]">
-        <b class="text-[18px]">{{ plan.total_md }}</b><span class="text-[12px] text-[color:var(--muted)]">个 .md</span>
-      </div>
-      <div class="flex items-baseline gap-1 min-w-[64px]">
-        <b class="text-[18px]">{{ plan.docs }}</b><span class="text-[12px] text-[color:var(--muted)]">算资料</span>
-      </div>
-      <div class="flex items-baseline gap-1 min-w-[64px]">
-        <b class="text-[18px]">{{ plan.meta }}</b><span class="text-[12px] text-[color:var(--muted)]">元文件</span>
-      </div>
-      <div class="flex items-baseline gap-1 min-w-[64px]">
-        <b class="text-[18px]">{{ (plan.duplicates || []).length }}</b><span class="text-[12px] text-[color:var(--muted)]">组重复</span>
-      </div>
-      <div class="flex items-baseline gap-1 min-w-[64px]">
-        <b class="text-[18px]">{{ (plan.conflicts || []).length }}</b><span class="text-[12px] text-[color:var(--muted)]">组同名冲突</span>
-      </div>
-    </div>
+      <ol class="meta flex flex-col gap-2" style="margin: 0; padding-left: 16px; line-height: 1.7">
+        <li>填目录 —— 你的 Obsidian 库，或任意 Markdown 目录</li>
+        <li>盘点 —— 篇数、重复、同名冲突（不改文件）</li>
+        <li>预览候选 —— 先看会导出什么，不写文件</li>
+        <li>导出 / 审核 —— 写进沙盒，再逐条通过或驳回</li>
+      </ol>
 
-    <div v-if="(plan?.conflicts || []).length" class="text-[13px]">
-      <div class="meta">同名但内容不同（不替你裁决，自己看）：</div>
-      <ul class="mt-1.5 pl-4 leading-[1.8]">
-        <li v-for="c in plan.conflicts.slice(0, 6)" :key="c.name">
-          <b>{{ c.name }}</b> ——
-          <span v-for="(f, i) in c.files" :key="f.path">
-            {{ i ? " / " : "" }}{{ f.path }}（{{ f.chars }} 字）
+      <label class="flex flex-col gap-2">
+        <span class="meta">目录</span>
+        <input v-model="dir" type="text"
+               class="h-[30px] w-full px-[10px] border border-solid border-[var(--border)] rounded-[var(--r-sm)] bg-[var(--field)] text-[color:var(--ink)] text-[length:var(--fs-ui)]"
+               placeholder="例如：我的文档\笔记" />
+      </label>
+
+      <div class="flex flex-col gap-2">
+        <span class="meta">只读（不改你的库）</span>
+        <div class="flex flex-wrap items-center gap-2">
+          <UiButton variant="primary" :disabled="busy" @click="runPlan">盘点</UiButton>
+          <UiButton :disabled="busy" @click="runCandidates">预览候选</UiButton>
+          <UiButton :disabled="busy" @click="runReview">读审核清单</UiButton>
+        </div>
+      </div>
+
+      <div class="flex flex-col gap-2">
+        <span class="meta">写文件（先预览，再决定）</span>
+        <div class="flex flex-wrap items-center gap-2">
+          <UiButton :disabled="busy" @click="runExport(false)">导出预览</UiButton>
+          <UiButton :disabled="busy" @click="runExport(true)"
+                    title="写到沙盒/导出目录；你的库本体不会被改">导出（会写文件）</UiButton>
+          <span class="meta flex items-center gap-1">
+            每批
+            <input v-model.number="batchSize" type="number" min="0" max="100"
+                   class="h-[28px] w-[64px] px-2 border border-solid border-[var(--border)] rounded-[var(--r-sm)] bg-[var(--field)] text-[color:var(--ink)]" />
+            条
           </span>
-        </li>
-      </ul>
-    </div>
-
-    <div v-if="cands" class="text-[13px]">
-      <div class="meta">
-        候选 {{ (cands.candidates || []).length }} 条（按路径/标题关键词分类，可能不准）
+        </div>
+        <span v-if="lastExport" class="meta text-[color:var(--ok)]">{{ lastExport }}</span>
       </div>
-      <ul class="mt-1.5 pl-4 leading-[1.8]">
-        <li v-for="c in (cands.candidates || []).slice(0, 10)" :key="c.cat + c.name">
-          <span class="inline-block px-1.5 rounded-full text-[12px] bg-[var(--accent-soft)] text-[color:var(--ink-accent)]">{{ c.cat }}</span>
-          {{ c.name }}
-          <span class="meta">← {{ c.source }}</span>
-        </li>
-      </ul>
-    </div>
+    </section>
 
-    <div v-if="lastExport" class="meta text-[color:var(--ok)]">{{ lastExport }}</div>
+    <!-- 右：结果（常驻，空时给空态）
+         self-stretch：两栏**等高**（.grid12 默认 align-items:start，右栏会短一截 = 作者说的“页高不匀”） -->
+    <section class="card span-7 self-stretch flex flex-col gap-4">
+      <div class="card-head" style="margin-bottom: 0">
+        <h3>结果</h3>
+        <span class="meta">{{ resultHint }}</span>
+      </div>
 
-    <div v-if="review" class="text-[13px]">
-      <div class="meta">
-        审核清单：共 {{ review.total }} 条 ·
-        待审 {{ review.by_status?.["待审"] || 0 }} /
-        已通过 {{ review.by_status?.["已通过"] || 0 }} /
-        已驳回 {{ review.by_status?.["已驳回"] || 0 }}
+      <UiEmptyState v-if="!plan && !cands && !review" class="flex-1">
+        <p style="margin: 0">还没盘点。填好左边的目录，点“盘点” —— 只读，不会改你的库。</p>
+        <p style="margin: 8px 0 0">
+          盘点后这里会列出：多少篇算资料、多少组重复、多少组同名冲突。
+        </p>
+      </UiEmptyState>
+
+      <div v-else class="flex flex-col gap-4">
+        <!-- 盘点 -->
+        <div v-if="plan" class="flex flex-col gap-2">
+          <span class="meta">盘点</span>
+          <div class="flex gap-4 flex-wrap">
+            <div class="flex items-baseline gap-1 min-w-[64px]">
+              <b class="text-[18px]">{{ plan.total_md }}</b><span class="text-[12px] text-[color:var(--muted)]">个 .md</span>
+            </div>
+            <div class="flex items-baseline gap-1 min-w-[64px]">
+              <b class="text-[18px]">{{ plan.docs }}</b><span class="text-[12px] text-[color:var(--muted)]">算资料</span>
+            </div>
+            <div class="flex items-baseline gap-1 min-w-[64px]">
+              <b class="text-[18px]">{{ plan.meta }}</b><span class="text-[12px] text-[color:var(--muted)]">元文件</span>
+            </div>
+            <div class="flex items-baseline gap-1 min-w-[64px]">
+              <b class="text-[18px]">{{ (plan.duplicates || []).length }}</b><span class="text-[12px] text-[color:var(--muted)]">组重复</span>
+            </div>
+            <div class="flex items-baseline gap-1 min-w-[64px]">
+              <b class="text-[18px]">{{ (plan.conflicts || []).length }}</b><span class="text-[12px] text-[color:var(--muted)]">组同名冲突</span>
+            </div>
+          </div>
+
+          <div v-if="(plan.conflicts || []).length" class="text-[13px]">
+            <div class="meta">同名但内容不同（不替你裁决，自己看）：</div>
+            <ul class="mt-1.5 pl-4 leading-[1.8]">
+              <li v-for="c in plan.conflicts.slice(0, 6)" :key="c.name">
+                <b>{{ c.name }}</b> ——
+                <span v-for="(f, i) in c.files" :key="f.path">
+                  {{ i ? " / " : "" }}{{ f.path }}（{{ f.chars }} 字）
+                </span>
+              </li>
+            </ul>
+          </div>
+        </div>
+
+        <!-- 候选 -->
+        <div v-if="cands" class="flex flex-col gap-2">
+          <span class="meta">
+            候选 {{ (cands.candidates || []).length }} 条（按路径/标题关键词分类，可能不准）
+          </span>
+          <ul class="mt-0 pl-4 leading-[1.8] text-[13px]">
+            <li v-for="c in (cands.candidates || []).slice(0, 10)" :key="c.cat + c.name">
+              <span class="inline-block px-1.5 rounded-full text-[12px] bg-[var(--accent-soft)] text-[color:var(--ink-accent)]">{{ c.cat }}</span>
+              {{ c.name }}
+              <span class="meta">← {{ c.source }}</span>
+            </li>
+          </ul>
+        </div>
+
+        <!-- 审核清单 -->
+        <div v-if="review" class="flex flex-col gap-2">
+          <span class="meta">
+            审核清单：共 {{ review.total }} 条 ·
+            待审 {{ review.by_status?.["待审"] || 0 }} /
+            已通过 {{ review.by_status?.["已通过"] || 0 }} /
+            已驳回 {{ review.by_status?.["已驳回"] || 0 }}
+          </span>
+          <div class="flex items-center gap-2 flex-wrap">
+            <UiButton :disabled="busy" @click="askBatch('已通过')">整批通过</UiButton>
+            <UiButton :disabled="busy" @click="askBatch('已驳回')">整批驳回</UiButton>
+            <span v-if="confirmBatch" class="meta">
+              确定把 {{ confirmBatch.count }} 条待审全部标成“{{ confirmBatch.status }}”？
+            </span>
+            <UiButton v-if="confirmBatch" variant="primary" :disabled="busy" @click="doBatch">确认</UiButton>
+            <UiButton v-if="confirmBatch" :disabled="busy" @click="confirmBatch = null">取消</UiButton>
+          </div>
+          <ul class="pl-4 leading-[1.8] text-[13px]">
+            <li v-for="it in (review.items || []).slice(0, 20)" :key="(it.id || it.name) + '|' + it.source"
+                class="flex items-center gap-2 flex-wrap">
+              <span class="inline-block px-1.5 rounded-full text-[12px] bg-[var(--accent-soft)] text-[color:var(--ink-accent)]">{{ it.status }}</span>
+              {{ it.name }}
+              <span class="meta">← {{ it.source }}</span>
+              <UiButton v-if="it.status !== '已通过'" :disabled="busy" @click="setStatus(it, '已通过')">通过</UiButton>
+              <UiButton v-if="it.status !== '已驳回'" :disabled="busy" @click="setStatus(it, '已驳回')">驳回</UiButton>
+            </li>
+          </ul>
+        </div>
       </div>
-      <div class="flex items-center gap-2 flex-wrap mt-1.5">
-        <UiButton :disabled="busy" @click="askBatch('已通过')">整批通过</UiButton>
-        <UiButton :disabled="busy" @click="askBatch('已驳回')">整批驳回</UiButton>
-        <span v-if="confirmBatch" class="meta">
-          确定把 {{ confirmBatch.count }} 条待审全部标成“{{ confirmBatch.status }}”？
-        </span>
-        <UiButton v-if="confirmBatch" variant="primary" :disabled="busy" @click="doBatch">确认</UiButton>
-        <UiButton v-if="confirmBatch" :disabled="busy" @click="confirmBatch = null">取消</UiButton>
-      </div>
-      <ul class="mt-1.5 pl-4 leading-[1.8]">
-        <li v-for="it in (review.items || []).slice(0, 20)" :key="(it.id || it.name) + '|' + it.source"
-            class="flex items-center gap-2 flex-wrap">
-          <span class="inline-block px-1.5 rounded-full text-[12px] bg-[var(--accent-soft)] text-[color:var(--ink-accent)]">{{ it.status }}</span>
-          {{ it.name }}
-          <span class="meta">← {{ it.source }}</span>
-          <UiButton v-if="it.status !== '已通过'" :disabled="busy" @click="setStatus(it, '已通过')">通过</UiButton>
-          <UiButton v-if="it.status !== '已驳回'" :disabled="busy" @click="setStatus(it, '已驳回')">驳回</UiButton>
-        </li>
-      </ul>
-    </div>
-  </section>
+    </section>
+  </div>
 </template>

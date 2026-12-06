@@ -6686,7 +6686,7 @@ onUnmounted(() => {
             </span>
             <span v-if="quickEstData && !quickEstLoading" class="ps-sub"
                   :title="'入 ' + fmtTok(quickEstData.totals.tokens_in) + ' / 出 ' + fmtTok(quickEstData.totals.tokens_out)">
-              {{ quickStages.length }} 道已选
+              按 {{ quickStages.length }} 道估算
             </span>
             <span v-else class="ps-sub">勾选上方阶段后自动估算</span>
           </div>
@@ -6851,8 +6851,7 @@ onUnmounted(() => {
           <span class="spacer"></span>
           <button type="button" class="mini" :class="{ on: stagePickOpen }"
                   @click="stagePickOpen = !stagePickOpen">
-            {{ stagePickOpen ? "收起选择" : "选择阶段" }}<template
-              v-if="!stagePickOpen && quickStages.length">（已选 {{ quickStages.length }} 道）</template>
+            {{ stagePickOpen ? "收起选择" : "选择阶段" }}
           </button>
         </div>
 
@@ -7515,16 +7514,10 @@ onUnmounted(() => {
     </section>
 
     <!-- 提炼整理（2026-12-05 问卷 Q6=C）：独立页签，名字叫“提炼整理”。
-         语义按作者原话：全书完成之后才做 —— 中间态不稳定，整理出来的东西会白费。 -->
+         语义按作者原话：全书完成之后才做 —— 中间态不稳定，整理出来的东西会白费。
+         2026-12-06：说明与操作并进面板本身（原来是两张首尾相接的卡片 + 一大片空白），
+         布局由 VaultOrganizePanel 内部的 12 栏栅格负责。 -->
     <section v-if="tab === 'refine_organize'">
-      <div class="card span-12" style="margin-bottom: 12px;">
-        <div class="card-head"><h3>什么时候用</h3></div>
-        <div class="meta" style="line-height: 1.9;">
-          全书写完、定稿之后再进来整理。写到一半就整理，拿出来的是中间态 ——
-          下次改稿它就不对了，等于白整理一遍。<br>
-          这里的操作只读你的库、只往沙盒/导出目录写候选，**不改设定集**（改不改由你搬）。
-        </div>
-      </div>
       <VaultOrganizePanel @say="say" />
     </section>
 

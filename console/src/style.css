@@ -762,6 +762,12 @@ body {
   }
   /* 栅格里 .card 自带的 margin-bottom 会叠在 gap 上，去掉 */
   .content:has(> [class*="span-"]) > .card { margin-bottom: 0; }
+  /* 同类：序列引导卡不是 .card，但它在栅格里也自带 14px margin-bottom ——
+     `:has(> span-*)` 容器加了 16px gap 之后，卡与卡之间实测 30px（不是 4 的倍数，
+     2026-12-06 按间距基线量出来的）。这里同样归零，让栅格 gap 成为唯一间距真源。 */
+  .content:has(> [class*="span-"]) > .ob-card { margin-bottom: 0; }
+  /* 预算横幅同理：自带 16px margin-bottom + 栅格 16px gap = 32px（同一屏两档间距）。 */
+  .content:has(> [class*="span-"]) > .budget-banner { margin-bottom: 0; }
 }
 
 @media (max-width: 1199px) {
@@ -945,7 +951,7 @@ body {
 .ob-card {
   border: 1px solid var(--border); border-left: 3px solid var(--accent);
   border-radius: var(--radius); background: var(--card);
-  padding: 12px 14px; margin-bottom: 14px;
+  padding: 12px 16px; margin-bottom: 14px;   /* 内边距统一 4 的倍数（2026-12-06） */
 }
 .ob-head { display: flex; align-items: flex-start; gap: 10px; flex-wrap: wrap; }
 .ob-badge {
@@ -1347,7 +1353,10 @@ body {
 /* 预算暂停横幅 */
 .budget-banner {
   display: flex; align-items: center; gap: 12px;
-  margin: 10px 20px 0; padding: 10px 14px;
+  /* 2026-12-06：原来是 margin: 10px 20px 0 + padding: 10px 14px ——
+     横幅比下面的卡片**窄 4px 且右移**（同屏两条对齐线），与卡片的间距只有 0。
+     现在左右不再自留缩进（.content 的 24px 就是唯一边距），间距走 16、内边距走 4 的倍数。 */
+  margin: 0 0 16px; padding: 12px 16px;
   background: rgba(196, 127, 127, 0.15); border: 1px solid var(--bad);
   border-radius: 10px; font-size: 13px; color: var(--ink);
 }
@@ -1382,6 +1391,20 @@ body {
   font-family: inherit; color: var(--ink); background: var(--field-inset);
 }
 .dialog textarea:focus { outline: none; border-color: var(--accent); }
+/* 对话框关闭钮（2026-12-06）：原来只有 px-2 py-1 + 18px 字 —— 实测 31×30，
+   贴着 28×28 的触达下限；换字号/缩放就掉到下限以下（作者实测点不中）。
+   现在给它自己的类：32×32 见方（与 .init-close 同档）、× 居中、焦点环可见。
+   不用 !important：类优先级 (0,1,0) 与工具类同档，靠**顺序**赢 —— 本块在
+   `@tailwind utilities` 之前，所以仍然要靠具体值覆盖；故这里同时给出 min-*
+   （utilities 只设 padding/字号，不会压掉 min-width/min-height）。 */
+.ui-dialog-close {
+  flex: none; display: inline-flex; align-items: center; justify-content: center;
+  width: 32px; min-width: 32px; height: 32px; min-height: 32px;
+  padding: 0; border: 1px solid transparent; background: transparent;
+  cursor: pointer;
+}
+.ui-dialog-close:hover { color: var(--ink); }
+.ui-dialog-close:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
 
 /* 初始化向导（2026-12-03）：标题行带关闭键；面板自己限高，不再把整块内容顶出视口。
@@ -2333,7 +2356,12 @@ body {
 .fq-menu-item span { font-size: 12px; color: var(--muted); line-height: 1.4; }
 .fq-menu-item:disabled { opacity: 0.5; cursor: not-allowed; }
 /* “N 项待处理”可点：徽标不再是个点不动的装饰。 */
-.pill-btn { cursor: pointer; border: 0; font: inherit; }
+.pill-btn {
+  cursor: pointer; border: 0; font: inherit;
+  /* 2026-12-06：可点的徽标实测高度 27.99px（12px×1.5 + 3px×2）—— 差 0.01 就掉到
+     28×28 触达下限之下，不同字体度量下会真的点不中。撑到 28 且文字居中。 */
+  display: inline-flex; align-items: center; min-height: 28px;
+}
 .pill-btn:hover { filter: brightness(0.96); }
 /* 行内动作：不跟页面主按钮（⏎ 执行下一步）抢位置，用描边强调 */
 .fq-run { border-color: var(--accent); color: var(--accent); font-weight: 600; }
@@ -2558,7 +2586,10 @@ kbd {
 .brand-btn:hover { background: rgba(155, 143, 196, 0.12); }
 .brand-btn:hover .brand-name { color: var(--accent); }
 .brand-sub-btn {
-  display: block; border: none; background: transparent; padding: 0 4px;
+  /* 2026-12-06：实测 68×17 —— 触达下限 28×28 的判据下是唯一“点不中”的常态控件。
+     改成行内弹性盒 + min-height 28，文字位置不变，只把热区撑到合规。 */
+  display: inline-flex; align-items: center; min-height: 28px;
+  border: none; background: transparent; padding: 0 4px;
   font-size: 13px; color: var(--muted); cursor: pointer; text-align: left; margin-left: -2px;
 }
 .brand-sub-btn:hover { color: var(--accent); text-decoration: underline; }
@@ -3674,7 +3705,7 @@ kbd {
 .advanced-check { padding: 12px 16px; }
 .advanced-check > summary.ac-head {
   display: flex; align-items: center; gap: 10px;
-  list-style: none; cursor: pointer; min-height: 20px;
+  list-style: none; cursor: pointer; min-height: 28px;   /* 2026-12-06：原 20px，低于 28×28 触达下限 */
 }
 .ac-head::-webkit-details-marker { display: none; }
 .ac-head h3 { margin: 0; flex: 0 0 auto; font-size: 14px; }

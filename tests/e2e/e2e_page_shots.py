@@ -1,0 +1,372 @@
+# -*- coding: utf-8 -*-
+"""页面级截图 + 几何量测（界面回路用：改前 / 改后同一视口、同一数据）。
+
+它不替代 `e2e_ux_verify`（那套是全站功能断言），只负责一件事：
+**把“看得见的问题”变成能对比的数字**，并留下真截图给 `read_image` 看。
+
+量四类东西（都是渲染后 `getBoundingClientRect` / `innerText` 实测，不读源码）：
+
+- 工具行折成几层（`rows`）与每行高度；
+- 卡片之间的竖直间距（`gaps`，判“页高不匀”）与页面底部空白；
+- 同一句话出现几次（例如“已选 N 道”）；
+- 可点元素小于 28×28 的清单（触达基线）＋字号档位＋横向溢出。
+
+用法：
+    cd console && npm run build            # 先构建（脚本不替你构建，免得改了源码没进产物）
+    python tests/e2e/e2e_page_shots.py --tag before
+    python tests/e2e/e2e_page_shots.py --tag after
+
+产物：`docs/screens/ui-round/<tag>/*.png` + `<tag>/measure.json`
+（docs/ 在本机、不进 Git；截图也复制一份到 Temp/gui_verify/ui-round/ 方便按老路径找）
+"""
+import argparse
+import io
+import json
+import os
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import urlparse
+
+sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
+
+try:
+    from playwright.sync_api import sync_playwright
+except ImportError:
+    print("[SKIP] 未安装 playwright")
+    sys.exit(0)
+
+ROOT = Path(__file__).resolve().parents[2]
+DIST = ROOT / "console" / "renderer" / "dist"
+FIXTURE = ROOT / "tests" / "e2e" / "fixture_project"
+VIEWPORT = {"width": 1280, "height": 860}   # “1280 宽”是作者点名的现场尺寸
+
+
+def free_port(start):
+    for p in range(start, start + 60):
+        with socket.socket() as s:
+            s.settimeout(0.25)
+            if s.connect_ex(("127.0.0.1", p)) != 0:
+                return p
+    raise RuntimeError("找不到空闲端口")
+
+
+def port_busy(port):
+    with socket.socket() as s:
+        s.settimeout(0.3)
+        return s.connect_ex(("127.0.0.1", port)) == 0
+
+
+def build_root():
+    """夹具工作区的副本 + 预算暂停态（好让预算弹窗能被真的打开来量）。"""
+    root = Path(tempfile.mkdtemp(prefix="nf_ui_round_"))
+    shutil.copytree(FIXTURE, root, dirs_exist_ok=True)
+    prog = root / "data" / "state" / "progress.json"
+    try:
+        data = json.loads(prog.read_text(encoding="utf-8"))
+    except Exception:                                          # noqa: BLE001
+        data = {}
+    data.setdefault("budget", {})
+    data["budget"]["paused"] = True
+    data["budget"]["paused_message"] = "夹具：预算已到（量关闭钮用）"
+    prog.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    return root
+
+
+def serve_dist(port):
+    dist_dir = DIST
+    dres = dist_dir.resolve()
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_GET(self):
+            u = urlparse(self.path)
+            f = dist_dir / "index.html" if u.path == "/" else dist_dir / u.path.lstrip("/")
+            if not str(f.resolve()).startswith(str(dres)) or not f.is_file():
+                self.send_response(404)
+                self.end_headers()
+                return
+            data = f.read_bytes()
+            ctype = ("text/html; charset=utf-8" if f.suffix in (".html", "") else
+                     ("application/javascript" if f.suffix == ".js" else
+                      ("text/css" if f.suffix == ".css" else "application/octet-stream")))
+            self.send_response(200)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+    httpd = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    return httpd
+
+
+# ---------------------------------------------------------------- 量测脚本
+
+JS_TOOLBAR = r"""
+() => {
+  const btns = [...document.querySelectorAll('button')];
+  const b = btns.find(x => (x.textContent || '').trim() === '盘点');
+  if (!b) return null;
+  let row = b.parentElement;
+  while (row && !String(row.className || '').includes('flex-wrap')) row = row.parentElement;
+  if (!row) return null;
+  const kids = [...row.children].filter(k => k.getBoundingClientRect().height > 0);
+  const tops = [...new Set(kids.map(k => Math.round(k.getBoundingClientRect().top)))];
+  return {
+    rows: tops.length,
+    tops: tops,
+    height: Math.round(row.getBoundingClientRect().height),
+    width: Math.round(row.getBoundingClientRect().width),
+    kids: kids.map(k => ({
+      tag: k.tagName.toLowerCase(),
+      text: (k.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 24),
+      w: Math.round(k.getBoundingClientRect().width),
+      h: Math.round(k.getBoundingClientRect().height),
+      top: Math.round(k.getBoundingClientRect().top),
+    })),
+  };
+}
+"""
+
+JS_CARDS = r"""
+() => {
+  const c = document.querySelector('.content');
+  if (!c) return null;
+  const kids = [...c.children].filter(e => e.getBoundingClientRect().height > 0);
+  const rects = kids.map(e => e.getBoundingClientRect());
+  const gaps = [];
+  for (let i = 1; i < rects.length; i++) {
+    gaps.push(Math.round(rects[i].top - rects[i - 1].bottom));
+  }
+  const last = rects[rects.length - 1];
+  const contentBox = c.getBoundingClientRect();
+  return {
+    cards: kids.length,
+    gaps: gaps,
+    last_bottom: Math.round(last.bottom),
+    content_bottom: Math.round(contentBox.bottom),
+    viewport_h: window.innerHeight,
+    page_h: document.documentElement.scrollHeight,
+    empty_below_last_card: Math.max(0, Math.round(window.innerHeight - last.bottom)),
+    content_padding: getComputedStyle(c).padding,
+  };
+}
+"""
+
+JS_TEXT_COUNT = r"""
+(word) => {
+  const t = document.body.innerText || '';
+  const re = new RegExp(word, 'g');
+  return (t.match(re) || []).length;
+}
+"""
+
+JS_CARDS_ALL = r"""
+() => {
+  const c = document.querySelector('.content');
+  if (!c) return null;
+  return [...c.querySelectorAll('.card')].map(el => {
+    const r = el.getBoundingClientRect();
+    const t = (el.querySelector('h3') || {}).innerText || '';
+    return {title: String(t).trim().slice(0, 20),
+            top: Math.round(r.top), bottom: Math.round(r.bottom),
+            left: Math.round(r.left), width: Math.round(r.width),
+            h: Math.round(r.height)};
+  }).filter(x => x.h > 0);
+}
+"""
+
+JS_CLICKABLES = r"""
+() => {
+  const sel = 'button, a, [role="button"], summary, .tab-drawer-inner';
+  const out = [];
+  for (const el of document.querySelectorAll(sel)) {
+    const r = el.getBoundingClientRect();
+    if (r.width === 0 || r.height === 0) continue;
+    if (r.width < 28 || r.height < 28) {
+      out.push({
+        tag: el.tagName.toLowerCase(),
+        cls: String(el.className || '').slice(0, 60),
+        text: (el.innerText || el.getAttribute('title') || '').replace(/\s+/g, ' ').trim().slice(0, 20),
+        w: Math.round(r.width), h: Math.round(r.height),
+      });
+    }
+  }
+  return out;
+}
+"""
+
+JS_TYPE_SCALE = r"""
+() => {
+  const c = document.querySelector('.content');
+  const sizes = {};
+  for (const el of c.querySelectorAll('*')) {
+    const r = el.getBoundingClientRect();
+    if (r.width === 0 || r.height === 0) continue;
+    if (!(el.innerText || '').trim()) continue;
+    const fs = Math.round(parseFloat(getComputedStyle(el).fontSize) * 10) / 10;
+    sizes[fs] = (sizes[fs] || 0) + 1;
+  }
+  return sizes;
+}
+"""
+
+JS_OVERFLOW = r"""
+() => ({ scroll_w: document.documentElement.scrollWidth, inner_w: window.innerWidth })
+"""
+
+
+def shoot(page, out_dir, name, full=False):
+    p = Path(out_dir) / (name + ".png")
+    page.screenshot(path=str(p), full_page=full)
+    return p
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--tag", default="before")
+    ap.add_argument("--out", default=str(ROOT / "docs" / "screens" / "ui-round"))
+    args = ap.parse_args()
+
+    if not (DIST / "index.html").is_file():
+        print("[SKIP] 没有构建产物（先在 console 里 npm run build）")
+        return 0
+
+    out_dir = Path(args.out) / args.tag
+    out_dir.mkdir(parents=True, exist_ok=True)
+    mirror = ROOT / "Temp" / "gui_verify" / "ui-round" / args.tag
+    mirror.mkdir(parents=True, exist_ok=True)
+
+    site_port = free_port(8130)
+    api_port = free_port(8840)
+    site = "http://127.0.0.1:%d" % site_port
+    api = "http://127.0.0.1:%d" % api_port
+
+    tmp_root = build_root()
+    httpd = serve_dist(site_port)
+
+    log_fh = open(out_dir / "nf_api.log", "wb")
+    env = {k: v for k, v in os.environ.items() if k != "NF_ROOT"}
+    env["NF_LICENSE_ACK"] = "1"          # e2e 的许可旁路（不是改产品行为）
+    api_proc = subprocess.Popen(
+        [sys.executable, str(ROOT / "scripts" / "nf_api.py"),
+         "--port", str(api_port), "--root", str(tmp_root)],
+        stdout=log_fh, stderr=subprocess.STDOUT, cwd=str(ROOT), env=env)
+
+    measure = {"viewport": VIEWPORT, "site": site, "api": api, "pages": {}}
+    try:
+        deadline = time.time() + 30
+        while time.time() < deadline and not port_busy(api_port):
+            if api_proc.poll() is not None:
+                print("[FAIL] nf_api 起不来，日志：", out_dir / "nf_api.log")
+                return 1
+            time.sleep(0.4)
+        if not port_busy(api_port):
+            print("[FAIL] nf_api 30s 未就绪")
+            return 1
+
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch(headless=True, args=["--no-proxy-server"])
+            ctx = browser.new_context(viewport=VIEWPORT, device_scale_factor=1)
+            ctx.add_init_script(
+                "window.__NF_API_BASE__ = %s;" % json.dumps(api))
+            page = ctx.new_page()
+            page.goto(site, wait_until="domcontentloaded")
+            page.wait_for_timeout(1600)
+
+            # 免责门：走真实放行（有才点，没有就跳过）
+            if page.locator(".disclaimer-mask").count():
+                page.locator(".disclaimer-body").evaluate(
+                    "el => { el.scrollTop = el.scrollHeight; }")
+                page.wait_for_timeout(300)
+                cb = page.locator(".disclaimer-check input")
+                if cb.count():
+                    cb.first.check()
+                    page.wait_for_timeout(150)
+                page.locator("button:has-text('我已阅读并同意')").first.click()
+                page.wait_for_timeout(600)
+
+            # ---------- 流水线 ----------
+            page.click("nav.tabs button:has-text('流水线')")
+            page.wait_for_timeout(1500)
+            measure["pages"]["pipeline"] = {
+                "cards": page.evaluate(JS_CARDS),
+                "cards_all": page.evaluate(JS_CARDS_ALL),
+                "sel_count": page.evaluate(JS_TEXT_COUNT, "已选"),
+                "clickables_small": page.evaluate(JS_CLICKABLES)[:20],
+                "type_scale": page.evaluate(JS_TYPE_SCALE),
+                "overflow": page.evaluate(JS_OVERFLOW),
+            }
+            shoot(page, out_dir, "pipeline_1280_top")
+            shoot(page, out_dir, "pipeline_1280_full", full=True)
+
+            # ---------- 提炼整理 ----------
+            page.click("nav.tabs button:has-text('提炼整理')")
+            page.wait_for_timeout(1200)
+            measure["pages"]["refine_organize"] = {
+                "toolbar": page.evaluate(JS_TOOLBAR),
+                "cards": page.evaluate(JS_CARDS),
+                "cards_all": page.evaluate(JS_CARDS_ALL),
+                "clickables_small": page.evaluate(JS_CLICKABLES)[:20],
+                "type_scale": page.evaluate(JS_TYPE_SCALE),
+                "overflow": page.evaluate(JS_OVERFLOW),
+            }
+            shoot(page, out_dir, "refine_organize_1280_top")
+            shoot(page, out_dir, "refine_organize_1280_full", full=True)
+
+            # ---------- 对话框关闭钮（预算弹窗，真打开再量） ----------
+            page.click("nav.tabs button:has-text('流水线')")
+            page.wait_for_timeout(900)
+            dlg = {"opened": False}
+            btn = page.locator("button:has-text('恢复并继续')")
+            if btn.count():
+                btn.first.click()
+                page.wait_for_timeout(700)
+                close_x = page.locator("button[title='关闭']")
+                dlg["opened"] = close_x.count() > 0
+                if close_x.count():
+                    r = close_x.first.bounding_box()
+                    dlg["close_btn"] = {"w": round(r["width"]), "h": round(r["height"])}
+                    shoot(page, out_dir, "dialog_budget_1280")
+                    close_x.first.click()       # 顺手验一下点得到（不是只有尺寸）
+                    page.wait_for_timeout(300)
+                    dlg["closed_by_x"] = page.locator("button[title='关闭']").count() == 0
+            else:
+                dlg["reason"] = "预算横幅没出现（夹具没进暂停态？）"
+            measure["pages"]["dialog"] = dlg
+
+            browser.close()
+    finally:
+        try:
+            api_proc.terminate()
+        except Exception:                                      # noqa: BLE001
+            pass
+        try:
+            httpd.shutdown()
+        except Exception:                                      # noqa: BLE001
+            pass
+        shutil.rmtree(tmp_root, ignore_errors=True)
+        log_fh.close()
+
+    (out_dir / "measure.json").write_text(
+        json.dumps(measure, ensure_ascii=False, indent=2), encoding="utf-8")
+    for p in out_dir.glob("*"):
+        if p.is_file() and p.suffix != ".log":
+            shutil.copy2(p, mirror / p.name)
+
+    print("产物：", out_dir)
+    print(json.dumps(measure, ensure_ascii=False, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

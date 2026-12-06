@@ -29,8 +29,8 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKey));
            :style="{ maxWidth: width }">
         <div class="flex items-center justify-between gap-3 border-b border-[var(--border)] px-4 py-3">
           <h3 class="text-[length:var(--fs-h3)] font-semibold text-[color:var(--ink)]">{{ title }}</h3>
-          <button class="rounded-[var(--r-sm)] px-2 py-1 text-[18px] leading-none text-[color:var(--muted)] hover:bg-[var(--field-hover)]"
-                  title="关闭" @click="close">×</button>
+          <button class="ui-dialog-close rounded-[var(--r-sm)] text-[18px] leading-none text-[color:var(--muted)] hover:bg-[var(--field-hover)]"
+                  title="关闭" aria-label="关闭" @click="close">×</button>
         </div>
         <div class="px-4 py-3 text-[length:var(--fs-ui)] text-[color:var(--ink)]">
           <slot />
