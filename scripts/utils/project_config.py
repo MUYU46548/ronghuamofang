@@ -157,7 +157,7 @@ def _eat_old_value(lines, i, end, indent, block_scalar):
     return i
 
 
-def set_book_fields(fields):
+def set_book_fields(fields, root=None):
     """定向改写 config/project.yaml 的 book 块字段（保留注释与其它内容）。
 
     fields: {字段名: 值}，None 表示不修改；值里的换行按 YAML 块标量（|）渲染。
@@ -189,8 +189,19 @@ def set_book_fields(fields):
         todo["form"] = v
 
     BACKUP_DIR.mkdir(parents=True, exist_ok=True)
-    src = read_text(PROJECT_YAML)
-    shutil.copy2(PROJECT_YAML, BACKUP_DIR / f"project_{datetime.now().strftime('%Y%m%d_%H%M%S')}.yaml")
+    # 2026-12-06（实测事故）：不传 root 时落回 PROJECT_YAML（= 脚本所在项目根），
+    # 在 --root / 单测场景下会**写进另一个项目的 project.yaml**（本轮把仓库根那份
+    # 的书名改成了测试值）。调用方是 API/多工作区时必须传 root。
+    target = Path(PROJECT_YAML)
+    backup_dir = BACKUP_DIR
+    if root:
+        target = Path(root) / "config" / "project.yaml"
+        backup_dir = Path(root) / "config" / "history"
+    if not target.is_file():
+        return False, "找不到 project.yaml：%s" % target
+    backup_dir.mkdir(parents=True, exist_ok=True)
+    src = read_text(target)
+    shutil.copy2(target, backup_dir / f"project_{datetime.now().strftime('%Y%m%d_%H%M%S')}.yaml")
     lines = src.split("\n")
     start, end = _find_book_block(lines)
 
@@ -245,13 +256,13 @@ def set_book_fields(fields):
             missed.append("book 块缺失，已在文件末尾补建")
 
     text = "\n".join(lines)
-    write_text(PROJECT_YAML, text)
+    write_text(target, text)
     # 写后回读校验：YAML 必须还能解析，且字段真落地。
     # ⚠️ 用**带重复键检测**的 loader（2026-10-03，P2）：裸 safe_load 对重复键静默取
     # 后值 → 一次写坏的目录/值会被"回读通过"放行，而后续读取（如换书取书名）
     # 会拿到另一个值。回读校验的意义就是**抓住这类不一致**，故此处必须严格。
     try:
-        back = load_project_yaml(PROJECT_YAML) or {}
+        back = load_project_yaml(target) or {}
         book = back.get("book") or {}
     except Exception as e:
         return False, "写入后 YAML 解析失败（已备份，请检查 config/project.yaml）: " + str(e)[:120]

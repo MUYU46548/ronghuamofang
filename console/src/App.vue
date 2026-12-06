@@ -1701,6 +1701,8 @@ async function loadProjects(quiet = false) {
   loadFactory();
   // 出厂测试项目还原预览（0.6.22）：只读；is_factory=false 时面板整个不渲染。
   loadFactoryProject();
+  // 本书信息（2026-12-06）：进项目页顺带读一次，免得要用户先点“刷新”
+  loadBookFields();
 }
 
 /* ---------- 出厂测试项目一键还原（0.6.22） ---------- */
@@ -2286,6 +2288,53 @@ const factorySampleTip = computed(() => {
     + "若这本就是拿样例跑出来的测试项目：安装包重装可恢复 examples/sample-book 源，"
     + "届时项目页会重新出现“一键还原”面板。";
 });
+// 本书信息（2026-12-06）：书名/题材/章数随时可改 —— 原来只有首启向导能写，
+// 跳过向导时界面上那句“可在设置 → 项目里补填”是假的（设置里根本没有这个入口）。
+const bookFields = ref({ name: "", genre: "", chapters: null });
+const bookFieldsMsg = ref("");
+const bookFieldsBusy = ref(false);
+
+async function loadBookFields() {
+  try {
+    const r = await api("/config/book_fields");
+    if (r.status === 200 && r.data?.ok) {
+      const c = r.data.current || {};
+      bookFields.value = {
+        name: c.name || "",
+        genre: c.genre || "",
+        chapters: c.chapters ?? null,
+      };
+    }
+  } catch (e) { /* 读不到就留空，保存时再报 */ }
+}
+
+async function saveBookFields() {
+  bookFieldsBusy.value = true;
+  bookFieldsMsg.value = "";
+  try {
+    const body = {
+      name: String(bookFields.value.name || "").trim(),
+      genre: String(bookFields.value.genre || "").trim(),
+      chapters: bookFields.value.chapters === "" || bookFields.value.chapters == null
+        ? null : Number(bookFields.value.chapters),
+    };
+    if (body.chapters === null) delete body.chapters;
+    const r = await api("/config/book_fields", "POST", body);
+    if (r.status !== 200 || !r.data?.ok) {
+      bookFieldsMsg.value = "没改成：" + (r.data?.error
+        || humanError(r, "后台没回原因，看右下角连接状态"));
+      return;
+    }
+    bookFieldsMsg.value = "已保存，下一轮运行生效（已完成的章节不受影响）";
+    say("书名/题材/章数已更新");
+    try { await refresh(); } catch (e) { /* 刷新失败不影响保存结果 */ }
+  } catch (e) {
+    bookFieldsMsg.value = "没改成：" + (e?.message || e);
+  } finally {
+    bookFieldsBusy.value = false;
+  }
+}
+
 const archiveName = ref("");
 
 /* ---------- 初始化向导（C1） ---------- */
@@ -2310,7 +2359,7 @@ function initWizardDismissed() {
 function closeInitWizard() {
   showInitWizard.value = false;
   try { sessionStorage.setItem(INIT_DISMISS_KEY, "1"); } catch (e) { /* 忽略 */ }
-  say("已跳过初始化：书名/章数可在“设置 → 项目”里补填");
+  say("已跳过初始化：书名/题材/章数可在“项目”页的“本书信息”里改");
 }
 
 async function checkInitWizard() {
@@ -9368,6 +9417,24 @@ onUnmounted(() => {
         <span v-if="state?.has_work" class="pill st-gate">工作区有数据</span>
         <span v-else class="pill">工作区为空</span>
       </div>
+      <div class="art-row" style="align-items: flex-start;">
+        <span class="art-label">本书信息</span>
+        <div style="display: flex; gap: 8px; flex: 1; flex-wrap: wrap;">
+          <input v-model="bookFields.name" class="text-input" placeholder="书名"
+                 style="flex: 1; min-width: 160px;" />
+          <input v-model="bookFields.genre" class="text-input" placeholder="题材"
+                 style="width: 140px;" />
+          <input v-model.number="bookFields.chapters" type="number" min="1" max="999"
+                 class="text-input" placeholder="章数" style="width: 96px;" />
+          <UiButton variant="primary" :disabled="bookFieldsBusy" @click="saveBookFields">
+            {{ bookFieldsBusy ? "保存中…" : "保存" }}
+          </UiButton>
+        </div>
+      </div>
+      <div class="meta" style="margin-top: 4px;">
+        书名/题材/章数随时可改，下一轮运行生效；已经写出来的章节不受影响。
+        <span v-if="bookFieldsMsg" :style="{ color: 'var(--ok)' }">{{ bookFieldsMsg }}</span>
+      </div>
       <div v-if="projects.current" class="art-row">
         <span class="art-label">归档当前项目</span>
         <input v-model="archiveName" class="text-input" placeholder="留空使用当前书名" />
@@ -10035,7 +10102,7 @@ onUnmounted(() => {
       <div class="dialog-actions">
         <!-- 明确给出“先不填”的出口，和右上角 ✕ 是同一件事的两个入口 -->
         <button class="mini" @click="closeInitWizard">稍后再说</button>
-        <span class="meta">关掉也可在“设置 → 项目”里补填</span>
+        <span class="meta">关掉也可在“项目”页的“本书信息”里改</span>
         <span class="spacer"></span>
         <UiButton variant="primary"  @click="submitInitWizard">确认初始化</UiButton>
       </div>

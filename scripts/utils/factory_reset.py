@@ -446,7 +446,7 @@ def reset(root, dry_run=False):
         uo = (meta.get("user_outline") or "").strip()
         if uo:
             fields["user_outline"] = uo
-        ok, msg = set_book_fields(fields)
+        ok, msg = set_book_fields(fields, root=str(root))   # 2026-12-06：按 root 写，别落到 cwd
     else:
         try:
             bak_dir = root / "data" / "state" / "preset_backup" / stamp

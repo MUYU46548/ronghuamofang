@@ -316,6 +316,9 @@ def _name_candidates(hits):
     pats = [
         re.compile(r"(?:名为|名叫|叫做|称作|称为|代号为|代号是)\s*[“\"“]?([\u4e00-\u9fa5A-Za-z0-9·]{2,12})[”\"”]?"),
         re.compile(r"[“\"]([\u4e00-\u9fa5A-Za-z0-9·]{2,12})[”\"]\s*[号舰船]"),
+        # 2026-12-06：素材卡里更常见的写法是“叫灰隼号”（口语“叫”，不带“做/作”）。
+        # 只认“叫 X 号/舰/船”，避免把“这叫什么事”当成名字。
+        re.compile(r"叫\s*([\u4e00-\u9fa5A-Za-z0-9·]{2,10}[号舰船])"),
     ]
     bad = re.compile(r"(战舰|船队|下水|交付|首次|港口|码头)")
     out = []
@@ -325,8 +328,9 @@ def _name_candidates(hits):
                 cand = m.group(1).strip()
                 if not cand or cand in ("这个", "那个", "什么", "名字") or bad.search(cand):
                     continue
-                out.append({"name": cand, "chapter": h["chapter"],
-                            "line": h["line"], "quote": h["quote"]})
+                out.append({"name": cand, "chapter": h.get("chapter"),
+                            "line": h["line"], "quote": h["quote"],
+                            "kind": h.get("kind"), "label": h.get("label")})
     seen, uniq = set(), []
     for c in out:
         if c["name"] in seen:
@@ -359,6 +363,10 @@ def ask(question, root=".", max_mentions=12):
     setting, setting_err = _load_setting(root)
     names = _known_names(root, setting)
     chapters = _chapter_files(root)
+    # 2026-12-06（作者："工作区没有书才是开工常态"）：素材卡 / 碎片 / 设定库也算取证源。
+    from utils import canon_sources as _cs
+    docs = _cs.doc_sources(root)
+    src_info = _cs.has_any_source(root)
 
     # ---- 1. 认对象：问题里出现的已知专名（取最长的一批）----
     known_in_q = [n for n in names if n in question]
@@ -387,15 +395,22 @@ def ask(question, root=".", max_mentions=12):
         elif attrs and kind != "exist":
             carry = list(attrs)
         strict = _mentions(chapters, aliases, attrs, need_attr=True) if attrs else []
+        doc_strict = _cs.scan_docs(docs, aliases, attrs, need_attr=True) if attrs else []
         hits = strict if kind in ("name", "exist") else _mentions(chapters, aliases)
-        loose = [] if kind == "name" else _mentions(chapters, aliases)
+        if not hits:
+            hits = doc_strict if attrs else _cs.scan_docs(docs, aliases)
+        loose = [] if kind == "name" else (_mentions(chapters, aliases)
+                                            or _cs.scan_docs(docs, aliases))
         asks.append({"clause": clause, "kind": kind, "attrs": attrs,
                      "hits": hits, "strict_hits": strict, "loose_mentions": loose})
 
+    chapter_mentions = _mentions(chapters, aliases)
+    doc_mentions = _cs.scan_docs(docs, aliases)
+    all_mentions = chapter_mentions + doc_mentions
     first = None
-    all_mentions = _mentions(chapters, aliases)
     if all_mentions:
-        first = all_mentions[0]
+        # “首次提及”优先正文；没有正文时退回素材/库的第一处（并标明出处）
+        first = (chapter_mentions or doc_mentions)[0]
 
     # ---- 3. 设定集 / 口径表里的条目 ----
     setting_hits = names.get(subject, []) if subject else []
@@ -412,8 +427,9 @@ def ask(question, root=".", max_mentions=12):
             if cands:
                 item["status"] = GROUNDED
                 item["answer"] = "原文写了名字：%s" % "、".join(c["name"] for c in cands[:3])
-                item["evidence"] = [{"chapter": c["chapter"], "line": c["line"],
-                                     "quote": c["quote"]} for c in cands[:3]]
+                item["evidence"] = [{k: c.get(k) for k in
+                                     ("chapter", "line", "quote", "kind", "label")}
+                                    for c in cands[:3]]
             elif hits:
                 item["answer"] = ("原文**提到过**这个东西（%d 处），但没写它的名字" % len(hits))
                 item["evidence"] = hits[:3]
@@ -476,16 +492,26 @@ def ask(question, root=".", max_mentions=12):
     # 它读起来像“这本书没写这个人”，实际是“这台机器上根本没有这本书”。
     # 所以先单独判 no_book：正文与设定集都没有时，直接说“没东西可查 + 你可能开错工作区”。
     has_setting = bool(setting_hits) or bool(setting)
-    if not chapters and not has_setting:
+    _src_bits = []
+    if src_info.get("text"):
+        _src_bits.append("正文")
+    if has_setting:
+        _src_bits.append("设定集")
+    if src_info.get("materials"):
+        _src_bits.append("素材卡 %d" % src_info["materials"])
+    if src_info.get("vault"):
+        _src_bits.append("设定库 %d 篇" % src_info["vault"])
+    if not chapters and not has_setting and not docs:
         verdict = NO_BOOK
-        headline = ("这个工作区里既没有正文（data/chapters 空），也没有设定集"
-                    "（data/setting/setting.json 不存在）—— 不是“书上没写”，是这里没有这本书。")
+        headline = ("这个工作区里没有正文、没有设定集、也没有素材卡和设定库 —— "
+                    "先放素材（materials/raw）或配好设定库，再来问。")
     elif not chapters and not setting_hits:
         verdict = NO_EVIDENCE
         headline = ("只有设定集、没有正文：这件事在设定集里也没有 —— 正文是空的，问“书里写过什么”还查不了。")
     elif not all_mentions and not setting_hits:
         verdict = NOT_FOUND
-        headline = "全书（设定集 + 素材卡 + 口径表 + 正文）都没有“%s”。" % (subject or "它")
+        headline = ("查过 %s，都没有“%s”。"
+                    % ("、".join(_src_bits) or "（无来源）", subject or "它"))
     elif any_found:
         verdict = PARTIAL if any(f["status"] != GROUNDED for f in findings) else GROUNDED
         headline = ("查到 %d/%d 条；其余在原文里没写。" %
@@ -530,6 +556,7 @@ def ask(question, root=".", max_mentions=12):
         "book": _book_name(root),
         "has_text": bool(chapters),
         "has_setting": has_setting,
+        "sources": src_info,
         "setting_entries": setting_hits,
         "findings": findings,
         "first_mention": first,
@@ -702,8 +729,13 @@ def render(result):
         lines.append("%d) %s  → %s" % (i, f.get("clause"), tag))
         lines.append("   %s" % f.get("answer"))
         for ev in (f.get("evidence") or [])[:3]:
-            lines.append("   出处：第 %d 章 第 %d 行（%s）"
-                         % (ev.get("chapter"), ev.get("line"), ev.get("file")))
+            if ev.get("chapter"):
+                lines.append("   出处：第 %d 章 第 %d 行（%s）"
+                             % (ev.get("chapter"), ev.get("line"), ev.get("file")))
+            else:
+                lines.append("   出处：%s“%s”第 %d 行（%s）"
+                             % (ev.get("kind") or "素材", ev.get("label") or "",
+                                ev.get("line"), ev.get("file")))
             lines.append("   原句：%s" % ev.get("quote"))
         if f.get("note"):
             lines.append("   提醒：%s" % f["note"])

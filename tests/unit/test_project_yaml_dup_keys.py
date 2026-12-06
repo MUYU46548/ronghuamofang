@@ -198,7 +198,8 @@ def case_writeback_validation_strict():
     print("\n【5】写后回读校验也必须是严格 loader（源码断言 + 行为）")
     src = (ROOT / "scripts" / "utils" / "project_config.py").read_text(encoding="utf-8")
     check("set_book_fields 回读用 load_project_yaml（不再裸 safe_load）",
-          "back = load_project_yaml(PROJECT_YAML) or {}" in src)
+          ("back = load_project_yaml(PROJECT_YAML) or {}" in src
+           or "back = load_project_yaml(target) or {}" in src))
     check("switch_book 里不再有裸 safe_load 调用",
           "yaml.safe_load(" not in
           (ROOT / "scripts" / "switch_book.py").read_text(encoding="utf-8"))

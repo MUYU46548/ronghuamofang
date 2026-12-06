@@ -248,7 +248,7 @@ def handle_config_style_rule_set(h, body):
                      "error": "未知的文风规格：%r（可选：%s）"
                               % (value, "、".join(x or "不注入" for x in allowed))}
     from utils.project_config import set_book_fields
-    ok, msg = set_book_fields({"style_rule": value})
+    ok, msg = set_book_fields({"style_rule": value}, root=str(api.ROOT))
     if not ok:
         return 400, {"ok": False, "error": msg}
     return 200, {"ok": True, "value": value,
@@ -382,7 +382,7 @@ def handle_config_style_reference_set(h, body):
         write_text(str(p), text if (not text or text.endswith("\n")) else text + "\n")
         if not configured:
             from utils.project_config import set_book_fields
-            ok_c, msg_c = set_book_fields({"style_reference": rel})
+            ok_c, msg_c = set_book_fields({"style_reference": rel}, root=str(api.ROOT))
             if not ok_c:
                 return 400, {"ok": False,
                              "error": "范文已写入，但 project.yaml 指向失败：%s" % msg_c}
@@ -485,7 +485,7 @@ def handle_config_word_template_set(h, body):
     value = TPL_PREFIX + norm
     try:
         from utils.project_config import set_book_fields
-        ok, msg = set_book_fields({"word_template": value})
+        ok, msg = set_book_fields({"word_template": value}, root=str(api.ROOT))
     except Exception as e:                                  # noqa: BLE001
         return 500, {"ok": False, "error": type(e).__name__ + ": " + str(e)[:200]}
     if not ok:
@@ -645,7 +645,7 @@ def handle_book_target_words_set(h, body):
             return 400, {"ok": False,
                          "error": "全书目标字数须在 3000-20000000 之间（当前 %d）" % n}
         from utils.project_config import set_book_fields
-        ok, msg = set_book_fields({"target_words": n})
+        ok, msg = set_book_fields({"target_words": n}, root=str(api.ROOT))
         if not ok:
             return 400, {"ok": False, "error": msg}
         return 200, {"ok": True, "target_words": n, "message": msg or "已保存"}
@@ -2006,7 +2006,7 @@ def handle_config_form_set(h, body):
         return 400, {"ok": False, "error": "form 必须为字符串"}
     try:
         from utils.project_config import set_book_fields
-        ok, msg = set_book_fields({"form": val.strip()})
+        ok, msg = set_book_fields({"form": val.strip()}, root=str(api.ROOT))
     except Exception as e:                                  # noqa: BLE001
         return 500, {"ok": False, "error": type(e).__name__ + ": " + str(e)[:200]}
     if not ok:

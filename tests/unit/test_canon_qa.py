@@ -214,11 +214,31 @@ def main():
         d = ask("某某和某某是什么关系？", root=bare)
         print("    verdict=%s headline=%s" % (d["verdict"], d["headline"][:60]))
         check("判为 no_book（不是 not_found）", d["verdict"] == "no_book", d["verdict"])
-        check("话里点明“没有这本书”", "没有这本书" in d["headline"], d["headline"])
+        check("话里点明“没有任何来源”（不是“书上没写”）",
+              "没有正文" in d["headline"] and "素材" in d["headline"], d["headline"])
         check("带回工作区与 has_text/has_setting（界面要显示在查哪本书）",
               d.get("root") and d.get("has_text") is False
               and d.get("has_setting") is False, (d.get("root"), d.get("has_text")))
         check("no_book 时不编“书里没写”", "书里" not in d["headline"], d["headline"])
+
+    # ---------- 8c. 没有正文、只有素材卡：照样能查 ----------
+    # 作者 2026-12-06：“没有书难道问不了吗？工作区没有书才是开工常态。”
+    print("== 8c. 只有素材卡（没有正文/设定集）==")
+    root9 = Path(tempfile.mkdtemp(prefix="nf_canonqa_mat_"))
+    w(root9, "config/project.yaml", 'book:\n  name: "闸口旧事"\n  chapters: 4\n')
+    w(root9, "materials/raw/势力灯枢堂.md",
+      "# 势力：灯枢堂\n\n## 基本信息\n\n- 简介：以船运起家的旧商号\n- 专属：一艘移动战舰，叫灰隼号\n")
+    d9 = ask("灯枢堂的移动战舰叫什么？", root=root9)
+    print("    verdict=%s src=%s" % (d9["verdict"], d9["sources"]))
+    check("没有正文也能给出答案（来自素材卡）", d9["verdict"] in (GROUNDED, PARTIAL),
+          (d9["verdict"], d9["headline"]))
+    ev = [e for f in d9["findings"] for e in (f["evidence"] or [])]
+    check("证据标了出处是“素材”", any(e.get("kind") == "素材" for e in ev),
+          [(e.get("kind"), e.get("label")) for e in ev][:3])
+    check("素材卡里的名字被答出来（灰隼号）",
+          any("灰隼号" in str(f.get("answer") or "") for f in d9["findings"]),
+          [f.get("answer") for f in d9["findings"]])
+    check("sources 里报出素材卡数量", d9["sources"].get("materials", 0) >= 1, d9["sources"])
 
     # ---------- 9. HTTP 端点（不经进程，直接调域模块） ----------
     print("== 9. HTTP 域模块 ==")

@@ -54,7 +54,8 @@ def main():
 
     print("\n[K2] 全书目标字数（-024）")
     check("GET/POST 端点都在", "handle_book_target_words" in proj and "handle_book_target_words_set" in proj)
-    check("写盘走 set_book_fields", "set_book_fields({\"target_words\": n})" in proj)
+    check("写盘走 set_book_fields",
+          "set_book_fields({\"target_words\": n}" in proj)
     check("越界拒收", "3000 <= n <= 20000000" in proj)
     check("路由 GET", '"/config/book_target_words", handle_book_target_words' in proj)
     check("分发器 POST", 'elif p == "/config/book_target_words"' in api)
