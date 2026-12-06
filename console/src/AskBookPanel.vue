@@ -1,9 +1,9 @@
 <script setup>
 /**
- * 问这本书（2026-12-06）—— 只答“原文里写没写过”的通道。
+ * 设定查询（2026-12-06）—— 只答“原文里写没写过”的通道。
  *
  * 作者原话（2026-12-06）：
- *   “我现在在绒花墨坊问‘荣安堂的专属移动战舰叫什么？是什么时候首次被提及的？
+ *   “我现在在绒花墨坊问‘灯枢堂的专属移动战舰叫什么？是什么时候首次被提及的？
  *    原作中有没有记载过交付日期？’，它大概会炸，而且在小说里都是乱写的，会和既往设定冲突。”
  *
  * 所以这个面板**不做推测**：结论只来自 `GET /canon/ask`（读设定集/素材卡/名词表/正文三层稿），
@@ -28,7 +28,18 @@ const VERDICT = {
   partial: { label: "部分有、部分没写", cls: "st-warn" },
   no_evidence: { label: "书里有这对象，但这件事没写", cls: "st-rej" },
   not_found: { label: "全书没有这个对象", cls: "st-failed" },
+  // 2026-12-06：空工作区不是“书里没写”——是这里没有这本书。
+  no_book: { label: "这个工作区里没有这本书", cls: "st-failed" },
 };
+
+// 正在查哪本书、哪个工作区（查询结果里带回来的）
+const scope = computed(() => {
+  const d = result.value;
+  if (!d) return "";
+  return (d.book ? ("《" + d.book + "》") : "（无书名）")
+    + " · 正文 " + (d.has_text ? "有" : "无")
+    + " · 设定集 " + (d.has_setting ? "有" : "无");
+});
 
 const verdict = computed(() => VERDICT[result.value?.verdict] || { label: "", cls: "st-pending" });
 
@@ -47,33 +58,30 @@ async function run() {
     result.value = r.data;
   } catch (e) {
     result.value = null;
-    err.value = "查不了：" + (e?.message || e);
+    err.value = "读不到后台（" + (e?.message || e) + "）—— 看右下角是不是“未连接”；"
+      + "服务没起时这个查询用不了。";
   } finally {
     busy.value = false;
   }
 }
 
-function example() {
-  q.value = "荣安堂的专属移动战舰叫什么？是什么时候首次被提及的？原作中有没有记载过交付日期？";
-}
 </script>
 
 <template>
   <section class="card span-12">
     <div class="card-head">
-      <h3>问这本书</h3>
+      <h3>设定查询</h3>
       <span class="meta">只答原文里写没写过；没写就说没写，不推测</span>
     </div>
 
     <div class="flex flex-col gap-2">
       <textarea v-model="q" rows="2"
                 class="w-full px-3 py-2 border border-solid border-[var(--border)] rounded-[var(--r-sm)] bg-[var(--field)] text-[color:var(--ink)] text-[length:var(--fs-ui)]"
-                placeholder="例：荣安堂的专属移动战舰叫什么？什么时候首次被提及？有没有记载交付日期？"></textarea>
+                placeholder="问一件这本书里写过或没写过的事，例：主角第一次出场在哪一章？"></textarea>
       <div class="flex items-center gap-2 flex-wrap">
         <UiButton variant="primary" :disabled="busy || !q.trim()" @click="run">
-          {{ busy ? "查原文…" : "问一句" }}
+          {{ busy ? "查原文…" : "查一下" }}
         </UiButton>
-        <UiButton :disabled="busy" @click="example">用示例问题</UiButton>
         <span class="meta">答案只来自设定集 / 素材卡 / 名词表 / 正文；每条都带“第几章第几行 + 原句”</span>
       </div>
     </div>
@@ -84,7 +92,16 @@ function example() {
       <div class="flex items-center gap-2 flex-wrap">
         <span class="pill" :class="verdict.cls">{{ verdict.label }}</span>
         <span class="text-[13px]">{{ result.headline }}</span>
-        <span v-if="result.subject" class="meta">对象：{{ result.subject }} · 扫了 {{ result.chapters_scanned }} 章</span>
+      </div>
+      <!-- 你在查哪本书：空工作区里“查不到”多半是开错了项目，不是书上没写 -->
+      <div class="meta">
+        正在查：{{ scope }}<template v-if="result.subject"> · 对象：{{ result.subject }} ·
+        扫了 {{ result.chapters_scanned }} 章</template>
+      </div>
+      <div v-if="result.root" class="meta" style="word-break: break-all">工作区：{{ result.root }}</div>
+      <div v-if="result.verdict === 'no_book'" class="meta" style="color: var(--warn)">
+        这不是“书上没写”：这个工作区里既没有正文也没有设定集。先去“流水线”跑阶段 1/2，
+        或到“项目”页确认你打开的是哪本书。
       </div>
 
       <div v-if="(result.setting_entries || []).length" class="flex flex-col gap-1">

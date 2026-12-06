@@ -5,7 +5,7 @@
 
 作者原话（2026-12-06）：
 
-> “我现在在绒花墨坊问‘荣安堂的专属移动战舰叫什么？是什么时候首次被提及的？
+> “我现在在绒花墨坊问‘灯枢堂的专属移动战舰叫什么？是什么时候首次被提及的？
 > 原作中有没有记载过交付日期？’，它大概会炸，而且在小说里都是乱写的，会和既往设定冲突。”
 
 病根是**没有一条“只从本书取证”的通道**：模型被问到一个书上没写的东西时，
@@ -44,6 +44,8 @@ MATERIALS_REL = "materials/raw"
 LAYER_DIRS = ("data/chapters/refined", "data/chapters/checked", "data/chapters/raw")
 
 GROUNDED, NO_EVIDENCE, NOT_FOUND, PARTIAL = "grounded", "no_evidence", "not_found", "partial"
+#: 工作区里根本没有这本书（无正文 + 无设定集）—— 与“书里没写”是两件事
+NO_BOOK = "no_book"
 
 # ---------------------------------------------------------------- 问句解析
 
@@ -99,7 +101,7 @@ def _clean_text(s):
 def _exist_attrs(clause, subject):
     """“有没有记载过 X”里真正被问的是 **X**（标记词后面那一段）。
 
-    不这么切的话，“荣安堂的专属移动战舰有没有记载过交付日期”会把“战舰”也算进
+    不这么切的话，“灯枢堂的专属移动战舰有没有记载过交付日期”会把“战舰”也算进
     待查关键词 —— 于是只要正文写过“战舰”就判“有记载”，而问的是交付日期。
     """
     marks = [m for kind, ms in TYPE_MARKERS if kind == "exist" for m in ms]
@@ -125,7 +127,7 @@ def _type_of(clause):
 def _attr_tokens(clause, subject):
     """子问题里除对象名之外的实词（含整段与 2-gram）。
 
-    `荣安堂的专属移动战舰叫什么` → subject=荣安堂 时得到
+    `灯枢堂的专属移动战舰叫什么` → subject=灯枢堂 时得到
     ["专属移动战舰", "专属", "属移", "移动", "动战", "战舰"]。
     整段优先用于精确命中，2-gram 用于兜底。
     """
@@ -340,6 +342,16 @@ def _year_tokens(text):
 
 # ---------------------------------------------------------------- 主入口
 
+def _book_name(root):
+    """工作区当前书名（读 config/project.yaml；读不到就返回空串，不猜）。"""
+    try:
+        from utils.config_io import load_config_yaml
+        proj = load_config_yaml(str(Path(root) / "config" / "project.yaml"), default={}) or {}
+        return str(((proj.get("book") or {}).get("name") or "")).strip()
+    except Exception:                                          # noqa: BLE001
+        return ""
+
+
 def ask(question, root=".", max_mentions=12):
     """回答一个“这本书里写没写过”的问题。返回结构化结果（见模块顶部判据）。"""
     root = Path(root)
@@ -425,7 +437,7 @@ def ask(question, root=".", max_mentions=12):
                 for h in pool[:5]:
                     years += _year_tokens(h["quote"])
                 # “首次提及”= 这一问所指的东西里最早出现的那一处（不是对象整体最早一处：
-                # “荣安堂的移动战舰”第一次出现是第 2 章，而“荣安堂”第 1 章就出现了）
+                # “灯枢堂的移动战舰”第一次出现是第 2 章，而“灯枢堂”第 1 章就出现了）
                 earliest = pool[0]
                 item["answer"] = ("首次出现在第 %d 章（第 %d 行）"
                                   % (earliest["chapter"], earliest["line"]))
@@ -460,9 +472,17 @@ def ask(question, root=".", max_mentions=12):
         findings.append(item)
 
     # ---- 5. 总判定 ----
-    if not chapters and not setting_hits:
-        verdict = NOT_FOUND
-        headline = "这本书还没有正文（data/chapters 下没有稿），也没有这个条目 —— 没东西可查。"
+    # 2026-12-06（作者实测打回）：“全书没有这个对象”这句在**空工作区**里是误导 ——
+    # 它读起来像“这本书没写这个人”，实际是“这台机器上根本没有这本书”。
+    # 所以先单独判 no_book：正文与设定集都没有时，直接说“没东西可查 + 你可能开错工作区”。
+    has_setting = bool(setting_hits) or bool(setting)
+    if not chapters and not has_setting:
+        verdict = NO_BOOK
+        headline = ("这个工作区里既没有正文（data/chapters 空），也没有设定集"
+                    "（data/setting/setting.json 不存在）—— 不是“书上没写”，是这里没有这本书。")
+    elif not chapters and not setting_hits:
+        verdict = NO_EVIDENCE
+        headline = ("只有设定集、没有正文：这件事在设定集里也没有 —— 正文是空的，问“书里写过什么”还查不了。")
     elif not all_mentions and not setting_hits:
         verdict = NOT_FOUND
         headline = "全书（设定集 + 素材卡 + 口径表 + 正文）都没有“%s”。" % (subject or "它")
@@ -504,6 +524,12 @@ def ask(question, root=".", max_mentions=12):
         "headline": headline,
         "subject": subject,
         "aliases": aliases,
+        # 2026-12-06（作者实测打回）：界面必须回答“你现在查的是哪本书、哪个工作区” ——
+        # 空工作区里查不到东西时，用户第一反应是“这功能是废物”，其实只是开错了项目。
+        "root": str(root),
+        "book": _book_name(root),
+        "has_text": bool(chapters),
+        "has_setting": has_setting,
         "setting_entries": setting_hits,
         "findings": findings,
         "first_mention": first,
@@ -520,6 +546,7 @@ VERDICT_LABEL = {
     PARTIAL: "部分有、部分没写",
     NO_EVIDENCE: "书里有这个对象，但这件事实没写",
     NOT_FOUND: "全书没有这个对象",
+    NO_BOOK: "这个工作区里没有这本书",
 }
 
 

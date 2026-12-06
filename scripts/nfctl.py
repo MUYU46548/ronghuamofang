@@ -1822,6 +1822,20 @@ def release_check(root: Path, skip_e2e: bool = False) -> dict:
     steps = [_run_step("质量门（pyflakes BLOCK 必须 0）",
                        [str(python_exe), str(root / "scripts" / "quality_gate.py")], root, 300)]
 
+    # 泄露扫描（2026-12-06 补）：这条原来**不在发版闸里** —— 于是 0.10.0 带着
+    # 作者真名 / 本机真实库路径发了出去（CI 天天红的就是它，但本地发版不看它）。
+    # 词表是本地文件（不进 Git）；没有词表就记 SKIP 并写明原因，不假装通过。
+    leak_list = root / "ci" / "blacklist.txt"
+    if leak_list.is_file():
+        steps.append(_run_step("泄露扫描（真名 / 本机路径必须零命中）",
+                               [str(python_exe), str(root / "scripts" / "leak_scan.py"),
+                                "--list", str(leak_list)], root, 300))
+    else:
+        steps.append({"name": "泄露扫描（真名 / 本机路径必须零命中）",
+                      "status": "SKIP",
+                      "tail": "没有 ci/blacklist.txt（本机词表不进 Git）；"
+                              "CI 侧用 LEAK_BLACKLIST 注入 —— 本地这次没体检"})
+
     t = run_tests(root)
     steps.append({
         "name": "全量测试（tests/unit + tests/http）",

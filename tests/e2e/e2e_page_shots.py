@@ -66,7 +66,7 @@ def port_busy(port):
 def build_root():
     """夹具工作区的副本 + 预算暂停态（好让预算弹窗能被真的打开来量）。
 
-    再补一本书的最小正典（设定集 + 三章正文）：好让“问这本书”能真的查出
+    再补一本书的最小正典（设定集 + 三章正文）：好让“设定查询”能真的查出
     “名字 / 首见章 / 交付日期” —— 截图里要有**真答案**，不是空态。
     """
     root = Path(tempfile.mkdtemp(prefix="nf_ui_round_"))
@@ -85,7 +85,7 @@ def build_root():
         "characters": [{"name": "岑渡", "role": "引航员", "traits": ["寡言"],
                         "snippet": "认得每一道暗礁"}],
         "world": {"locations": [{"name": "灰闸口", "description": "退潮才露出来的旧闸"}],
-                  "factions": [{"name": "荣安堂", "description": "以船运起家的旧商号"}],
+                  "factions": [{"name": "灯枢堂", "description": "以船运起家的旧商号"}],
                   "items": [], "magic_system": []},
         "plot_fragments": [], "timeline": [],
     }
@@ -93,9 +93,9 @@ def build_root():
     sp.parent.mkdir(parents=True, exist_ok=True)
     sp.write_text(json.dumps(setting, ensure_ascii=False, indent=2), encoding="utf-8")
     chapters = {
-        "01": "第一章\n\n荣安堂的船队靠上灰闸口，岑渡在船头记水位。\n",
-        "02": "第二章\n\n荣安堂那艘专属移动战舰泊在闸外，舰身漆成灰白。\n",
-        "03": "第三章\n\n荣安堂的“灰隼”号战舰首次下水，交付日期定在秋分。\n",
+        "01": "第一章\n\n灯枢堂的船队靠上灰闸口，岑渡在船头记水位。\n",
+        "02": "第二章\n\n灯枢堂那艘专属移动战舰泊在闸外，舰身漆成灰白。\n",
+        "03": "第三章\n\n灯枢堂的“灰隼”号战舰首次下水，交付日期定在秋分。\n",
     }
     for stem, text in chapters.items():
         p = root / "data" / "chapters" / "refined" / ("%s.md" % stem)
@@ -365,7 +365,7 @@ def main():
             shoot(page, out_dir, "refine_organize_1280_top")
             shoot(page, out_dir, "refine_organize_1280_full", full=True)
 
-            # ---------- 设定页（问这本书） ----------
+            # ---------- 设定页（设定查询） ----------
             page.click("nav.tabs button:has-text('设定')")
             page.wait_for_timeout(1200)
             measure["pages"]["story"] = {
@@ -373,7 +373,7 @@ def main():
                 "cards_all": page.evaluate(JS_CARDS_ALL),
                 "ask_panel": page.evaluate(
                     "() => { const el = [...document.querySelectorAll('.card')]"
-                    ".find(c => (c.innerText || '').includes('问这本书'));"
+                    ".find(c => (c.innerText || '').includes('设定查询'));"
                     " if (!el) return null; const r = el.getBoundingClientRect();"
                     " return {top: Math.round(r.top), h: Math.round(r.height),"
                     " w: Math.round(r.width)}; }"),
@@ -384,7 +384,7 @@ def main():
             shoot(page, out_dir, "story_1280_top")
             shoot(page, out_dir, "story_1280_full", full=True)
 
-            # ---------- 问这本书：走一次真问题（要有真答案，不是空态） ----------
+            # ---------- 设定查询：走一次真问题（要有真答案，不是空态） ----------
             ask = {"panel": bool(measure["pages"]["story"]["ask_panel"]), "ran": False}
             if ask["panel"]:
                 try:
@@ -393,7 +393,7 @@ def main():
                     page.click("button:has-text('问一句')")
                     page.wait_for_timeout(1500)
                     body = page.inner_text("body")
-                    ask["ran"] = "问这本书" in body
+                    ask["ran"] = "设定查询" in body
                     for mark in ("有记载", "没记载", "全书没有这个对象", "书里有这对象"):
                         if mark in body:
                             ask["verdict_text"] = mark

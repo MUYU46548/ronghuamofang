@@ -69,7 +69,7 @@ def main():
         check("P1c 能 import read_source_text", False, e)
         read_source_text = None
 
-    real = Path(r"E:/图书馆/资源库/文字类/PDF版/光尘.pdf")
+    real = Path(r"D:/样本书/文字类/PDF版/样稿.pdf")
     if read_source_text and real.exists():
         ok, text, err = read_source_text(real)
         n = hanzi(text) if ok else 0
@@ -84,7 +84,7 @@ def main():
         print("  [SKIP] 找不到真实 PDF，跳过实读判据（%s）" % real)
 
     print("\n--- P2 扫描件：不许静默成空，也不许假装成篇 ---")
-    scan = Path(r"E:/图书馆/资源库/扫描件/幻境设定集2025-上册.pdf")
+    scan = Path(r"D:/样本书/扫描件/样例设定集-上册.pdf")
     if read_source_text and scan.exists():
         ok2, text2, err2 = read_source_text(scan)
         n2 = hanzi(text2) if ok2 else 0

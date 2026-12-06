@@ -27,10 +27,23 @@ const isElectron = !!window.mofangAPI;
 async function load() {
   loading.value = true;
   err.value = "";
-  const r = await props.api("/about");
-  loading.value = false;
-  if (r.status === 200 && r.data?.ok) info.value = r.data;
-  else err.value = humanError(r, "");
+  try {
+    // 2026-12-06：原来只有 `await props.api(...)` —— 后端没起/请求挂着时，
+    // 这个 Promise 永远不 settle，界面就永远停在“读取中…”，用户以为弹窗坏了。
+    // 现在给 8 秒上限，并把失败原因说清楚（不是“未知错误”）。
+    const r = await Promise.race([
+      props.api("/about"),
+      new Promise((_resolve, reject) =>
+        setTimeout(() => reject(new Error("8 秒内没有响应")), 8000)),
+    ]);
+    if (r && r.status === 200 && r.data?.ok) info.value = r.data;
+    else err.value = humanError(r || {}, "");
+  } catch (e) {
+    err.value = "读不到运行信息（" + (e?.message || e) + "）—— 看右下角是不是“未连接”，"
+      + "或桌面端/后台服务没起";
+  } finally {
+    loading.value = false;
+  }
   // Electron 侧信息（可选）：打包版能拿到真实 Electron 版本与用户数据目录
   if (window.mofangAPI?.appAbout) {
     try {

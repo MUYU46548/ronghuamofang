@@ -41,7 +41,7 @@ def make_home(bundled=True, plugin=True, version="0.3.0", releases=None,
     tmp = Path(tempfile.mkdtemp(prefix="dsh_diag_"))
     prof = tmp / "profiles" / "desktop"
     (prof).mkdir(parents=True, exist_ok=True)
-    deps = {name: "link:E:/CODE/CangKu/dsh-novelforge"} if plugin else {}
+    deps = {name: "link:/opt/dsh-novelforge"} if plugin else {}
     (prof / "package.json").write_text(json.dumps({
         "dependencies": deps,
         "dsh": {"profile": {"bundles": ([name] if bundled else []) + ["dsh-fangcun"]}},

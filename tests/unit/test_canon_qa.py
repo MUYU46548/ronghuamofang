@@ -3,7 +3,7 @@
 
 用户 2026-12-06 的原话：
 
-> “我现在在绒花墨坊问‘荣安堂的专属移动战舰叫什么？是什么时候首次被提及的？
+> “我现在在绒花墨坊问‘灯枢堂的专属移动战舰叫什么？是什么时候首次被提及的？
 > 原作中有没有记载过交付日期？’，它大概会炸，而且在小说里都是乱写的，会和既往设定冲突。”
 
 本用例守五件事：
@@ -52,7 +52,7 @@ SETTING = {
         {"name": "岑渡", "role": "引航员", "traits": ["寡言"], "snippet": "认得每一道暗礁"},
     ],
     "world": {"locations": [{"name": "灰闸口", "description": "退潮才露出来的旧闸"}],
-              "factions": [{"name": "荣安堂", "description": "以船运起家的旧商号"}],
+              "factions": [{"name": "灯枢堂", "description": "以船运起家的旧商号"}],
               "items": [], "magic_system": []},
     "plot_fragments": [],
     "timeline": [],
@@ -71,15 +71,15 @@ def main():
     print("== 1. 原文写了名字与日期 ==")
     root = base_root()
     w(root, "data/chapters/refined/01.md",
-      "第一章\n\n荣安堂的船队靠上灰闸口，岑渡在船头记水位。\n")
+      "第一章\n\n灯枢堂的船队靠上灰闸口，岑渡在船头记水位。\n")
     w(root, "data/chapters/refined/02.md",
-      "第二章\n\n荣安堂那艘专属移动战舰泊在闸外，舰身漆成灰白。\n")
+      "第二章\n\n灯枢堂那艘专属移动战舰泊在闸外，舰身漆成灰白。\n")
     w(root, "data/chapters/refined/03.md",
-      "第三章\n\n荣安堂的“灰隼”号战舰首次下水，交付日期定在秋分。\n")
-    d = ask("荣安堂的专属移动战舰叫什么？是什么时候首次被提及的？原作中有没有记载过交付日期？",
+      "第三章\n\n灯枢堂的“灰隼”号战舰首次下水，交付日期定在秋分。\n")
+    d = ask("灯枢堂的专属移动战舰叫什么？是什么时候首次被提及的？原作中有没有记载过交付日期？",
             root=root)
     print("    verdict=%s subject=%s mentions=%s" % (d["verdict"], d["subject"], d["mention_count"]))
-    check("认出了对象 荣安堂", d["subject"] == "荣安堂", d["subject"])
+    check("认出了对象 灯枢堂", d["subject"] == "灯枢堂", d["subject"])
     check("总判定为有记载", d["verdict"] in (GROUNDED, PARTIAL), d["verdict"])
     kinds = {f["type"]: f for f in d["findings"]}
     print("    子问题：", [(k, v["status"]) for k, v in kinds.items()])
@@ -101,10 +101,10 @@ def main():
     print("== 2. 提到过但没写名字 ==")
     root2 = base_root()
     w(root2, "data/chapters/refined/01.md",
-      "第一章\n\n荣安堂的船队靠岸。\n")
+      "第一章\n\n灯枢堂的船队靠岸。\n")
     w(root2, "data/chapters/refined/02.md",
-      "第二章\n\n荣安堂那艘专属移动战舰泊在闸外，舰身漆成灰白。\n")
-    d2 = ask("荣安堂的专属移动战舰叫什么？", root=root2)
+      "第二章\n\n灯枢堂那艘专属移动战舰泊在闸外，舰身漆成灰白。\n")
+    d2 = ask("灯枢堂的专属移动战舰叫什么？", root=root2)
     f2 = d2["findings"][0]
     print("    status=%s answer=%s" % (f2["status"], f2["answer"][:60]))
     check("“叫什么”不编名字：判为没写",
@@ -116,10 +116,10 @@ def main():
     print("== 3. 书上没有交付日期 ==")
     root3 = base_root()
     w(root3, "data/chapters/refined/02.md",
-      "第二章\n\n荣安堂那艘专属移动战舰泊在闸外。\n")
+      "第二章\n\n灯枢堂那艘专属移动战舰泊在闸外。\n")
     w(root3, "data/chapters/refined/04.md",
       "第四章\n\n码头工头抱怨过别的货船交付太慢。\n")   # “交付”出现，但不是这艘舰
-    d3 = ask("荣安堂的专属移动战舰有没有记载过交付日期？", root=root3)
+    d3 = ask("灯枢堂的专属移动战舰有没有记载过交付日期？", root=root3)
     f3 = d3["findings"][0]
     print("    status=%s answer=%s note=%s" % (f3["status"], f3["answer"][:50],
                                                (f3.get("note") or "")[:50]))
@@ -131,7 +131,7 @@ def main():
     # ---------- 4. 全书没有这个对象 ----------
     print("== 4. 全书没有这个对象 ==")
     root4 = base_root()
-    w(root4, "data/chapters/refined/01.md", "第一章\n\n荣安堂的船队靠岸。\n")
+    w(root4, "data/chapters/refined/01.md", "第一章\n\n灯枢堂的船队靠岸。\n")
     d4 = ask("苍梧号的舰长是谁？", root=root4)
     print("    verdict=%s subject=%s" % (d4["verdict"], d4["subject"]))
     check("判为全书没有", d4["verdict"] == NOT_FOUND, d4["verdict"])
@@ -144,7 +144,7 @@ def main():
     print("== 5. 正文有、设定集没有 ==")
     root5 = base_root()
     w(root5, "data/chapters/refined/01.md",
-      "第一章\n\n白鹭号停在外港，荣安堂的人在卸货。\n")
+      "第一章\n\n白鹭号停在外港，灯枢堂的人在卸货。\n")
     d5 = ask("白鹭号", root=root5)
     print("    subject=%s notes=%s" % (d5["subject"], d5["notes"]))
     check("把这个专名认出来了（正文里出现）", d5["subject"] == "白鹭号", d5["subject"])
@@ -154,7 +154,7 @@ def main():
     # ---------- 6. 没有正文时不许装成通过 ----------
     print("== 6. 没有正文 ==")
     root6 = base_root()
-    d6 = ask("荣安堂的移动战舰叫什么？", root=root6)
+    d6 = ask("灯枢堂的移动战舰叫什么？", root=root6)
     print("    verdict=%s headline=%s" % (d6["verdict"], d6["headline"]))
     check("无正文时明说没东西可查", "没有正文" in " ".join(d6["notes"]) or "没东西可查" in d6["headline"],
           d6["notes"])
@@ -164,15 +164,15 @@ def main():
     print("== 7. CLI ==")
     root7 = base_root()
     w(root7, "data/chapters/refined/03.md",
-      "第三章\n\n荣安堂的“灰隼”号战舰首次下水。\n")
+      "第三章\n\n灯枢堂的“灰隼”号战舰首次下水。\n")
     c = subprocess.run([sys.executable, str(REPO / "scripts" / "nfctl.py"),
-                        "--root", str(root7), "ask", "荣安堂的战舰叫什么？", "--json"],
+                        "--root", str(root7), "ask", "灯枢堂的战舰叫什么？", "--json"],
                        capture_output=True, text=True, encoding="utf-8")
     print("    rc=%s" % c.returncode)
     check("CLI 退出码 0（有据可查）", c.returncode == 0, c.returncode)
     try:
         payload = json.loads(c.stdout)
-        ok_json = payload.get("subject") == "荣安堂" and payload.get("findings")
+        ok_json = payload.get("subject") == "灯枢堂" and payload.get("findings")
     except Exception as e:                                  # noqa: BLE001
         payload, ok_json = {}, False
         print("    JSON 解析失败：%s / %s" % (e, c.stdout[:200]))
@@ -188,14 +188,14 @@ def main():
     from utils.canon_qa import entity_drift, render_entity_drift
     root8 = base_root()
     w(root8, "data/chapters/refined/01.md",
-      "第一章\n\n荣安堂的船队靠上灰闸口，岑渡在船头记水位。\n")
+      "第一章\n\n灯枢堂的船队靠上灰闸口，岑渡在船头记水位。\n")
     w(root8, "data/chapters/refined/02.md",
       "第二章\n\n“灰隼”号战舰泊在闸外，白鹭号跟在后面。\n")
     d8 = entity_drift(root=root8)
     names8 = {it["name"] for it in d8["found"]}
     print("    verdict=%s found=%s" % (d8["verdict"], sorted(names8)))
-    check("已登记的名字不报（荣安堂/岑渡/灰闸口）",
-          not ({"荣安堂", "岑渡", "灰闸口"} & names8), sorted(names8))
+    check("已登记的名字不报（灯枢堂/岑渡/灰闸口）",
+          not ({"灯枢堂", "岑渡", "灰闸口"} & names8), sorted(names8))
     check("正文里冒出来的新名字要报（灰隼号/白鹭号）",
           {"灰隼号", "白鹭号"} <= names8, sorted(names8))
     check("每条都带首见的章/行/原句",
@@ -203,6 +203,22 @@ def main():
               for it in d8["found"]))
     check("判为 unregistered（能当闸）", d8["verdict"] == "unregistered", d8["verdict"])
     check("报告里给出处置口径（补设定或改名）", "补进设定集" in render_entity_drift(d8))
+
+    # ---------- 8b. 空工作区：不许说“全书没有这个对象” ----------
+    # 2026-12-06 作者实测打回：空工作区里问“某某和某某什么关系”，界面答
+    # “全书没有这个对象” —— 读起来像“这本书没写”，实际是“这里根本没有这本书”。
+    print("== 8b. 空工作区（没有正文也没有设定集）==")
+    import tempfile as _tf
+    with _tf.TemporaryDirectory() as _td:
+        bare = Path(_td)
+        d = ask("某某和某某是什么关系？", root=bare)
+        print("    verdict=%s headline=%s" % (d["verdict"], d["headline"][:60]))
+        check("判为 no_book（不是 not_found）", d["verdict"] == "no_book", d["verdict"])
+        check("话里点明“没有这本书”", "没有这本书" in d["headline"], d["headline"])
+        check("带回工作区与 has_text/has_setting（界面要显示在查哪本书）",
+              d.get("root") and d.get("has_text") is False
+              and d.get("has_setting") is False, (d.get("root"), d.get("has_text")))
+        check("no_book 时不编“书里没写”", "书里" not in d["headline"], d["headline"])
 
     # ---------- 9. HTTP 端点（不经进程，直接调域模块） ----------
     print("== 9. HTTP 域模块 ==")
@@ -219,9 +235,9 @@ def main():
     old_root = api_mod.ROOT
     try:
         api_mod.ROOT = root8
-        rc, payload = dom_cq.handle_canon_ask(_H({"q": ["荣安堂的船队第一次出现在哪一章？"]}))
+        rc, payload = dom_cq.handle_canon_ask(_H({"q": ["灯枢堂的船队第一次出现在哪一章？"]}))
         check("/canon/ask 返回 200 且认出了对象",
-              rc == 200 and payload.get("subject") == "荣安堂", (rc, str(payload)[:120]))
+              rc == 200 and payload.get("subject") == "灯枢堂", (rc, str(payload)[:120]))
         rc2, payload2 = dom_cq.handle_canon_entities(_H({}))
         check("/canon/entities 返回 200 且列出未登记名",
               rc2 == 200 and any(it["name"] == "白鹭号" for it in payload2.get("found") or []),

@@ -104,7 +104,7 @@ def call(fn, *args):
     # ⚠ ES module 的 import **不接受** `E:/xxx` 这种裸盘符路径
     #   （node 报 ERR_UNSUPPORTED_ESM_URL_SCHEME）。必须转成 file:// URL。
     #   2026-12-02 实测踩到：36 条判据全挂在这一点上，看起来像"布局逻辑全坏"。
-    nav_url = NAV.as_uri()          # → file:///E:/CODE/.../navLayout.js
+    nav_url = NAV.as_uri()          # → file:///…/navLayout.js
     runner = RUNNER % nav_url
     p = subprocess.run([NODE, "--input-type=module", "-e", runner,
                         json.dumps({"fn": fn, "args": list(args)}, ensure_ascii=False)],

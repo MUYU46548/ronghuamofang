@@ -405,11 +405,15 @@ function getWorkspaceSource() {
 //     现给测试子进程本轮专用 TMPDIR/TEMP/TMP，跑完整棵删除（69 个文件一行未改）；
 //     ② `nfctl test --pattern` 不再崩 —— render_test_results 假定 errors 元素都是 dict，
 //     窄跑路径会塞字符串，实测 AttributeError 让"只跑某个用例"完全不可用。
-const SEED_VERSION = 104;  // 0.10.0 → 考据问答 / 专名对账 / 成品标点闸（2026-12-06）：payload 实质变更，必须刷新已装工作区 ——
-                           //   · scripts/utils/canon_qa.py、nf_api_domains/canon_qa.py、nf_api_domains/rewrite_audit.py（新文件）
-                           //   · scripts/utils/punct_fix.py、scripts/utils/docx_punct.py（新文件）+ scripts/stage7_convert.py
+const SEED_VERSION = 105;  // 0.10.1 → 设定查询四处修复（2026-12-06 当天打回）：payload 实质变更 ——
+                           //   · scripts/utils/canon_qa.py：空工作区判 no_book（原来答“全书没有这个对象”，误导）
+                           //   · scripts/nfctl.py：发版闸补上 leak_scan
+                           //   · console/src/AskBookPanel.vue：改名“设定查询”、删写死示例、显示在查哪本书
+                           //   · console/src/AboutDialog.vue：8 秒上限 + 失败原因（原来永远“读取中…”）
+                           // 历史：0.10.0 → 104（考据问答 / 专名对账 / 成品标点闸）——
+                           //   · scripts/utils/canon_qa.py、nf_api_domains/canon_qa.py、nf_api_domains/rewrite_audit.py
+                           //   · scripts/utils/punct_fix.py、scripts/utils/docx_punct.py + scripts/stage7_convert.py
                            //   · scripts/utils/text_norm.py（嵌套直角引号按层级配对）
-                           //   · scripts/nfctl.py / nf_api.py / nf_mcp_stdio_bridge.py / stage4_writing.py / config/system.yaml
                            // 历史：0.9.18 → 103（流水线页外观收口）——
                            //   · scripts/nf_api_domains/selftest.py：体检“书名与章数”缺哪项说哪项。
                            //   · scripts/nf_api_domains/discuss_thread.py：/discuss/read 支持书级
