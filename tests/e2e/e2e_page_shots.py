@@ -405,6 +405,21 @@ def main():
                 drift["error"] = "%s: %s" % (type(exc).__name__, exc)
             measure["pages"]["story_entity_drift"] = drift
 
+            # ---------- 写作讨论（D-305 S1 独立页签，验它真的在） ----------
+            try:
+                page.click("nav.tabs button:has-text('写作讨论')")
+                page.wait_for_timeout(1200)
+                body = page.inner_text("body")
+                measure["pages"]["discuss_book"] = {
+                    "has_head": "写作讨论" in body,
+                    "has_panel": "讨论" in body,
+                    "cards": page.evaluate(JS_CARDS),
+                    "overflow": page.evaluate(JS_OVERFLOW),
+                }
+                shoot(page, out_dir, "discuss_book_1280_top")
+            except Exception as exc:                           # noqa: BLE001
+                measure["pages"]["discuss_book"] = {"error": "%s: %s" % (type(exc).__name__, exc)}
+
             # ---------- 对话框关闭钮（预算弹窗，真打开再量） ----------
             page.click("nav.tabs button:has-text('流水线')")
             page.wait_for_timeout(900)
