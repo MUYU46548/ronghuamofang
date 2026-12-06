@@ -3,7 +3,7 @@
 
 守六件事：
 
-1. 每条命中都带「文件 + 条目 + 原句」—— 没原句的命中等于让人自己去猜；
+1. 每条命中都带“文件 + 条目 + 原句”—— 没原句的命中等于让人自己去猜；
 2. 同名条目跨文件说法不一要报（设定集 vs 素材卡）；
 3. 时间线倒序 / 章数对不上 / 卷弧断档 → 硬矛盾（退出码 1）；
 4. 空字段、只有名字、疑似陌生的人地 → 报出来但只是“要看一眼”；
@@ -246,9 +246,9 @@ def main():
     w(root, "data/outline/chapters/02.md", chapter_md(2, people="黎野、白鸦"))
     d = collect(root)
     hit = [f for f in d["findings"] if f["check"] == "outline.unknown_person"]
-    check("「白鸦」被点名（疑似）", bool(hit) and any("白鸦" in f["detail"] for f in hit),
+    check("“白鸦”被点名（疑似）", bool(hit) and any("白鸦" in f["detail"] for f in hit),
           [f["detail"] for f in hit])
-    check("原句是「涉及角色」那一行",
+    check("原句是“涉及角色”那一行",
           bool(hit) and "涉及角色" in hit[0]["quote"], hit and hit[0]["quote"])
     check("只是 warn，不算硬矛盾", all(f["severity"] == "warn" for f in hit))
     td.cleanup()
@@ -262,9 +262,9 @@ def main():
     ]))
     d = collect(root)
     hit = [f for f in d["findings"] if f["check"] == "outline.unknown_place"]
-    check("「陌上城」被点名", any("陌上城" in f["detail"] for f in hit),
+    check("“陌上城”被点名", any("陌上城" in f["detail"] for f in hit),
           [f["detail"] for f in hit])
-    check("已有地名「灰堤」不误报", not any("灰堤" in f["detail"] for f in hit),
+    check("已有地名“灰堤”不误报", not any("灰堤" in f["detail"] for f in hit),
           [f["detail"] for f in hit])
     td.cleanup()
 
