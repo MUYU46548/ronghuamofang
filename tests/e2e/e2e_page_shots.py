@@ -388,6 +388,23 @@ def main():
                     ask["error"] = "%s: %s" % (type(exc).__name__, exc)
             measure["pages"]["story_ask"] = ask
 
+            # ---------- 正文专名对账：真扫一次 ----------
+            drift = {"ran": False}
+            try:
+                btn = page.locator("button:has-text('扫一遍')")
+                if btn.count():
+                    btn.first.scroll_into_view_if_needed()
+                    btn.first.click()
+                    page.wait_for_timeout(1500)
+                    body = page.inner_text("body")
+                    drift["ran"] = "未登记" in body
+                    drift["reports_new_name"] = "灰隼号" in body
+                    drift["shows_line"] = "首见" in body and "原句" in body
+                    shoot(page, out_dir, "story_entity_drift")
+            except Exception as exc:                           # noqa: BLE001
+                drift["error"] = "%s: %s" % (type(exc).__name__, exc)
+            measure["pages"]["story_entity_drift"] = drift
+
             # ---------- 对话框关闭钮（预算弹窗，真打开再量） ----------
             page.click("nav.tabs button:has-text('流水线')")
             page.wait_for_timeout(900)

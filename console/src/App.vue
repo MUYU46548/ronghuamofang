@@ -41,6 +41,7 @@ import SettingClosurePanel from "./SettingClosurePanel.vue";
 // 存量库整理（2026-12-05）：盘点 / 候选 / 导出。命令行同源，界面只是入口。
 import VaultOrganizePanel from "./VaultOrganizePanel.vue";
 import AskBookPanel from "./AskBookPanel.vue";
+import EntityDriftPanel from "./EntityDriftPanel.vue";
 import ParagraphPoolPanel from "./ParagraphPoolPanel.vue";
 import SettingVersionsPanel from "./SettingVersionsPanel.vue";
 import SettingStalePanel from "./SettingStalePanel.vue";
@@ -7508,6 +7509,9 @@ onUnmounted(() => {
       <!-- 问这本书（2026-12-06）：作者问“荣安堂的移动战舰叫什么、有没有记载交付日期”，
            原来只能得到编出来的答案。这里只回原文里写没写过，带章/行/原句。 -->
       <AskBookPanel :api="api" />
+      <!-- 正文专名对账（2026-12-06）：正文自己冒出来的名字要当场看见，
+           否则“写着写着和既往设定冲突”就永远只能事后靠人翻。 -->
+      <EntityDriftPanel :api="api" />
       <!-- 设定引用核对（M10，2026-11-04）：改完章之后，哪些设定条目该复查 -->
       <SettingStalePanel :api="api" @say="say" />
       <SettingClosurePanel @say="say" />
