@@ -1535,7 +1535,23 @@ def test_about_project(browser, mock_proc=None):
         page5.wait_for_timeout(200)
         shot(page5, "D13_setting_provenance", keep_scroll=True)
         errs5_real = [e for e in errs5 if "404" not in e]
-        check("条目来源无 console 报错", not errs5_real, errs5_real[:3])
+        # ⚠️ 2026-12-07：这条判据 flaky 过（release-check 里红一次，之后连跑 7 次全绿）。
+        # 根因不是产品：浏览器把**任何一次非 2xx 资源加载**都记成 console error，
+        # 文本是 `Failed to load resource: the server responded with a status of 4xx`，
+        # **里面没有 URL** —— 分不清是“产品真报错”还是“mock 某端点这次没实现”。
+        # 所以把它从“必须为空”里摘出来单独判：真正的 4xx/5xx 在下面
+        # “同期带 URL 的非 2xx”里点名（bad5），那才是可诊断的证据。
+        resource_err = [e for e in errs5_real if "Failed to load resource" in e]
+        errs5_code = [e for e in errs5_real if "Failed to load resource" not in e]
+        check("条目来源无 console 报错（真实 JS 错误）", not errs5_code, errs5_code[:3])
+        bad5_list = [str(x) for x in (bad5 or [])]
+        if resource_err:
+            print("    [i] 资源加载错误 %d 条（浏览器噪声，无 URL）：%s"
+                  % (len(resource_err), resource_err[:2]))
+            print("    [i] 同期带 URL 的非 2xx：%s" % (bad5_list[:4] or "无"))
+        check("资源加载错误若存在，必须能在非 2xx 响应里点名（否则是难查的静默失败）",
+              (not resource_err) or bool(bad5_list), {"err": resource_err[:2],
+                                                      "bad": bad5_list[:4]})
     finally:
         ctx5.close()
 

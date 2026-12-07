@@ -788,6 +788,29 @@ class Handler(BaseHTTPRequestHandler):
         # 为什么要 mock 这一段：审稿页的“结构指标”块在**老口径**下会显示
         # “口径表缺 J16–J21”并露出“补齐口径表”按钮；定位按钮才出现。
         # 形状照 `nf_api_domains/runtime.py` 的 handle_review_structure_locate。
+        # ---- 2026-12-07：补两块**一直被 404 挡住**的端点 ----
+        # 它们不是这轮新加的，而是 ux 验收里 `/setting/impact` 与 `/config/vault`
+        # 一直在 404；浏览器把每次非 2xx 记成 console error，
+        # 于是“条目来源无 console 报错”那条判据**随机变红**（实测 8 次里红 1 次）。
+        # 修在 mock 里，而不是继续往判据里加排除条件 —— 排除条件只是在掩埋证据。
+        if p == "/config/vault":
+            # 形状照 nf_api_domains/project.py 的 _vault_info()
+            return self._send(200, {
+                "ok": True, "path": "", "configured": False, "source": "none",
+                "default": "", "local_override": "", "system_value": "",
+                "field": "obsidian.vault_path",
+                "exists": False, "is_dir": False, "md_count": 0,
+                "truncated": False, "looks_like_obsidian": False,
+                "note": "mock：没绑库（这一段只看形状，不看有没有库）",
+            })
+        if p == "/setting/impact":
+            # 形状照 utils/setting_impact.status()：checked=False 表示**没算过**，
+            # 不是“全都对得上”（这个区别是那块面板的整个意义）。
+            return self._send(200, {
+                "checked": False,
+                "reason": "mock：还没有基线（阶段 5 没跑过）",
+                "baseline_at": None, "stale": [], "missing": [], "chapters": 0,
+            })
         if p == "/review/structure/locate":
             return self._send(200, {
                 "ok": True, "exists": True, "caliber_version": 3,
