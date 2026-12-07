@@ -22,13 +22,14 @@
 import { computed, onMounted, ref } from "vue";
 import UiButton from "./components/ui/UiButton.vue";
 import UiEmptyState from "./components/ui/UiEmptyState.vue";
+import UiDialog from "./components/ui/UiDialog.vue";
 
 const props = defineProps({
   api: { type: Function, required: true },
   // 设定集是否有未保存修改（App 的 settingDirty）—— 有就不许同步
   settingDirty: { type: Boolean, default: false },
 });
-const emit = defineEmits(["say", "merged", "goto-settings"]);
+const emit = defineEmits(["say", "merged", "manage-vaults"]);
 
 const loading = ref(false);
 const busy = ref(false);
@@ -37,6 +38,10 @@ const info = ref(null);          // GET /config/vault
 const list = ref({ items: [], model: "multi", active_count: 0 });
 const selPath = ref("");
 const result = ref(null);        // POST /setting/vault_merge 的回执
+// 同步是**改盘上设定集**的动作（作者 2026-12-07 第 4 条：“这到底是什么高危操作？”）：
+// 它一次会新增/补空多条设定，改名撞车只报不自动改。所以点下去先弹应用内确认框，
+// 把“会动什么、备份在哪、怎么退”摆在眼前，再真跑。
+const confirmOpen = ref(false);
 
 const others = computed(() => (list.value.items || []).filter((it) => !it.current && it.exists));
 const current = computed(() => (list.value.items || []).find((it) => it.current) || null);
@@ -96,8 +101,15 @@ async function switchVault() {
   }
 }
 
+/** 点“从库同步”→ 先问一次（同步会改盘上设定集，不是只看一眼）。 */
+function askSync() {
+  if (busy.value || props.settingDirty) return;
+  confirmOpen.value = true;
+}
+
 async function sync() {
   if (busy.value || props.settingDirty) return;
+  confirmOpen.value = false;
   busy.value = true;
   err.value = "";
   result.value = null;
@@ -127,7 +139,13 @@ onMounted(reload);
       <h3>设定库</h3>
       <span class="spacer"></span>
       <UiButton :disabled="loading || busy" @click="reload">刷新</UiButton>
-      <UiButton @click="$emit('goto-settings')">管理我的库</UiButton>
+      <!-- 2026-12-07（作者第 3 条：“管理我的库点下去打不开任何管理界面，而是跳到设置
+           里的无关界面”）：旧实现只换到设置页，而设置**默认停在“引擎与模型”** ——
+           库列表在“风格与提示词”那页最下面。于是用户落在无关的一页上，自然以为按钮坏了。
+           现在同时把设置页的**分类**指到那一页（manage-vaults 由 App 处理）。 -->
+      <UiButton :disabled="loading"
+                title="去设置里管理库列表（路径 / 换库 / 五类目录 / 排除项）"
+                @click="$emit('manage-vaults')">管理我的库</UiButton>
     </div>
     <div class="meta" style="margin: 0 0 8px;">
       绑定的库只读参与写作；换书 / 新建书可以从它把设定带进来。
@@ -140,7 +158,7 @@ onMounted(reload);
         换书 / 新建书也能<b>从库里补设定</b>，不用每本重新导一遍。
       </p>
       <div class="mt-3 flex items-center justify-center gap-2 flex-wrap">
-        <UiButton variant="primary" @click="$emit('goto-settings')">去设置里绑定</UiButton>
+        <UiButton variant="primary" @click="$emit('manage-vaults')">去设置里绑定</UiButton>
         <template v-if="others.length">
           <span class="meta">或直接选一个已登记的库：</span>
           <select v-model="selPath" class="model-select" style="max-width: 320px">
@@ -173,8 +191,8 @@ onMounted(reload);
         </select>
         <UiButton v-if="others.length" :disabled="!canSwitch" @click="switchVault">换库</UiButton>
         <UiButton variant="primary" :disabled="busy || settingDirty" :title="settingDirty
-          ? '设定集有未保存修改：先保存或点“刷新”放弃，再从库同步' : '把库里缺的设定补进来（有值的不动，冲突只列）'"
-          @click="sync">
+          ? '设定集有未保存修改：先保存或点“刷新”放弃，再从库同步' : '把库里缺的设定补进来（有值的不动，冲突只列）—— 点下去会先问一次'"
+          @click="askSync">
           {{ busy ? "同步中…" : "从库同步（合并）" }}
         </UiButton>
         <span class="meta">缺的补、有值不动、冲突只报；时间线与剧情碎片不动</span>
@@ -220,5 +238,29 @@ onMounted(reload);
       </div>
       <div v-if="result.backup" class="meta break-all">合并前的设定集已备份：{{ short(result.backup) }}</div>
     </div>
+
+    <!-- 同步的二次确认（2026-12-07，作者第 4 条：“这到底是什么高危操作？是否有二次确认？”）
+         它确实会改盘上的设定集：新增条目、给空字段补值。不改的是有值的字段与
+         plot_fragments / timeline，而且写前自动备份 —— 这三句必须在他点之前说清，
+         而不是事后在回执里才出现。 -->
+    <UiDialog v-model="confirmOpen" title="从设定库同步（合并）到这本书？" width="560px">
+      <div class="flex flex-col gap-2 text-[length:var(--fs-ui)]">
+        <p style="margin: 0">会改：<b>盘上的设定集</b>（<code>data/setting/setting.json</code>）。</p>
+        <ul style="margin: 0 0 0 18px; padding: 0; line-height: 1.7;">
+          <li>库里<b>有、本书没有</b>的条目 → 新增进来</li>
+          <li>本书有这条但<b>字段空着</b>的 → 用库里的值补空</li>
+          <li>两边<b>都有值且不一样</b>的 → 只列出分歧，<b>不自动改</b></li>
+          <li>时间线、剧情碎片 → <b>不动</b>；标了“不可违逆”的条目 → 跳过</li>
+        </ul>
+        <p style="margin: 0">不会改：你的库本身（只读，一个文件都不写）。</p>
+        <p style="margin: 0" class="meta">
+          写之前会自动备份一份设定集，回执里给路径；想退回就恢复那个备份。
+        </p>
+      </div>
+      <template #footer>
+        <UiButton @click="confirmOpen = false">取消</UiButton>
+        <UiButton variant="primary" :disabled="busy" @click="sync">确认同步</UiButton>
+      </template>
+    </UiDialog>
   </section>
 </template>

@@ -4055,6 +4055,29 @@ function gotoProjectTab() {
   say("→ 项目（新建 / 归档 / 恢复）");
 }
 
+/** 设定库条上的“管理我的库” → 设置页的**风格与提示词**分类，并滚到库那一块。
+ *
+ *  2026-12-07（作者第 3 条：“点下去打不开任何管理界面，而是跳转到设置中的无关界面”）。
+ *  库列表（路径 / 换库 / 我的库 / 五类目录 / 排除项）一直住在那一页，
+ *  但旧实现只 `switchTab('settings')` —— 设置默认停在“引擎与模型”，
+ *  于是用户看到的是一页跟库无关的配置，以为按钮坏了。
+ *
+ *  ⚠️ 只切分类还不够：那一页最上面是“文体 / 风格笔记 / 提示词模板”，
+ *  “库在哪”要往下滚好几屏 —— 那不还是“跳到了无关的地方”。所以切完再
+ *  `scrollIntoView` 到 `.vault-path-box`（等一帧，让 v-show 先落下来）。
+ *  只指分类、不新造第二个入口（与 SettingVaultBar 顶部的提示同一处）。 */
+function gotoVaultManagement() {
+  selectSettingsTab("prompt");     // 这一页每次进都会重扫库列表（见 selectSettingsTab）
+  switchTab("settings");
+  say("→ 设置 · 风格与提示词：库路径 / 我的库 / 五类目录都在这里");
+  nextTick(() => {
+    const el = document.querySelector(".vault-path-box");
+    if (el && typeof el.scrollIntoView === "function") {
+      el.scrollIntoView({ block: "center", behavior: "smooth" });
+    }
+  });
+}
+
 function openNewProject() {
   newProjectOpen.value = true;
 }
@@ -7503,7 +7526,7 @@ onUnmounted(() => {
     <section v-if="tab === 'story'" data-f="story-vault">
       <SettingVaultBar :api="api" :setting-dirty="settingDirty" @say="say"
                        @merged="loadSetting(true)"
-                       @goto-settings="switchTab('settings')" />
+                       @manage-vaults="gotoVaultManagement" />
     </section>
 
     <section v-if="tab === 'story' && settingData" class="card">

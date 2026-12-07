@@ -1341,7 +1341,7 @@ onUnmounted(() => {
                      :key="'j-' + w.item.rule_id + '-' + w.item.sentence"
                      class="ce-mark-item ce-mark-judge flex gap-2 items-baseline flex-wrap mt-1.5 pt-1.5 border-[color:color-mix(in_srgb,_var(--accent)_35%,_transparent)]">
                   <span class="ce-mark-para text-[12px] text-[color:var(--muted)]">第 {{ i + 1 }} 段</span>
-                  <span class="ce-mark-rule text-[12px] font-semibold text-[color:var(--accent)] whitespace-nowrap">{{ w.item.rule_name }}</span>
+                  <span class="ce-mark-rule text-[12px] font-semibold text-[color:var(--accent-ink)] whitespace-nowrap">{{ w.item.rule_name }}</span>
                   <span class="ce-mark-text flex-1 min-w-[160px] text-[color:var(--ink)]">{{ w.item.why || w.item.sentence }}</span>
                 </div>
                 <div v-if="marks[i].some((x) => x.kind === 'judge')" class="ce-mark-foot mt-1.5 text-[12px] text-[color:var(--muted)]">

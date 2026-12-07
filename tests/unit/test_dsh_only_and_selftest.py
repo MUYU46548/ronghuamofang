@@ -133,6 +133,36 @@ try:
     it_desk = [it for it in pf_desk["items"] if it["key"] == "profile"][0]
     check("D4g desktop 档必须红（命令行调不通）",
           it_desk["ok"] is False and it_desk["level"] == "block", it_desk)
+
+    # D4h（2026-12-07，作者第 7 条：“重新建了个项目，试跑章节还是跑不了”）：
+    # 书名/章数住在 project.yaml 的 book 块里，**不在 system.yaml**。旧实现只读
+    # system.yaml 的 book → 恒空 → 这项永远红 → 按钮永远灰，而界面说“还没填书名”。
+    # 这条用**两个显式入参**验，不靠 monkeypatch load_all（那只能证明“传进去的用了”）。
+    BOOK = {"name": "雾港纪", "chapters": 12}
+    pf_book = S.build_preflight({"engine": "dsh", "dsh": {"profile": "headless"}},
+                                {"book": BOOK})
+    it_book = [it for it in pf_book["items"] if it["key"] == "book"][0]
+    check("D4h 书名/章数取自 project.yaml 的 book 块（不再恒红）",
+          it_book["ok"] is True and "12" in it_book["detail"], it_book)
+    # 反证：占位名仍然红，且点名“去项目页本书信息里填”（把用户指到真入口）
+    pf_ph = S.build_preflight({"engine": "dsh"}, {"book": {"name": "示例书名（待填写）",
+                                                          "chapters": 12}})
+    it_ph = [it for it in pf_ph["items"] if it["key"] == "book"][0]
+    check("D4i 占位书名仍判红，并指到项目 → 本书信息",
+          it_ph["ok"] is False and "本书信息" in it_ph["detail"], it_ph)
+    # 撞了章的提示也要跟着改口（别再让用户去找那个一次性向导）。
+    # 必须把前置阶段置成完成，否则 hint 被“先跑完阶段 1-3”抢先 —— 那条也是对的，
+    # 但它证明不了“书名缺失时把用户指到对的地方”。
+    _orig_prog = S._read_progress
+    S._read_progress = lambda: {"stages": {str(n): {"status": "done"} for n in (1, 2, 3)}}
+    try:
+        pf_ph2 = S.build_preflight({"engine": "dsh"}, {"book": {"name": "示例书名（待填写）",
+                                                               "chapters": 12}})
+    finally:
+        S._read_progress = _orig_prog
+    check("D4j 书名缺失时的提示不再指向初始化向导",
+          "初始化向导" not in pf_ph2["hint"] and "本书信息" in pf_ph2["hint"],
+          pf_ph2["hint"])
 finally:
     api.load_all = _orig_load
 

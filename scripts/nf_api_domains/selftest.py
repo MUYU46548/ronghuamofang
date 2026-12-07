@@ -120,13 +120,27 @@ def _dsh_probe(cfg):
         return False, "block", msg + "；启动失败：" + str(e)[:120]
 
 
-def build_preflight(cfg=None):
-    """体检清单。`can_run` = 所有 block 级项目都通过。"""
-    if cfg is None:
+def build_preflight(cfg=None, proj=None):
+    """体检清单。`can_run` = 所有 block 级项目都通过。
+
+    ⚠️ 2026-12-07（作者实测“建了新项目、填了书名，试写还是灰的”）：
+    书名与章数住在 `config/project.yaml` 的 `book` 块，**不在 `system.yaml`**。
+    旧实现只取 `load_all()[0]`（= system.yaml），于是 `book` 恒为空 → 这项永远红 →
+    “试写一章”永远点不动，而界面上写的是“还没填书名、章数”（其实填了）。
+    这就是“重新建了项目还是跑不了”的真根因。判据：`tests/unit/test_dsh_only_and_selftest.py` D4h。
+    """
+    if cfg is None or proj is None:
         try:
-            cfg = api.load_all()[0]
+            # 真实 `load_all()` 回 (cfg, proj)；老测试桩可能回三元组 —— 按索引取，
+            # 别用解包（解包遇到 3 元组会 ValueError，把体检整条打成 500）。
+            data = api.load_all()
+            cfg2 = (data[0] if data else {}) or {}
+            proj2 = (data[1] if len(data) > 1 else {}) or {}
+            cfg = cfg if cfg is not None else cfg2
+            proj = proj if proj is not None else proj2
         except Exception:                                    # noqa: BLE001
-            cfg = {}
+            cfg = cfg or {}
+            proj = proj or {}
     prog = _read_progress()
     items = []
 
@@ -177,19 +191,29 @@ def build_preflight(cfg=None):
                              "改成 headless 才能跑")})
 
     # ⑤ 书与素材
-    book = ((cfg or {}).get("book") or {})
+    # 书名/章数只在 project.yaml 的 book 块里（2026-12-07 修：此前误读 system.yaml，
+    # 于是“填了书名也永远说没填”，试写按钮永远灰）。
+    book = ((proj or {}).get("book") or {}) if isinstance(proj, dict) else {}
+    if not book:
+        book = ((cfg or {}).get("book") or {} if isinstance(cfg, dict) else {})
     name = str(book.get("name") or "").strip()
     total = int(book.get("chapters") or 0)
     # 2026-12-03（作者批注“阶段是否准”）：原来两项缺一项都说“书名和章数”，
     # 而章数其实已经有值 —— 说清到底缺哪个，用户才知道去补什么。
+    # 占位名判据与 `utils/preflight.py` 同源（“待填写 / 待定书名 / 示例书名”都算没起名）。
+    try:
+        from utils.preflight import PLACEHOLDER_MARKS as _PH
+    except Exception:                                        # noqa: BLE001
+        _PH = ("待填写", "待定书名", "示例书名")
     missing_book = []
-    if not name or name == "示例书名（待填写）":
+    if not name or any(m in name for m in _PH):
         missing_book.append("书名")
     if total <= 0:
         missing_book.append("章数")
     if missing_book:
         items.append({"key": "book", "label": "书名与章数", "ok": False, "level": "block",
-                      "detail": "还没填%s —— 启动时的初始化向导里填" % "、".join(missing_book)})
+                      "detail": "还没填%s —— 到“项目”页的“本书信息”里填（随时可改）"
+                                % "、".join(missing_book)})
     else:
         items.append({"key": "book", "label": "书名与章数", "ok": True, "level": "block",
                       "detail": "%s · %d 章" % (name, total)})
@@ -219,10 +243,8 @@ def build_preflight(cfg=None):
     can_run = all(it["ok"] for it in items if it["level"] == "block")
     if missing:
         hint = "先跑完阶段 1-3，再回来试写。"
-    elif total <= 0:
-        # 别把“没填章数”说成“全书都写完了”：界面上两者都是“点了没反应”，
-        # 但原因和下一步完全不同（2026-11-24，e2e 截图里真看到过这句错话）。
-        hint = "先把书名和章数填上（项目页或启动时的初始化向导）。"
+    elif missing_book:
+        hint = "先把%s填上（“项目”页 →“本书信息”，随时可改）。" % "、".join(missing_book)
     elif nxt is None:
         hint = "全书都写完了，没有可试写的章；要重写某一章请去“章节”页。"
     elif not can_run:

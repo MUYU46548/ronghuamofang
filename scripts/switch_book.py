@@ -61,7 +61,12 @@ ROOT_ITEMS = ["config", "materials", "output"]
 # 应用级配置：描述"这台机器怎么跑"（引擎/模型/预算/vault 路径），本质**不随书变**。
 # 归档时仍存进书档（便于回溯"当时用的哪套配置"），但会立刻复制一份回工作区 ——
 # 不复制的话，归档动作一完成工作区就缺 config/system.yaml，界面直接起不来。
-APP_LEVEL_KEEP = ("system.yaml", "system.local.yaml")
+#
+# `license_ack.json`（2026-12-07，作者第 6 条：“每次建项目都弹免责声明”）：
+# 许可确认记录以前跟着 config/ 一起被归档走，于是**每新建一本书就丢一次同意**，
+# 免责声明再弹一遍 —— 而作者的原话是“世界上所有软件都是第一次启动或者有更新才弹一次”。
+# 它是“这台机器上这个人同意了”，不是“这本书同意了”，所以必须留在工作区。
+APP_LEVEL_KEEP = ("system.yaml", "system.local.yaml", "license_ack.json")
 
 # `data/state/` 下的**工作区级**文件：随工作区走、不随书走（API 审计台账 /
 # 数据迁移版本戳 / 模型列表缓存 / 出厂标记）。全新工作区里它们就已存在 ——
@@ -237,7 +242,8 @@ def _archive_root_items(dest):
             # language / style_reference）不动 —— 那些描述"怎么写"，不是"写哪本"。
             pcfg.set_book_fields({"name": PLACEHOLDER_BOOK, "genre": "",
                                   "chapters": 3, "author": "", "user_outline": "",
-                                  "style_notes": "", "style": ""})
+                                  "style_notes": "", "style": ""},
+                                 allow_placeholder=True)
             kept.append("project.yaml（骨架：book 值已清空）")
         except Exception as e:                            # noqa: BLE001
             kept.append("project.yaml（骨架清空失败，保留原值：" + str(e)[:40] + "）")

@@ -275,7 +275,7 @@ onMounted(() => { loadLS(); load(); });
               <div v-for="ln in current.lines" :key="ln.no" class="line flex cursor-pointer gap-2 rounded-md px-1.5 py-1 hover:bg-[color:var(--bg)]"
                    :class="checked[current.name]?.[ln.no] ? 'bg-[color:var(--bg)]' : ''"
                    @click="toggleLine(current.name, ln.no)">
-                <span class="box mt-0.5 h-[15px] w-[15px] flex-none rounded border border-[color:var(--accent)] text-center text-xs leading-[14px] text-[color:var(--accent)]">{{ checked[current.name]?.[ln.no] ? "✓" : "" }}</span>
+                <span class="box mt-0.5 h-[15px] w-[15px] flex-none rounded border border-[color:var(--accent)] text-center text-xs leading-[14px] text-[color:var(--accent-ink)]">{{ checked[current.name]?.[ln.no] ? "✓" : "" }}</span>
                 <span class="line-no w-5 flex-none text-right text-xs text-[color:var(--muted)]">{{ ln.no }}</span>
                 <span class="line-text break-all">{{ ln.text }}</span>
               </div>

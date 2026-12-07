@@ -217,7 +217,7 @@ onMounted(() => { /* 不自动加载：用户填了章号才有意义 */ });
              class="fr-cand cursor-pointer rounded-lg border border-[color:var(--border)] px-3 py-2.5 transition-[border-color,background-color] duration-150 hover:border-[color:var(--accent)]" :class="chosenIdx === i ? 'border-[color:var(--accent)] bg-[color:var(--accent-soft)]' : ''"
              @click="pick(i)">
           <div class="fr-cand-head mb-1.5 flex items-baseline gap-2.5">
-            <span class="fr-cand-no text-[13px] font-semibold text-[color:var(--accent)]">候选 {{ i + 1 }}</span>
+            <span class="fr-cand-no text-[13px] font-semibold text-[color:var(--accent-ink)]">候选 {{ i + 1 }}</span>
             <span v-if="c.why" class="fr-cand-why text-[13px] text-[color:var(--muted)]">{{ c.why }}</span>
           </div>
           <div class="fr-cand-text whitespace-pre-wrap text-[13px] leading-[1.7]">{{ c.text }}</div>

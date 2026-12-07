@@ -105,7 +105,7 @@
               {{ s.anchor && s.anchor.ok !== false && typeof s.anchor.index === 'number'
                  ? "第 " + (s.anchor.index + 1) + " 段" : "（定位不到）" }}
             </span>
-            <span v-if="s.target && s.target.quote" class="sug-quote text-[color:var(--accent)]">
+            <span v-if="s.target && s.target.quote" class="sug-quote text-[color:var(--accent-ink)]">
               “{{ truncate(s.target.quote, 36) }}”
             </span>
             <span class="muted">{{ truncate(s.why, 80) }}</span>

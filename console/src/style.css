@@ -70,11 +70,24 @@
   --ink-warn: #8f6b33;
   --ink-mute: #5b5f72;
   --ink-accent: #6f5fa8;
+  /* 强调色**当文字**时用的那一档（2026-12-07，暗色目检 e2e_dark_sweep 抓出来的）。
+     --accent 是给“色块/描边”用的中间调：压在卡片底上只有 2.2~4.3:1，
+     当正文色根本读不清（浅色主题 1.6~2.9:1，最糟的是药丸标签）。
+     两条分工（**别再混用**）：
+       · 色块、描边、进度条 → var(--accent)
+       · 文字（含药丸里的字）→ var(--accent-ink)
+     --chip-ink 是“药丸底（--accent-soft）上”的字，比 accent-ink 还要深一档。 */
+  --accent-ink: #797099;
+  --chip-ink: #514a66;
 }
 :root.theme-dark {
   --bg: #1a1b2e;
   --ink: #d8d9e8;
-  --muted: #8a8fa8;
+  /* 2026-12-07：暗色目检实测原值在几处底色上都不够正文的 4.5:1
+     （卡片勉强 4.66、控件底 4.18、被选中的引擎卡 3.35 —— 深色下看着“糊”就是它）。
+     现在这档：卡片 6.75 / 控件底 6.05 / 选中态 4.62 / 药丸底 4.23（药丸里的字
+     另有 --chip-ink 管，不靠它）。 */
+  --muted: #a8aec4;
   --accent: #7c83d4;
   --accent-strong: #696fb4;
   --accent-soft: #3d4278;
@@ -94,6 +107,12 @@
   --ink-warn: #d9b878;
   --ink-mute: #a3a8bd;
   --ink-accent: #b3b9ec;
+  /* 强调色当文字的两档（同上面 :root 的说明）。暗色下 --accent 是中低饱和的中间调：
+     压卡片 4.29、压药丸底 2.69 —— 当正文色根本读不清，所以文字要走这两档。
+     取值按**控件底**算的，不是按卡片底：同一个按钮会出现在两种底上，
+     按更暗的那个定才不会在控件里掉到 4.0 以下。 */
+  --accent-ink: #8a91e0;
+  --chip-ink: #b6bbec;
   --shadow: 0 8px 32px rgba(0, 0, 0, 0.30);
   --shadow-up: 0 -8px 28px rgba(0, 0, 0, 0.36);
   --radius: 14px;
@@ -116,6 +135,8 @@
   --ok: #7fae8f;
   --warn: #c9a26a;
   --bad: #c47f7f;
+  --accent-ink: #9d6876;
+  --chip-ink: #774e5a;
 }
 :root.theme-blue {
   --bg: #eef4fb;
@@ -132,6 +153,8 @@
   --ok: #7fae8f;
   --warn: #c9a26a;
   --bad: #c47f7f;
+  --accent-ink: #58799b;
+  --chip-ink: #445d78;
 }
 :root.theme-green {
   --bg: #f0f5f1;
@@ -148,6 +171,8 @@
   --ok: #6ba87e;
   --warn: #c9a26a;
   --bad: #c47f7f;
+  --accent-ink: #5e7d69;
+  --chip-ink: #4c6555;
 }
 :root.theme-orange {
   --bg: #fdf6ee;
@@ -164,6 +189,8 @@
   --ok: #7fae8f;
   --warn: #c9a26a;
   --bad: #c47f7f;
+  --accent-ink: #9d6b38;
+  --chip-ink: #7b542c;
 }
 :root.theme-gray {
   --bg: #f5f5f7;
@@ -180,6 +207,8 @@
   --ok: #7fae8f;
   --warn: #c9a26a;
   --bad: #c47f7f;
+  --accent-ink: #75757d;
+  --chip-ink: #5b5b61;
 }
 
 /* ========== ABC 三套暗色主题 ========== */
@@ -211,6 +240,8 @@
   --ok: #5cb88e;
   --warn: #d4a85c;
   --bad: #d47c7c;
+  --accent-ink: #5a8fd4;
+  --chip-ink: #7ba5dd;
 }
 :root.theme-night-green {
   --bg: #0f1a14;
@@ -240,6 +271,8 @@
   --ok: #5cb88e;
   --warn: #d4a85c;
   --bad: #d47c7c;
+  --accent-ink: #5cb88a;
+  --chip-ink: #5cb88a;
 }
 :root.theme-night-warm {
   --bg: #1a1a1e;
@@ -269,6 +302,8 @@
   --ok: #6bbd8e;
   --warn: #d4a85c;
   --bad: #d47c7c;
+  --accent-ink: #b8a08a;
+  --chip-ink: #b8a08a;
 }
 * { box-sizing: border-box; }
 
@@ -663,7 +698,7 @@ body {
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 /* 全局“下一步”：描边强调，不填充。一屏只留一个实心主按钮（页面自己的主操作）。 */
-.next-inline .next-cta { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+.next-inline .next-cta { border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
 .next-inline .next-cta:hover { background: var(--accent); color: #fff; }
 .agent-mode-badge {
   /* 2026-11-11：原来是 position:absolute 钉在右上角 + 橙色底 + 白字 + 呼吸动画，
@@ -841,7 +876,7 @@ body {
   width: 26px; height: 26px; border-radius: 8px; flex: none;
   /* 2026-11-28（F5）：浅底 --accent-soft 配 #fff = 亮色主题下白字近乎看不见
      （对比度 1.x:1，不报错、截图也不明显）。浅底配同族深字。 */
-  background: var(--accent-soft); color: var(--accent); font-weight: 700;
+  background: var(--accent-soft); color: var(--chip-ink); font-weight: 700;
   display: grid; place-items: center; font-size: 13px;
 }
 .stage-name { font-weight: 600; }
@@ -863,7 +898,7 @@ body {
 }
 .scope-input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 .running-hint {
-  margin-top: 10px; font-size: 13px; color: var(--accent);
+  margin-top: 10px; font-size: 13px; color: var(--accent-ink);
   background: rgba(155, 143, 196, 0.1); border-radius: 8px; padding: 6px 10px;
 }
 
@@ -961,14 +996,14 @@ body {
      改成与同屏 .ob-count 同一族：--accent-soft 底 + --accent 字。
      这两个变量在 10 套主题里都有定义（--ink-accent 只有 5 套有，不能用）。 */
   background: var(--accent-soft);
-  color: var(--accent); font-weight: 700; margin-top: 2px;
+  color: var(--chip-ink); font-weight: 700; margin-top: 2px;
 }
 .ob-next { flex: 1; min-width: 200px; }
 .ob-next-title { font-size: 13px; }
 .ob-count {
   margin-left: 10px; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums;
   padding: 1px 8px; border-radius: 999px;
-  background: var(--accent-soft); color: var(--accent);
+  background: var(--accent-soft); color: var(--chip-ink);
 }
 .ob-next-how { color: var(--muted); font-size: 13px; margin-top: 2px; line-height: 1.5; }
 .ob-bar { height: 3px; background: var(--bg); border-radius: 999px; margin-top: 10px; overflow: hidden; }
@@ -994,7 +1029,7 @@ body {
   padding: 2px 8px; border-radius: 999px; vertical-align: 1px;
   /* 2026-11-28（F5）：同上，徽标不抢强调色实心；"该你了"用浅底 + 强调色字。 */
   background: var(--accent-soft);
-  color: var(--accent);
+  color: var(--accent-ink);
   box-shadow: 0 1px 3px rgba(0, 0, 0, .18);
 }
 .ob-step-ev { font-size: 12px; color: var(--muted); margin-top: 1px; }
@@ -1002,7 +1037,7 @@ body {
    Ctrl+K 命令面板 / 使用手册 / 去接入），同一列参差 = 看着像没排过版。
    统一最小宽度并居中，长短不一的字也在同一条右边界上。 */
 .ob-step > button { min-width: 88px; justify-content: center; flex: none; }
-.ob-step-how { font-size: 12px; margin-top: 3px; color: var(--accent); }
+.ob-step-how { font-size: 12px; margin-top: 3px; color: var(--accent-ink); }
 .ob-err { color: var(--bad); font-size: 12px; margin-top: 6px; }
 /* 状态说明不占按钮位（2026-11-21）：排在按钮行里但独占一行 */
 .note-full { flex-basis: 100%; margin-top: 4px; }
@@ -1219,7 +1254,7 @@ body {
 
 .mini:disabled { opacity: 0.45; cursor: not-allowed; }
 .mini:disabled:hover { border-color: var(--border); color: var(--ink); }
-.mini:hover { border-color: var(--accent); color: var(--accent); }
+.mini:hover { border-color: var(--accent); color: var(--accent-ink); }
 .mini.primary { background: var(--accent-strong); border-color: var(--accent-strong); color: #fff; }
 
 /* 选中态（2026-11-08，0.9.1 验收第 14 条）。
@@ -1348,7 +1383,7 @@ body {
 }
 .run-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); animation: pulse 1.2s infinite; }
 @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.3; } }
-.run-pct { font-weight: 700; color: var(--accent); }
+.run-pct { font-weight: 700; color: var(--accent-ink); }
 
 /* 预算暂停横幅 */
 .budget-banner {
@@ -1519,7 +1554,7 @@ body {
   background: rgba(155, 143, 196, 0.06);
 }
 .stream-job-id { font-size: 12px; color: var(--muted); font-family: Consolas, monospace; }
-.stream-cost { font-size: 13px; font-weight: 700; color: var(--accent); margin-right: 8px; }
+.stream-cost { font-size: 13px; font-weight: 700; color: var(--accent-ink); margin-right: 8px; }
 .stream-body {
   flex: 1; overflow: auto; margin: 0; padding: 12px 16px;
   font-size: 13px; line-height: 1.7; white-space: pre-wrap; word-break: break-word;
@@ -1699,7 +1734,7 @@ body {
   font-size: 12px; color: var(--muted); margin-top: 3px;
 }
 /* 每版“它凭什么”一句（2026-11-05）：小一号、强调色，跟指标行分开但不抢眼 */
-.ov-multi-why { font-size: 12px; color: var(--accent); margin-top: 4px; line-height: 1.5; }
+.ov-multi-why { font-size: 12px; color: var(--accent-ink); margin-top: 4px; line-height: 1.5; }
 .ov-multi-head { display: flex; align-items: center; gap: 8px; }
 /* 开局方案卡片：字段名 + 内容；“代价”单独用警示色左边线，让取舍一眼可见 */
 .ov-var-body { font-size: 13px; line-height: 1.72; margin: 8px 0 10px; }
@@ -1792,7 +1827,7 @@ body {
 .ov-opt-tag {
   flex: none; font-size: 12px; padding: 1px 6px; border-radius: 5px;
   /* 2026-11-28（F5）：同 .stage-no —— 浅底不能配白字。 */
-  background: var(--accent-soft); color: var(--accent);
+  background: var(--accent-soft); color: var(--chip-ink);
 }
 .ov-opt-tag.plan { background: var(--ok); }
 .ov-opt-target { flex: 1; min-width: 90px; word-break: break-word; }
@@ -2291,7 +2326,7 @@ body {
 .fq-title { font-weight: 600; color: var(--ink); font-size: var(--fs-ui); }
 .fq-tip { color: var(--muted); font-size: 12px; }
 .fq-count {
-  font-size: 12px; color: var(--accent); background: var(--accent-soft);
+  font-size: 12px; color: var(--accent-ink); background: var(--accent-soft);
   border-radius: 999px; padding: 2px 8px; font-weight: 600;
 }
 .fq-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
@@ -2331,14 +2366,14 @@ body {
   padding: 2px 6px; border-radius: 6px; border: 1px solid var(--border);
   background: var(--field); color: var(--ink); font-size: 12px;
 }
-.sp-count { font-size: 12px; color: var(--accent); font-weight: 600; }
+.sp-count { font-size: 12px; color: var(--accent-ink); font-weight: 600; }
 .fq-div { width: 1px; height: 26px; background: var(--border); margin: 0 2px; }
 /* 自动跑下拉（2026-12-03 第三版）：一枚按钮 + 菜单项副标题，
    替代“两个按钮并排、下面再挂一行灰字”。 */
 .fq-auto-menu { position: relative; }
 .fq-auto-menu > summary { list-style: none; cursor: pointer; }
 .fq-auto-menu > summary::-webkit-details-marker { display: none; }
-.fq-auto-menu[open] > summary { border-color: var(--accent); color: var(--accent); }
+.fq-auto-menu[open] > summary { border-color: var(--accent); color: var(--accent-ink); }
 .fq-menu-idle { opacity: 0.5; }
 .fq-menu {
   position: absolute; right: 0; top: calc(100% + 6px); z-index: 40;
@@ -2364,7 +2399,7 @@ body {
 }
 .pill-btn:hover { filter: brightness(0.96); }
 /* 行内动作：不跟页面主按钮（⏎ 执行下一步）抢位置，用描边强调 */
-.fq-run { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+.fq-run { border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
 .fq-run:hover:not(:disabled) { background: var(--accent); border-color: var(--accent); color: #fff; }
 
 /* 每章字数（2026-11-03）：流水线页的常驻入口，不用去设置页找。 */
@@ -2584,7 +2619,7 @@ kbd {
   border-radius: 10px; cursor: pointer; text-align: left;
 }
 .brand-btn:hover { background: rgba(155, 143, 196, 0.12); }
-.brand-btn:hover .brand-name { color: var(--accent); }
+.brand-btn:hover .brand-name { color: var(--accent-ink); }
 .brand-sub-btn {
   /* 2026-12-06：实测 68×17 —— 触达下限 28×28 的判据下是唯一“点不中”的常态控件。
      改成行内弹性盒 + min-height 28，文字位置不变，只把热区撑到合规。 */
@@ -2592,7 +2627,7 @@ kbd {
   border: none; background: transparent; padding: 0 4px;
   font-size: 13px; color: var(--muted); cursor: pointer; text-align: left; margin-left: -2px;
 }
-.brand-sub-btn:hover { color: var(--accent); text-decoration: underline; }
+.brand-sub-btn:hover { color: var(--accent-ink); text-decoration: underline; }
 
 /* ---- 新建项目向导 ---- */
 .wiz-steps { display: flex; align-items: center; gap: 8px; margin: 6px 0 14px; }
@@ -2705,7 +2740,7 @@ kbd {
   transition: background 0.2s;
 }
 .next-action-bar:hover { background: var(--field-hover); }
-.next-action-bar .na-icon { color: var(--accent); font-size: 14px; }
+.next-action-bar .na-icon { color: var(--accent-ink); font-size: 14px; }
 .next-action-bar .na-label { font-weight: 600; font-size: 13px; }
 .next-action-bar .na-hint { color: var(--muted-foreground); font-size: 13px; }
 .next-action-bar .spacer { flex: 1; }
@@ -2937,8 +2972,8 @@ kbd {
   flex: 1 1 240px; text-align: left; background: none; border: 0;
   color: var(--ink); font: inherit; cursor: pointer; padding: 2px 0;
 }
-.seg-toggle:hover { color: var(--accent); }
-.seg-id { display: inline-block; min-width: 36px; font-weight: 600; color: var(--accent); }
+.seg-toggle:hover { color: var(--accent-ink); }
+.seg-id { display: inline-block; min-width: 36px; font-weight: 600; color: var(--accent-ink); }
 .seg-text {
   flex: 1 0 100%; max-height: 360px; overflow: auto;
   white-space: pre-wrap; word-break: break-word;
@@ -3049,6 +3084,10 @@ kbd {
   padding: 2px 9px;
 }
 .eng-desc { font-size: 13px; color: var(--muted); line-height: 1.65; }
+/* 被选中的那张卡底色是 --field-on（--accent 的 26% 压上去），比卡片更亮一档，
+   --muted 在它上面只有 4.23:1 —— 这行说明字是“要读的正文”，不是装饰，
+   所以跟着底色往亮走一档（--ink-accent 在这块底上 5.07:1）。 */
+.eng-card.on .eng-desc { color: var(--ink-accent); }
 .eng-tags { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 2px; }
 .eng-tags span {
   font-size: 12px;
@@ -3755,7 +3794,7 @@ kbd {
   color: var(--muted); font-size: 12px; overflow: hidden;
   text-overflow: ellipsis; white-space: nowrap; min-width: 0;
 }
-.st-ok-toggle { margin-left: auto; flex: none; font-size: 12px; color: var(--accent); }
+.st-ok-toggle { margin-left: auto; flex: none; font-size: 12px; color: var(--accent-ink); }
 .st-row-ok { opacity: 0.85; }
 .st-empty-bad { color: var(--bad); }
 .st-act { display: flex; align-items: center; gap: 10px; margin-top: 10px; flex-wrap: wrap; }

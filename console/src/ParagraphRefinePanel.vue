@@ -404,7 +404,7 @@ onMounted(() => {
 /** 任务结果状态给出底色与文字色（原来由 .job-result.ok/.running/.failed 承担）。 */
 function jobClass(st) {
   if (st === "ok") return "bg-[rgba(127,196,127,0.1)] text-[color:var(--ok)]";
-  if (st === "running") return "bg-[rgba(155,143,196,0.1)] text-[color:var(--accent)]";
+  if (st === "running") return "bg-[rgba(155,143,196,0.1)] text-[color:var(--accent-ink)]";
   return "bg-[rgba(196,127,127,0.1)] text-[color:var(--bad)]";
 }
 </script>
@@ -463,7 +463,7 @@ function jobClass(st) {
           <span>第 {{ chapterN }} 章 · 全文视图</span>
           <span class="head-hint text-[13px] text-[color:var(--muted)]">选中文本 → 自动识别段落 → 点击浮动按钮选中</span>
           <div class="batch-bar ml-auto flex items-center gap-1.5 text-[13px]" v-if="multiSelectedParas.length > 0">
-            <span class="batch-count font-semibold text-[color:var(--accent)]">已选 {{ multiSelectedParas.length }} 段</span>
+            <span class="batch-count font-semibold text-[color:var(--accent-ink)]">已选 {{ multiSelectedParas.length }} 段</span>
             <UiButton @click="clearMultiSelect">清空</UiButton>
             <UiButton variant="primary"  :disabled="running || !feedback.trim() || selfEngine"
                     :title="selfEngine ? SELF_HINT : '勾选的每一段都直接改正文并立刻生效（逐段备份，可在段落历史回退）'"
@@ -492,7 +492,7 @@ function jobClass(st) {
               @change="toggleMultiSelect(p.index)"
               title="勾选后一次改多段（每段都直接写进正文、各自备份）"
             />
-            <span class="para-index-tag flex-[0_0_28px] text-xs font-bold text-[color:var(--accent)]">#{{ p.index }}</span>
+            <span class="para-index-tag flex-[0_0_28px] text-xs font-bold text-[color:var(--accent-ink)]">#{{ p.index }}</span>
             <span class="para-content flex-1 whitespace-pre-wrap">{{ p.text }}</span>
           </p>
 
@@ -522,7 +522,7 @@ function jobClass(st) {
           :class="selectedPara === p.index ? 'border-l-[3px] border-l-[color:var(--accent)] bg-[rgba(155,143,196,0.12)]' : ''"
           @click="selectPara(p.index)"
         >
-          <span class="para-index flex-[0_0_28px] font-bold text-[color:var(--accent)]">#{{ p.index }}</span>
+          <span class="para-index flex-[0_0_28px] font-bold text-[color:var(--accent-ink)]">#{{ p.index }}</span>
           <span class="para-text-preview flex-1 overflow-hidden text-ellipsis whitespace-nowrap text-[color:var(--ink)]">{{ truncate(p.text, 80) }}</span>
           <span class="para-chars flex-[0_0_40px] text-right text-xs text-[color:var(--muted)]">{{ p.chars }} 字</span>
         </div>
@@ -534,7 +534,7 @@ function jobClass(st) {
         </div>
         <div v-else class="editor-content">
           <div class="editor-section mb-3.5">
-            <div class="editor-section-head mb-1.5 flex items-center text-[13px] font-semibold text-[color:var(--accent)]">
+            <div class="editor-section-head mb-1.5 flex items-center text-[13px] font-semibold text-[color:var(--accent-ink)]">
               <span>目标段落 #{{ selectedPara }}（{{ paragraphs[selectedPara]?.chars }} 字）</span>
               <div class="section-actions ml-auto flex gap-1.5">
                 <UiButton variant="primary"  @click="startManual"
@@ -612,7 +612,7 @@ function jobClass(st) {
             <div v-if="paraHistory.length === 0" class="history-empty p-2.5 text-center text-[13px] text-[color:var(--muted)]">暂无历史</div>
             <div v-for="h in paraHistory" :key="h.id" class="history-item mb-1.5 rounded-md border border-[color:var(--border)] bg-[color:var(--card)] p-2">
               <div class="history-meta mb-1 flex items-center gap-2 text-xs">
-                <span class="history-id font-bold text-[color:var(--accent)]">h{{ h.id }}</span>
+                <span class="history-id font-bold text-[color:var(--accent-ink)]">h{{ h.id }}</span>
                 <span class="history-time text-[color:var(--muted)]">{{ h.timestamp }}</span>
                 <span class="history-chars ml-auto text-[color:var(--muted)]">{{ h.original_chars }}->{{ h.rewritten_chars }} 字</span>
                 <UiButton @click="restoreFromHistory(h.id)">回退到此</UiButton>

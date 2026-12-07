@@ -79,6 +79,14 @@ def main():
             rc7, p7 = dom.handle_book_fields_set(_H(), {"name": "雾港纪·上部"})
             check("可以改第二次", rc7 == 200 and p7["current"]["name"] == "雾港纪·上部",
                   p7["current"]["name"])
+
+            # 占位名不是书名（2026-12-07 事故：书名真叫 `示例书名（待填写）` 整个项目废掉）
+            for bad in ("示例书名（待填写）", "待定书名", "我的书（待填写）"):
+                rcb, pb = dom.handle_book_fields_set(_H(), {"name": bad})
+                check("占位名 400：%s" % bad, rcb == 400 and not pb.get("ok"),
+                      (rcb, str(pb)[:120]))
+            after = dom.handle_book_fields_get(_H())[1]["current"]["name"]
+            check("被拒后盘上书名没被改坏", after == "雾港纪·上部", after)
         finally:
             api_mod.ROOT = old
 

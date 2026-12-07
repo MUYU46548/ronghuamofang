@@ -620,7 +620,7 @@ onMounted(loadReport);
         <div v-for="p in third.pending" :key="p.id" class="judge-third-item border-t border-[color:var(--border)] px-0 py-1 first:border-t-0">
           <div class="judge-defect-row flex cursor-pointer gap-2.5 border-0 px-0.5 py-1.5 text-[13px] hover:bg-[color:var(--field-hover)]" @click="focusPara(p.paragraph_index)">
             <span class="judge-para whitespace-nowrap text-[color:var(--muted)]">第 {{ p.paragraph_index }} 段</span>
-            <span class="judge-rule whitespace-nowrap text-[color:var(--accent)]">{{ p.feeling }}</span>
+            <span class="judge-rule whitespace-nowrap text-[color:var(--accent-ink)]">{{ p.feeling }}</span>
             <span class="judge-quote flex-1">“{{ p.sentence }}”</span>
           </div>
           <div class="meta judge-third-why px-0 pb-1 pl-0.5">理由：{{ p.reason }}</div>
@@ -649,7 +649,7 @@ onMounted(loadReport);
             <div class="judge-defect-row flex cursor-pointer gap-2.5 border-0 px-0.5 py-1.5 text-[13px] hover:bg-[color:var(--field-hover)]"
                  @click="openDefect = openDefect === d.id ? null : d.id; focusPara(d.paragraph_index)">
               <span class="judge-para whitespace-nowrap text-[color:var(--muted)]">第 {{ d.paragraph_index || "—" }} 段</span>
-              <span class="judge-rule whitespace-nowrap text-[color:var(--accent)]">{{ d.rule_name }}<template v-if="d.count > 1"> ×{{ d.count }}</template></span>
+              <span class="judge-rule whitespace-nowrap text-[color:var(--accent-ink)]">{{ d.rule_name }}<template v-if="d.count > 1"> ×{{ d.count }}</template></span>
               <span class="judge-quote flex-1">“{{ d.sentence }}”</span>
             </div>
             <div v-if="openDefect === d.id" class="judge-card px-0.5 pb-2.5 pt-1.5 text-[13px] leading-[1.8]">

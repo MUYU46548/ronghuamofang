@@ -45,7 +45,17 @@ MUST = True
 OPTIONAL = False
 
 #: 书名占位符：出厂模板与首启向导留下的“示例书名（待填写）”
+#: ⚠️ 作者 2026-12-07 实测：“如果书名真的是 `示例书名（待填写）`，整个项目就废掉了”。
+#: 判据只剩前面这段，**不再靠“他自己别写这个名字”**：写入端会拒收（见
+#: `utils.project_config.set_book_fields`），归档/建书端按这个名字处理（见
+#: `switch_book.PLACEHOLDER_BOOK`），四处共用这一份词表。
 PLACEHOLDER_MARKS = ("待填写", "待定书名", "示例书名")
+
+
+def is_placeholder_name(name):
+    """这个名字是不是“还没起名”（空 / 含占位词）。三处调用点共用，别再各写一份。"""
+    s = str(name or "").strip()
+    return (not s) or any(mark in s for mark in PLACEHOLDER_MARKS)
 
 #: 单章字数区间的绝对边界（与 `/config/target_words` 同口径）
 TW_MIN, TW_MAX = 500, 30000

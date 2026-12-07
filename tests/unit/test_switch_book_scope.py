@@ -60,6 +60,11 @@ def build_root(prefix="nf_sb_"):
     (root / "config").mkdir()
     (root / "config" / "system.yaml").write_text("engine: direct\n", encoding="utf-8")
     (root / "config" / "system.local.yaml").write_text("vault_path: ''\n", encoding="utf-8")
+    # 许可确认记录（2026-12-07）：它是“这台机器上这个人同意了”，不是“这本书同意了”
+    # —— 归档必须把它留在工作区，否则每换一本书就重弹一次免责声明。
+    (root / "config" / "license_ack.json").write_text(
+        json.dumps({"version": "2.0", "sha": "x", "source": "gui"}),
+        encoding="utf-8")
     (root / "config" / "project.yaml").write_text(
         "book:\n  name: 测试书\n  genre: 科幻\n  chapters: 12\n", encoding="utf-8")
     (root / "materials" / "raw").mkdir(parents=True)
@@ -227,6 +232,23 @@ def main():
               (root / "output" / "测试书_完整版.docx").exists())
         check("恢复后 config/system.yaml 未被弄丢",
               (root / "config" / "system.yaml").exists())
+
+        # ---------------- 3b. 许可确认不随书走（2026-12-07，作者第 6 条） ----------------
+        # “每次建项目都弹免责声明是刻意的设计还是 BUG？世界上所有软件都是第一次启动
+        #  或者有更新才弹一次。” —— 根因是 license_ack.json 住在 config/ 里，
+        # 跟着归档一起被搬走了，于是每换一本书就丢一次同意。
+        print("\n【3b】许可确认跟着这台机器走，不跟书走（换书不再重弹免责声明）")
+        code, out = run_switch(root, "--archive", "--force", "--yes")
+        check("再次归档返回 0", code == 0, f"exit={code}")
+        check("归档后工作区**仍有** config/license_ack.json（不随书走）",
+              (root / "config" / "license_ack.json").exists(),
+              "许可记录被归档搬走了 → 换书必重弹免责声明")
+        check("书档里仍然保留了当时那份（可回溯）",
+              (dest / "config" / "license_ack.json").exists(), str(dest))
+        # 幂等：连续归档不许把这条判据弄脏
+        check("工作区那份内容与归档前一致（逐字节）",
+              json.loads((root / "config" / "license_ack.json").read_text(encoding="utf-8"))
+              == json.loads('{"version": "2.0", "sha": "x", "source": "gui"}'))
     finally:
         shutil.rmtree(root, ignore_errors=True)
 

@@ -157,10 +157,14 @@ def _eat_old_value(lines, i, end, indent, block_scalar):
     return i
 
 
-def set_book_fields(fields, root=None):
+def set_book_fields(fields, root=None, allow_placeholder=False):
     """定向改写 config/project.yaml 的 book 块字段（保留注释与其它内容）。
 
     fields: {字段名: 值}，None 表示不修改；值里的换行按 YAML 块标量（|）渲染。
+    allow_placeholder: **只给“归档后把骨架重置成没起名状态”这条内部路径用**
+        （`switch_book._archive_root_items` 写 `PLACEHOLDER_BOOK`）。
+        用户界面（`/config/book_fields`、首启向导）永远是 False —— 名字叫占位符
+        的书不是一个可用的项目（2026-12-07 事故）。
     返回 (ok: bool, msg: str)。写后回读校验（写坏就报错，不留半成品）。
     """
     unknown = [k for k in fields if k not in BOOK_FIELDS]
@@ -171,6 +175,19 @@ def set_book_fields(fields, root=None):
         return False, "没有要修改的字段"
     if "name" in todo and not str(todo["name"]).strip():
         return False, "书名不能为空"
+    if "name" in todo and not allow_placeholder:
+        # 占位符不是书名（2026-12-07，作者实测“书名真叫 `示例书名（待填写）` 整个项目废掉”）：
+        # 让这个名字落进 project.yaml 等于把工作区永久停在“还没起名”的状态上 ——
+        # 归档/建书/预检三条路径都把它当“没有书”，用户会得到一堆互相矛盾的说法。
+        # 空名当时就拒（上一行），所以这里**只拒占位词**；要清空书名走归档骨架那条路。
+        try:
+            from utils.preflight import is_placeholder_name
+        except Exception:                                    # noqa: BLE001
+            is_placeholder_name = lambda s: not str(s).strip()  # noqa: E731
+        if is_placeholder_name(todo["name"]):
+            return False, ("“%s”是占位符，不是书名 —— 换一个真名字（例如《雾港》）。"
+                           "这个名字留给“还没起名”的工作区用，写进去之后归档/预检都会把它当成没有书。"
+                           % str(todo["name"]).strip())
     if "chapters" in todo:
         try:
             n = int(todo["chapters"])

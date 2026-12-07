@@ -277,7 +277,7 @@ onMounted(() => { if (props.open) loadExisting(); });
         <div v-for="(s, i) in samples" :key="i"
              class="bs-card min-w-[240px] flex-[1_1_0] cursor-pointer rounded-lg border border-[color:var(--border)] px-3 py-2.5 transition-[border-color,background-color] duration-150 hover:border-[color:var(--accent)]" :class="chosenIdx === i ? 'border-[color:var(--accent)] bg-[color:var(--accent-soft)]' : ''" @click="pick(i)">
           <div class="bs-card-head mb-2 flex flex-col gap-0.5">
-            <span class="bs-card-no text-[13px] font-semibold text-[color:var(--accent)]">{{ s.label || "方向 " + (i + 1) }}</span>
+            <span class="bs-card-no text-[13px] font-semibold text-[color:var(--accent-ink)]">{{ s.label || "方向 " + (i + 1) }}</span>
             <span v-if="s.why" class="bs-card-why text-[13px] text-[color:var(--muted)]">{{ s.why }}</span>
           </div>
           <div class="bs-card-text max-h-[260px] overflow-y-auto whitespace-pre-wrap pr-1 text-[13px] leading-[1.7]">

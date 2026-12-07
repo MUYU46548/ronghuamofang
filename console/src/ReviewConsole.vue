@@ -847,8 +847,8 @@ onMounted(() => { loadProducts(); });
       <!-- 章节审查发现 -->
       <section v-for="c in chapters" :key="c.n" class="card chapter-card overflow-hidden p-0">
         <div class="chapter-head flex cursor-pointer select-none items-center gap-2.5 px-4 py-3 hover:bg-[rgba(155,143,196,0.06)]" @click="toggleChapter(c.n)">
-          <span class="stage-no grid h-7 w-7 place-items-center rounded-lg bg-[color:var(--accent-soft)] text-[13px] font-bold text-[color:var(--accent)]" :class="c.findings?.length
-                  ? 'lit bg-[color:var(--accent-soft)] text-[color:var(--accent)] shadow-[inset_0_0_0_1.5px_var(--accent)]'
+          <span class="stage-no grid h-7 w-7 place-items-center rounded-lg bg-[color:var(--accent-soft)] text-[13px] font-bold text-[color:var(--accent-ink)]" :class="c.findings?.length
+                  ? 'lit bg-[color:var(--accent-soft)] text-[color:var(--accent-ink)] shadow-[inset_0_0_0_1.5px_var(--accent)]'
                   : ''">{{ c.n }}</span>
           <span class="chapter-title font-medium">第 {{ c.n }} 章</span>
           <span class="finding-count text-[13px] text-[color:var(--muted)]">{{ c.findings?.length || 0 }} 条</span>
@@ -895,7 +895,7 @@ onMounted(() => { loadProducts(); });
             <div v-if="f.comments?.length || commenting[`${c.n}_${f.id}`] || commentDraftPending(c.n, f.id)"
                  class="comment-section mt-3 rounded-lg border border-[color:var(--border)] bg-[color:var(--bg)] px-3 py-2">
               <div v-for="(cm, ci) in (f.comments || [])" :key="ci" class="comment-item border-b border-[color:var(--border)] px-0 py-1.5 text-[13px] last:border-b-0">
-                <span class="comment-user mr-2 font-semibold text-[color:var(--accent)]">{{ cm.user }}</span>
+                <span class="comment-user mr-2 font-semibold text-[color:var(--accent-ink)]">{{ cm.user }}</span>
                 <span class="comment-time text-xs text-[color:var(--muted)]">{{ cm.time }}</span>
                 <div class="comment-text mt-1 text-[color:var(--ink)]">{{ cm.text }}</div>
               </div>
@@ -925,7 +925,7 @@ onMounted(() => { loadProducts(); });
       <section v-if="batchProgress && batchProgress.status === 'running'" class="card progress-card px-4 py-3">
         <div class="progress-info mb-2 flex items-center justify-between text-[13px]">
           <span class="progress-msg text-[color:var(--ink)]">{{ batchProgress.message }}</span>
-          <span class="progress-pct font-semibold text-[color:var(--accent)]">{{ progressPct }}%</span>
+          <span class="progress-pct font-semibold text-[color:var(--accent-ink)]">{{ progressPct }}%</span>
         </div>
         <div class="progress-bar h-1.5 overflow-hidden rounded-[3px] bg-[color:var(--border)]">
           <div class="progress-fill h-full rounded-[3px] bg-[color:var(--accent)] transition-[width] duration-300 ease-out" :style="{ width: progressPct + '%' }"></div>
