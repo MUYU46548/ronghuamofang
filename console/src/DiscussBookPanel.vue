@@ -36,6 +36,7 @@ import { ref, computed, onMounted, onUnmounted, nextTick } from "vue";
 import { API } from "./apiBase.js";
 import { renderMarkdown } from "./md.js";
 import UiButton from "./components/ui/UiButton.vue";
+import BriefingPanel from "./BriefingPanel.vue";
 
 const props = defineProps({
   api: { type: Function, default: null },
@@ -410,6 +411,13 @@ const decideForm = ref({ must: "", must_not: "", voice: "", summary: "" });
 const decideOpen = ref(false);
 const specOpen = ref(false);
 
+/* 写前问询台（D-387，2026-12-07）。**入口只有这一个** ——
+   作者问卷 `0-11-0-收尾拍板-20261206` S1=C 的验收线原文：
+   “选定后入口只能有一个：不许在流水线/设置里再放第二个‘写前问询台’入口。”
+   所以它挂在本页的头部动作区，别处（流水线 / 设置 / 项目页）一律不放。 */
+const briefingOpen = ref(false);
+function openBriefing() { briefingOpen.value = true; }
+
 function toggleDecide() {
   decideOpen.value = !decideOpen.value;
   if (decideOpen.value) {
@@ -654,6 +662,11 @@ function switchTo(t) { openThread(t); }
         </span>
         <span style="flex:1"></span>
         <div class="db-head-actions">
+          <!-- 写前问询台：全站唯一入口（D-387 验收线） -->
+          <UiButton data-f="open-briefing" @click="openBriefing"
+                    title="三层 15 题，把“这本书是什么故事”先问清楚；可选项，不走也能写">
+            写前问询台
+          </UiButton>
           <UiButton v-if="cur" :disabled="busy || !messages.length" @click="compress"
                     title="把老轮次压成摘要（只动模型视图，讨论原文不改）">压缩老轮次</UiButton>
           <UiButton v-if="cur" @click="toggleDecide"
@@ -860,6 +873,10 @@ function switchTo(t) { openThread(t); }
     </aside>
 
     <div v-if="err" class="db-err">{{ err }}</div>
+
+    <!-- 写前问询台（D-387：并进写作讨论页，不新增页签） -->
+    <BriefingPanel :api="call" :open="briefingOpen" @update:open="briefingOpen = $event"
+                   @say="say" @saved="() => { loadSpec(); }" />
   </div>
 </template>
 
