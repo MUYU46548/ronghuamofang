@@ -234,8 +234,36 @@ def _backup(p, root=None):
     return str(dest)
 
 
-def _question_ids():
-    return {q["id"] for q in QUESTIONS}
+def _question_ids(genre=""):
+    """合法题号集合。**必须含题材题** —— 否则作者答了题材题，保存时被判“未知题号”。"""
+    from utils import briefing_bank as bank
+    built = bank.build(genre, QUESTIONS)
+    return {q["id"] for q in built["questions"]}
+
+
+def _all_questions(genre=""):
+    from utils import briefing_bank as bank
+    return bank.build(genre, QUESTIONS)["questions"]
+
+
+def _all_qmap(genre=""):
+    """题号 → 题目。**含题材题**（没给题材时把所有题材题都算进来）。
+
+    为什么“没给题材也全算”：作者可能换了题材后又回来看旧答案，
+    旧答案里的题材题不该因为“现在题材不一样了”就消失 —— 那等于吞数据。
+    多显示几条的代价，比静默丢掉答案小得多。
+    """
+    from utils import briefing_bank as bank
+    m = {q["id"]: q for q in QUESTIONS}
+    if genre:
+        _key, pack = bank.match_genre(genre)
+        for q in pack:
+            m.setdefault(q["id"], q)
+        return m
+    for pack in bank.GENRE_PACKS.values():
+        for q in pack:
+            m.setdefault(q["id"], q)
+    return m
 
 
 def save_spec(spec, root=None):
@@ -246,17 +274,26 @@ def save_spec(spec, root=None):
       - 每个答案的 `mode` 只能是 pick / custom / veto；
       - `pick` 的 `oid` 必须落在该题选项范围内。
     未答的题**不补默认值** —— 留白是合法状态。
+
+    ⚠️ 2026-12-07：题号校验必须**含题材题**。原来只认固定 15 条，
+    作者答了悬疑专项题再保存会被判“未知题号 q_mys_fair” —— 那是把
+    新功能直接判死。现在按“通用题 + 所有题材题”的并集校验（不猜题材：
+    任何一种题材的题号都算合法，保存时不做题材裁剪）。
     """
     if not isinstance(spec, dict):
         return False, "规格书必须是对象"
     answers = spec.get("answers") or {}
     if not isinstance(answers, dict):
         return False, "answers 必须是对象"
-    ids = _question_ids()
+    from utils import briefing_bank as bank
+    qmap = {q["id"]: q for q in QUESTIONS}
+    for pack in bank.GENRE_PACKS.values():
+        for q in pack:
+            qmap.setdefault(q["id"], q)
+    ids = set(qmap)
     unknown = [k for k in answers if k not in ids]
     if unknown:
         return False, "未知题号：%s（现有 %d 题）" % ("、".join(unknown[:4]), len(ids))
-    qmap = {q["id"]: q for q in QUESTIONS}
     for qid, a in answers.items():
         if not isinstance(a, dict):
             return False, "%s 的答案必须是对象" % qid
@@ -284,8 +321,12 @@ def save_spec(spec, root=None):
             return False, "写入后回读不一致（已留备份 %s）" % (backup or "无")
     except Exception as e:                                     # noqa: BLE001
         return False, "写入后回读失败：%s" % str(e)[:160]
+    # 总题数按**这份答案里出现的题材题 + 通用题**算 —— 固定写 len(QUESTIONS)
+    # 会让“答了 3 题 / 共 50 题”显示成“共 15 题”，作者以为漏答了。
+    _total = len(QUESTIONS) + sum(
+        1 for k in answers if k not in {q["id"] for q in QUESTIONS})
     return True, "已保存（%d 题已答 / 共 %d 题）%s" % (
-        len(answers), len(QUESTIONS), ("；旧版备份：" + backup) if backup else "")
+        len(answers), _total, ("；旧版备份：" + backup) if backup else "")
 
 
 # ---------------------------------------------------------------- 规格书 → setting.json
@@ -343,8 +384,14 @@ def _answer_text(qid, answer, qmap):
 
 
 def spec_to_markdown(spec):
-    """规格书正文（.md，人读）。**未答的题不编造**，直接写"未答"。"""
-    qmap = {q["id"]: q for q in QUESTIONS}
+    """规格书正文（.md，人读）。**未答的题不编造**，直接写"未答"。
+
+    ⚠️ 2026-12-07：题号与渲染都按**通用 + 题材**的并集 ——
+    原来只遍历固定 15 条，作者答了题材题在规格书里**一个字都不显示**（等于白答）。
+    题材取 spec["genre"]（没记就取 _meta 里的；都没有就把所有题材题都算进来，
+    宁可多显示几条，也不要静默吞掉答案）。
+    """
+    qmap = _all_qmap(spec.get("genre") or (spec.get("_meta") or {}).get("genre"))
     answers = spec.get("answers") or {}
     plan = spec.get("plan") or {}
 
@@ -365,8 +412,9 @@ def spec_to_markdown(spec):
     if isinstance(brain, dict) and brain:
         lines += _brain_section(brain)
 
+    _all = _all_qmap(spec.get("genre") or (spec.get("_meta") or {}).get("genre"))
     for layer in LAYERS:
-        qs = [q for q in QUESTIONS if q["layer"] == layer["id"]]
+        qs = [q for q in _all.values() if q["layer"] == layer["id"]]
         lines += ["## %s" % layer["name"], "",
                   "> %s" % layer["desc"], ""]
         for q in qs:
@@ -417,7 +465,7 @@ def spec_to_markdown(spec):
     lines.append("")
 
     lines += ["## 八、验收判据（每题自带）", ""]
-    for q in QUESTIONS:
+    for q in _all.values():
         if q["id"] in answers:
             lines.append("- **%s**：%s" % (q["q"], q["accept"]))
     lines.append("")
@@ -503,7 +551,7 @@ def spec_to_setting(spec):
             not_adopted.append({"title": title, "state": b.get("st"),
                                 "note": str(b.get("note") or "")})
 
-    qmap = {q["id"]: q for q in QUESTIONS}
+    qmap = _all_qmap(spec.get("genre") or (spec.get("_meta") or {}).get("genre"))
     answers = spec.get("answers") or {}
 
     return {
@@ -570,17 +618,48 @@ def apply_to_setting(spec=None, root=None):
         "world": sum(len(v) for v in setting["world"].values()),
         "fragments": len(setting["plot_fragments"]),
         "answered": len(setting["_meta"]["spec"]["answers"]),
-        "total_questions": len(QUESTIONS),
+        "total_questions": len(_all_qmap(spec.get("genre"))),
         "not_adopted": len(setting["_meta"]["spec"]["not_adopted"]),
     }
     return True, "已写入 data/setting/setting.json", stats
 
 
-def questionnaire():
-    """题面（给任何前端 / CLI / 外部 Agent 取）。"""
-    return {"layers": list(LAYERS), "questions": list(QUESTIONS),
+def questionnaire(genre="", batch=0, batch_size=0):
+    """题面（给任何前端 / CLI / 外部 Agent 取）。
+
+    ## 2026-12-07 改：按题材组装 + 分批（S2 + S3）
+
+    原来这里固定 `list(QUESTIONS)`（15 条），于是：
+      · S2“推荐 50 题 / 上限 200”落不了地（永远 15）；
+      · S3“按题材动态生成”也落不了地（悬疑与奇幻同一张卷）。
+
+    现在：通用 15 题不动（它们的三层骨架已被别的判据依赖），
+    题材题从 `briefing_bank.GENRE_PACKS` 追加。
+    `genre` 取 `book.genre`；没传就只给通用题 —— **不猜题材**。
+
+    `batch`（从 0 起）+ `batch_size` 用来分页：一次问 50 题没人答完。
+    `batch=0` 时第一批是**三层各出几题**（先让人看懂要问什么）。
+    返回里带 `batch_count` / `batch_index`，前端据此显示“第 a/b 批”。
+    """
+    from utils import briefing_bank as bank
+    built = bank.build(genre, QUESTIONS)
+    qs = built["questions"]
+    all_batches = bank.batches(qs, batch_size or bank.BATCH_SIZE)
+    idx = max(0, min(int(batch or 0), max(0, len(all_batches) - 1)))
+    shown = all_batches[idx] if all_batches else []
+    return {"layers": list(LAYERS),
+            "questions": qs,
+            "page": shown,
+            "batch_index": idx,
+            "batch_count": len(all_batches),
+            "batch_size": batch_size or bank.BATCH_SIZE,
             "talk_levels": list(TALK_LEVELS),
             "entity_buckets": dict(ENTITY_BUCKETS),
             "branch_states": list(BRANCH_STATES),
             "spec_path": str(SPEC_PATH).replace("\\", "/"),
-            "total": len(QUESTIONS)}
+            "genre": str(genre or ""),
+            "genre_key": built["genre_key"],
+            "general_count": built["general_count"],
+            "genre_count": built["genre_count"],
+            "total": built["total"],
+            "min_total": bank.MIN_TOTAL, "max_total": bank.MAX_TOTAL}

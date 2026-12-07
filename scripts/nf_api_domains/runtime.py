@@ -429,6 +429,89 @@ def handle_review_structure(h):
         return 500, {"ok": False, "error": type(e).__name__ + ": " + str(e)[:200]}
 
 
+def handle_review_structure_locate(h):
+    """结构指标**定位到段**（2026-12-07，零 token 只读）。
+
+    `GET /review/structure/locate?chapter=3`
+
+    与 `/review/structure` 的区别：那个只说“这一章越线了”，这个回答“先是哪几段”。
+    **不读缓存、每次重算** —— 作者可能刚手改过稿，缓存会给出旧答案
+    （与 `/review/three_state` 同一条纪律）。
+
+    纪律：只给证据，不给结论。不返回“这段该删”，只返回“这段贡献了多少”。
+    """
+    from utils.judge import structure as st
+    from utils.judge.locate import locate_chapter
+    try:
+        q = h._query()
+        want = (q.get("chapter") or [""])[0].strip()
+        try:
+            n = int(want) if want else None
+        except ValueError:
+            return 400, {"ok": False, "error": "chapter 必须是章号（整数）"}
+        res = st.collect(Path(api.ROOT), limit=[n] if n else None)
+        if not res.get("ok"):
+            return 200, {"ok": True, "exists": False,
+                         "hint": res.get("error") or "结构指标算不了"}
+        cdir = Path(api.ROOT) / "data" / "chapters" / "raw"
+        chapters = []
+        for c in res.get("chapters") or []:
+            p = cdir / ("%02d.md" % c["chapter"])
+            if not p.is_file() or not c.get("triggered"):
+                chapters.append({"chapter": c["chapter"], "located": [],
+                                 "reason": ("这一章没有越线项" if c.get("triggered") == []
+                                            else "找不到正文 data/chapters/raw/%02d.md" % c["chapter"])})
+                continue
+            text = p.read_text(encoding="utf-8", errors="replace")
+            chapters.append({"chapter": c["chapter"],
+                             "metrics": c["metrics"],
+                             "located": locate_chapter(text, c["triggered"])})
+        if not chapters:
+            return 200, {"ok": True, "exists": False,
+                         "hint": "盘上没有正文（data/chapters/raw 是空的）"}
+        return 200, {"ok": True, "exists": True,
+                     "caliber_version": res.get("caliber_version"),
+                     "missing_criteria": res.get("missing_criteria") or [],
+                     "chapters": chapters,
+                     "note": "只把越线项拆到段级；改不改、怎么改是作者的判断"}
+    except Exception as e:                                     # noqa: BLE001
+        return 500, {"ok": False, "error": type(e).__name__ + ": " + str(e)[:200]}
+
+
+def handle_review_structure_compare(h, body):
+    """同一章改前/改后对照（2026-12-07，零 token，只读工作区内的稿）。
+
+    `POST /review/structure/compare {before, after}` —— 两个相对路径（工作区内）。
+    回答的是**闭环**问题：“这次改动到底改好了没有”，而不是“有没有越线”。
+
+    为什么是 POST：要传两个正文内容，放 query 里会超长且难编码。
+    它**不写盘、不调模型** —— 与 `rewrite-audit` 同族（只读工具）。
+    """
+    from utils.judge import structure as st
+    from utils.judge.locate import summary as cmp_summary
+    body = body or {}
+    root = Path(api.ROOT).resolve()
+    texts = {}
+    for key in ("before", "after"):
+        rel = str(body.get(key) or "").strip()
+        if not rel:
+            return 400, {"ok": False, "error": "%s 必填（工作区内的 .md/.txt 路径）" % key}
+        p = (root / rel).resolve()
+        # 越界检查：与 `/rewrite/audit` 同一条红线（只读工作区内）
+        if root not in p.parents and p != root:
+            return 400, {"ok": False, "error": "%s 必须在工作区内：%s" % (key, rel)}
+        if not p.is_file():
+            return 400, {"ok": False, "error": "%s 找不到：%s" % (key, rel)}
+        texts[key] = p.read_text(encoding="utf-8", errors="replace")
+    try:
+        mb = st.measure(texts["before"])
+        ma = st.measure(texts["after"])
+        out = cmp_summary(mb, ma)
+        return 200, {"ok": True, "before": mb, "after": ma, **out}
+    except Exception as e:                                     # noqa: BLE001
+        return 500, {"ok": False, "error": type(e).__name__ + ": " + str(e)[:200]}
+
+
 def handle_three_state(h):
     """三份稿对照（零 token，只读盘）：原稿 → 检查稿 → 润色稿，哪一段在哪一步被删。
 
@@ -872,6 +955,8 @@ ROUTES = (
     ("GET", "/story_state", handle_story_state),
     ("GET", "/review/ledger", handle_review_ledger),
     ("GET", "/review/structure", handle_review_structure),
+    ("GET", "/review/structure/locate", handle_review_structure_locate),
+    ("POST", "/review/structure/compare", handle_review_structure_compare),
     ("GET", "/review/three_state", handle_three_state),
     ("GET", "/review/unreadable", handle_review_unreadable),
     # 章职能核查（2026-11-14）：这一章有没有兑现章大纲写的事（零 token，不给分）。

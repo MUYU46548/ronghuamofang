@@ -87,7 +87,12 @@ SPEC = {
 def case_questionnaire():
     print("\n[B1] 题面：三层 / 每题都有验收判据")
     q = B.questionnaire()
-    check("B1 共 15 题", q["total"] == 15, q["total"])
+    # 2026-12-07（S2+S3）：题量不再固定 15 —— 按题材组装，落在 [15, 200]。
+    # 判据改成查区间 + 查“15 条骨架题仍然全在”（它们的三层结构不能被推翻）。
+    check("B1 题量落在 [15, 200]", 15 <= q["total"] <= 200, q["total"])
+    check("B1 15 条骨架题仍在",
+          all(x["id"] in {y["id"] for y in q["questions"]} for x in B.QUESTIONS),
+          len(B.QUESTIONS))
     check("B1 三层齐全", [l["id"] for l in q["layers"]] == ["L1", "L2", "L3"])
     check("B1 每题都归到某一层",
           all(x["layer"] in ("L1", "L2", "L3") for x in q["questions"]))

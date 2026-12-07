@@ -1075,8 +1075,43 @@ def collect_cliche(root: Path, chapter=None, file=None, wordlist=None) -> dict:
             reps.append(rep)
         except Exception as e:                                 # noqa: BLE001
             reps.append({"chapter": n, "error": "%s: %s" % (type(e).__name__, e)})
+
+    # AI 腔**篇章层**趋势（2026-12-07）：这是另一件事，别和病灶词混成一个数。
+    # 病灶词查“某些词用多了”；篇章层查“冒号/数字这类说话习惯”。
+    # 挂在这里是因为作者只会跑一条命令 —— 让他再记一条“还有个腔调趋势”不现实。
+    density_trend = None
+    try:
+        density_trend = _ai_voice_trend(root, sorted(stems))
+    except Exception as e:                                     # noqa: BLE001
+        density_trend = {"worsening": None, "window": 3, "chapters": [],
+                         "counts": [], "text": "篇章层趋势算不了（%s: %s）"
+                                               % (type(e).__name__, str(e)[:80])}
+
     return {"chapters": reps,
-            "total_hits": sum(int(r.get("总命中次数") or 0) for r in reps)}
+            "total_hits": sum(int(r.get("总命中次数") or 0) for r in reps),
+            "ai_voice_trend": density_trend}
+
+
+def _ai_voice_trend(root: Path, stems):
+    """逐章算 `ai_voice.scan_density`，再喂给 `trend()`。
+
+    取稿优先级与病灶词一致：refined > checked > raw —— 但**只取一层**
+    （同一章三层都在时，拿最晚那层；混着取会把同一章算两遍，趋势就假了）。
+    """
+    from utils.ai_voice import scan_density, trend as _trend
+    scans, chapters = [], []
+    for n in stems:
+        text = None
+        for rel in ("data/chapters/refined", "data/chapters/checked", "data/chapters/raw"):
+            p = root / rel / ("%02d.md" % n)
+            if p.is_file():
+                text = p.read_text(encoding="utf-8", errors="replace")
+                break
+        if text is None:
+            continue
+        scans.append(scan_density(text))
+        chapters.append(n)
+    return _trend(scans, chapters)
 
 
 def render_cliche(d: dict) -> str:
@@ -1104,6 +1139,21 @@ def render_cliche(d: dict) -> str:
                         r.get("平均密度每千字", 0), top))
     if not d["chapters"]:
         lines.append("  （没有章节产物：先跑阶段 4）")
+
+    # AI 腔篇章层趋势（2026-12-07）：与病灶词**分开一段**，不让两个数混成一个。
+    # 它进的是“需人工抽样”的提示，不是合格门 —— 与项目既有纪律一致。
+    tr = d.get("ai_voice_trend") or {}
+    if tr:
+        lines.append("")
+        lines.append("AI 腔趋势（篇章层：冒号 / 数字这类说话习惯）")
+        if tr.get("chapters"):
+            pairs = " → ".join("第%s章 %s 条" % (c, n)
+                               for c, n in zip(tr.get("chapters") or [],
+                                               tr.get("counts") or []))
+            lines.append("  最近 %d 章命中：%s" % (len(tr.get("chapters") or []), pairs))
+        flag = {True: "⚠ 在恶化", False: "· 没恶化", None: "· 判不了"}.get(
+            tr.get("worsening"), "·")
+        lines.append("  %s %s" % (flag, tr.get("text") or ""))
     return "\n".join(lines)
 
 

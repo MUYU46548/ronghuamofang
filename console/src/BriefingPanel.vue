@@ -51,14 +51,26 @@ const spec = ref({ answers: {}, plan: {}, brain: {} });
 const exists = ref(false);
 const applied = ref(null);      // apply 回执
 const tab = ref("q");           // q = 答题 / preview = 看规格书
+// 分批（S2，2026-12-07）：题库按题材有 40+ 题，一次糊上去没人答完。
+// 后端 `GET /briefing/questionnaire` 已回 page / batch_index / batch_count。
+const batchIdx = ref(0);
 
 const questions = computed(() => (q.value && q.value.questions) || []);
 const layers = computed(() => (q.value && q.value.layers) || []);
+/** 当前批要显示的题（后端切好的）；回退到全部（老后端没 page 字段时）。 */
+const page = computed(() => {
+  const p = (q.value && q.value.page) || [];
+  return p.length ? p : questions.value;
+});
+const batchCount = computed(() => (q.value && q.value.batch_count) || 1);
+const batchIndex = computed(() => (q.value && q.value.batch_index) || 0);
 const answeredCount = computed(() => Object.keys(spec.value.answers || {}).length);
-const total = computed(() => questions.value.length || 15);
+const total = computed(() => (q.value && q.value.total) || questions.value.length || 15);
+/** 这一批里还差几题没答（决定“下一批”按钮要不要催）。 */
+const pageLeft = computed(() => page.value.filter((x) => !ans(x.id)).length);
 
-function byLayer(lid) {
-  return questions.value.filter((x) => x.layer === lid);
+function byLayerInPage(lid) {
+  return page.value.filter((x) => x.layer === lid);
 }
 
 /** 一道题的答案对象。**读不到 = 没答**，不造默认值。 */
@@ -110,12 +122,19 @@ const customBlank = computed(() => {
     && !String(a[k].text || "").trim());
 });
 
-async function load() {
+async function load(batch) {
   loading.value = true;
   err.value = "";
+  // ⚠️ 翻批时**不能**用盘上的 spec 覆盖内存里的 answers（2026-12-07 实测）：
+  // 作者在第 1 批答了 3 题、还没点保存就翻到第 2 批 —— 那样会把刚答的抹掉，
+  // 而且界面上“已答”徽标会突然全消失。所以：
+  //   · 首次打开（batch==null 且还没题面）：以盘上为准（那是上次保存的）；
+  //   · 之后翻批：**只更新题面**，answers 继续用内存里的（含未保存的改动）。
+  const firstLoad = (batch == null && !q.value);
   try {
+    const want = batch == null ? batchIdx.value : batch;
     const [rq, rs] = await Promise.all([
-      props.api("/briefing/questionnaire"),
+      props.api("/briefing/questionnaire" + (want ? "?batch=" + want : "")),
       props.api("/briefing/spec"),
     ]);
     if (rq.status !== 200 || !rq.data || !rq.data.ok) {
@@ -123,8 +142,9 @@ async function load() {
         + (rq.data?.error ? "：" + rq.data.error : "");
     } else {
       q.value = rq.data;
+      batchIdx.value = rq.data.batch_index || 0;
     }
-    if (rs.status === 200 && rs.data && rs.data.ok) {
+    if (firstLoad && rs.status === 200 && rs.data && rs.data.ok) {
       exists.value = !!rs.data.exists;
       const s = rs.data.spec || {};
       // 只取我们认得的字段；后端还存 plan/brain/characters/outline/entities，
@@ -133,6 +153,9 @@ async function load() {
         ...s,
         answers: { ...(s.answers || {}) },
       };
+    } else if (!firstLoad) {
+      // 翻批：只把“盘上有没有存过”这一件事更新，答案保持内存里的。
+      exists.value = exists.value || !!(rs.data && rs.data.exists);
     }
   } catch (e) {
     err.value = "读不到问询台：" + (e?.message || e);
@@ -192,7 +215,11 @@ function qLabel(qid) {
 
 // 打开时才拉数据：题目与已答内容都可能在别处被改过（比如讨论页并进规格书）
 watch(() => props.open, (v) => {
-  if (v) { tab.value = "q"; applied.value = null; err.value = ""; load(); }
+  if (v) {
+    tab.value = "q"; applied.value = null; err.value = "";
+    batchIdx.value = 0;                    // 每次打开都从第一批开始（别停在上次那批）
+    load(0);
+  }
 });
 
 defineExpose({ load });
@@ -208,6 +235,11 @@ defineExpose({ load });
       <div class="row-wrap bf-head">
         <span class="bf-pill" :class="{ ok: answeredCount > 0 }">
           已答 {{ answeredCount }} / {{ total }}
+        </span>
+        <!-- 分批导航（S2，2026-12-07）：题库按题材有 40+ 题，一次糊上去没人答完。 -->
+        <span v-if="batchCount > 1" class="bf-batch" data-f="briefing-batch">
+          第 {{ batchIndex + 1 }} / {{ batchCount }} 批<template
+            v-if="pageLeft">（这批还剩 {{ pageLeft }} 题）</template>
         </span>
         <span class="meta">
           这是<b>可选项</b>，不走也能写；但走一遍，AI 少瞎猜。
@@ -226,7 +258,7 @@ defineExpose({ load });
           <h4 class="bf-layer-title">{{ L.name }}</h4>
           <div class="meta bf-layer-desc">{{ L.desc }}</div>
 
-          <div v-for="item in byLayer(L.id)" :key="item.id" class="bf-q">
+          <div v-for="item in byLayerInPage(L.id)" :key="item.id" class="bf-q">
             <div class="bf-q-head">
               <b class="bf-q-title">{{ item.q }}</b>
               <span v-if="item.meta" class="meta">{{ item.meta }}</span>
@@ -291,6 +323,11 @@ defineExpose({ load });
       <span class="meta bf-foot-note">
         保存只写规格书；写进设定集是另一步（会动 setting.json，写前自动备份）。
       </span>
+      <!-- 分批导航：上一批 / 下一批。没答完也允许翻（留白是合法状态）。 -->
+      <UiButton v-if="batchCount > 1 && batchIndex > 0" data-f="bf-prev"
+                :disabled="loading" @click="load(batchIndex - 1)">上一批</UiButton>
+      <UiButton v-if="batchCount > 1 && batchIndex < batchCount - 1" data-f="bf-next"
+                :disabled="loading" @click="load(batchIndex + 1)">下一批</UiButton>
       <UiButton :disabled="saving || loading" @click="save">
         {{ saving ? "保存中…" : "保存问卷" }}
       </UiButton>
@@ -316,6 +353,10 @@ defineExpose({ load });
   background: var(--accent-soft); color: var(--chip-ink);
 }
 .bf-pill.ok { background: color-mix(in srgb, var(--ok) 22%, transparent); color: var(--ink-ok); }
+.bf-batch {
+  font-size: 12px; font-weight: 600; padding: 1px 9px; border-radius: 999px;
+  border: 1px solid var(--border); color: var(--ink);
+}
 .bf-tab {
   font: inherit; font-size: 13px; padding: 2px 10px; border-radius: var(--r-sm);
   border: 1px solid var(--border); background: var(--field); color: var(--muted); cursor: pointer;

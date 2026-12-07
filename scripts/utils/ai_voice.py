@@ -125,6 +125,83 @@ def scan_density(text: str) -> dict:
         })
     return out
 
+
+#: 趋势判定窗口：连续这么多章都不降，才算“越写越像 AI”。
+#: 为什么不是 2：两章一升一平太容易是噪声（改了一章对白就变了）。
+#: 为什么不是全书均值：均值会把“前 3 章干净、8–12 章一路变脏”平均掉，
+#: 而后者才是真问题 —— 连续编号的章是同一支笔写的，趋势比均值更能说明事。
+TREND_WINDOW = 3
+
+
+def trend(scans, chapters=None):
+    """连续 N 章的 AI 腔密度趋势：**只报恶化，不报合格**。
+
+    ## 为什么要有它（2026-12-07）
+
+    `scan_density` 早就能算冒号/数字密度，`nfctl cliche` 也能逐章跑，
+    但**没有进任何门**：第 4 章比第 3 章更糟，没人拦。
+
+    ## 判据（三条，都得说清“不是猜”）
+
+    1. 取最近 `TREND_WINDOW` 个**可用**的章（`applicable=True`；样本不足的章节剔除，不硬凑）；
+    2. 命中数（flags 条数）**严格递增**才算恶化 —— 平着不动不算；
+    3. 不足 `TREND_WINDOW` 章 → `worsening=None`（判不了），**绝不返回 False 冒充“没问题”**。
+
+    参数：
+        scans: `[scan_density(...) 的返回值, ...]`，按章序
+        chapters: 对应章号（可选，只用于报告点名）
+
+    返回 `{worsening, chapters, counts, text, window}`：
+        worsening: True=恶化 / False=没恶化 / None=样本不足判不了
+    """
+    chapters = list(chapters or [])
+    rows = []
+    for i, s in enumerate(scans or []):
+        if not (s or {}).get("applicable"):
+            continue
+        rows.append({
+            "chapter": chapters[i] if i < len(chapters) else (i + 1),
+            "hits": len(s.get("flags") or []),
+            "colon_per_kchar": s.get("colon_per_kchar"),
+            "digits_per_300": s.get("digits_per_300"),
+        })
+
+    win = TREND_WINDOW
+    if len(rows) < win:
+        return {
+            "worsening": None,
+            "window": win,
+            "chapters": [r["chapter"] for r in rows],
+            "counts": [r["hits"] for r in rows],
+            "text": ("可用章数 %d，不够连续 %d 章 —— 这一段趋势判不了"
+                     "（判不了 ≠ 合格）。" % (len(rows), win)),
+        }
+
+    tail = rows[-win:]
+    counts = [r["hits"] for r in tail]
+    # **严格递增**才算恶化；持平不算（改了文风但没改掉，与“越来越糟”是两回事）
+    rising = all(counts[i] < counts[i + 1] for i in range(win - 1))
+    if not rising:
+        worst = max(counts) if counts else 0
+        if worst == 0:
+            text = "最近 %d 章都没有命中 AI 腔特征 —— 这一段是干净的（仍然只是证据，不是评分）。" % win
+        else:
+            text = ("最近 %d 章命中数没有持续上升（%s）—— 没看出越写越像 AI 的趋势。"
+                    % (win, " → ".join(str(c) for c in counts)))
+    else:
+        text = ("最近 %d 章 AI 腔命中数持续上升（%s）—— 这一段在**越写越像 AI**，"
+                "建议抽读一次，看是不是又回去用冒号解释、用数字撑场面了。"
+                "只提示抽样，不判合格。" % (win, " → ".join(str(c) for c in counts)))
+    return {
+        "worsening": bool(rising),
+        "window": win,
+        "chapters": [r["chapter"] for r in tail],
+        "counts": counts,
+        "rows": tail,
+        "text": text,
+    }
+
+
 # —— 句法层：读不通的句子（2026-11-14，用作者给的三条真例子校准）——
 #
 # 与腔调层的五类**分开算**：腔调是“像 AI 写的”，读不通是“一句也没读懂”。

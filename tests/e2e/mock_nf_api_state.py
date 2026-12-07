@@ -579,6 +579,9 @@ VAULT_DIRS = [
     {"name": "草稿箱", "files": 3},
 ]
 VAULT = {"exclude": ["草稿箱"], "defaults": [".obsidian"]}
+#: 口径表升级状态（2026-12-07）：结构指标块的“补齐口径表”按钮写这里，
+#: 让 `/review/structure` 能在补齐后换成正常六项 —— 否则那条判据只是点到没反应。
+CALIBER = {"upgraded": False}
 
 
 def vault_scan_payload():
@@ -781,8 +784,85 @@ class Handler(BaseHTTPRequestHandler):
                 "warn_seconds": 180, "kind_label": "",
                 "summary": "还没有执行方报过进度", "recent": [],
             })
+        # ---- 结构指标闭环（2026-12-07）：定位到段 + 口径补齐 ----
+        # 为什么要 mock 这一段：审稿页的“结构指标”块在**老口径**下会显示
+        # “口径表缺 J16–J21”并露出“补齐口径表”按钮；定位按钮才出现。
+        # 形状照 `nf_api_domains/runtime.py` 的 handle_review_structure_locate。
+        if p == "/review/structure/locate":
+            return self._send(200, {
+                "ok": True, "exists": True, "caliber_version": 3,
+                "missing_criteria": [],
+                "chapters": [{
+                    "chapter": 1,
+                    "located": [{
+                        "code": "dialogue_cover", "label": "对话段占比", "unit": "比例",
+                        "value": 0.18, "limit": 0.35, "direction": "min",
+                        "hint": "几乎没有对话段 —— 通篇叙述，节奏容易发闷",
+                        "items_kind": "paragraphs",
+                        "items": [
+                            {"para": 3, "hanzi": 260,
+                             "text": "雾从港口爬上来，停在窗棂上，窗外那盏灯一直亮着…"},
+                            {"para": 7, "hanzi": 180,
+                             "text": "他把箱子推到墙角，坐下来，听见楼下有人在搬东西…"},
+                        ],
+                    }],
+                }],
+                "note": "只把越线项拆到段级；改不改、怎么改是作者的判断",
+            })
+        if p == "/judge/caliber/upgrade":
+            # POST 也走这里（mock 的 do_POST 会转发到同一处理器）
+            CALIBER["upgraded"] = True
+            return self._send(200, {"ok": True, "changed": True, "version": 4,
+                                    "added": ["J16", "J17", "J18", "J19", "J20", "J21", "J22"],
+                                    "filled": []})
+        if p == "/review/structure":
+            # 结构指标（2026-12-07）：默认给**老口径**状态（缺 J16–J21），
+            # 这样界面必须显示“补齐口径表”按钮；补完之后（CALIBER.upgraded）
+            # 才给正常的六项，用来验“按钮真的起作用”。
+            up = bool(CALIBER.get("upgraded"))
+            return self._send(200, {
+                "ok": True, "exists": True,
+                "caliber_version": 4 if up else 3,
+                "dimensions": [
+                    {"code": "question_ratio", "label": "问号占对白", "unit": "比例",
+                     "direction": "min", "criterion": "J16",
+                     "hint": "对白全是陈述句"},
+                    {"code": "single_turn_streak", "label": "连续单回合问答", "unit": "组",
+                     "direction": "max", "criterion": "J17", "hint": "一问一答连续太多"},
+                    {"code": "speaker_spread", "label": "角色间平均句长差", "unit": "字",
+                     "direction": "min", "criterion": "J18", "hint": "声音没有区分度"},
+                    {"code": "aphorism_density", "label": "格言式单句密度", "unit": "比例",
+                     "direction": "max", "criterion": "J19", "hint": "说教味"},
+                    {"code": "dialogue_cover", "label": "对话段占比", "unit": "比例",
+                     "direction": "min", "criterion": "J20", "hint": "通篇叙述"},
+                    {"code": "avg_para_len", "label": "平均段长", "unit": "字",
+                     "direction": "max", "criterion": "J21", "hint": "段落太长"},
+                ],
+                "missing_criteria": [] if up else ["J16", "J17", "J18", "J19", "J20", "J21"],
+                "chapters": [
+                    {"chapter": 1,
+                     "metrics": {"question_ratio": 0.04, "single_turn_streak": 14,
+                                 "speaker_spread": None, "aphorism_density": 0.09,
+                                 "dialogue_cover": 0.18, "avg_para_len": 96.0},
+                     "triggered": ([{"code": "dialogue_cover", "label": "对话段占比",
+                                     "value": 0.18, "limit": 0.35, "direction": "min",
+                                     "hint": "几乎没有对话段 —— 通篇叙述，节奏容易发闷"}]
+                                   if up else []),
+                     "na": [], "needs_sampling": up},
+                ],
+                "summary": {"chapters": 1, "needs_sampling": [1] if up else [],
+                            "over_dialogue_max": [], "dialogue_max": 0.35,
+                            "triggered_count": {"dialogue_cover": 1 if up else 0},
+                            "metrics_mean": {"question_ratio": 0.04,
+                                             "single_turn_streak": 14,
+                                             "speaker_spread": None,
+                                             "aphorism_density": 0.09,
+                                             "dialogue_cover": 0.18,
+                                             "avg_para_len": 96.0}},
+                "note": "只提示人工抽样，不判合格、不合成总分",
+                "warnings": [],
+            })
         if p == "/whoami":
-            # 服务端认为“你是谁”（2026-11-04）。e2e 只关心形状，固定返回“非 GUI”。
             return self._send(200, {"ok": True, "trusted_gui": False,
                                     "refusal_code": "NOT_GUI",
                                     "refusal_reason": "（mock：e2e 不看文案）",
@@ -1944,6 +2024,14 @@ class Handler(BaseHTTPRequestHandler):
             LICENSE_ACKED = True
             return self._send(200, {"ok": True,
                                     "message": "已记录同意（mock · 许可协议 v1.1）"})
+        if p == "/judge/caliber/upgrade":
+            # 结构指标块的“补齐口径表”（2026-12-07）。真后端的 `caliber.upgrade()`
+            # 会产新版本、旧版进 history；mock 只翻转一个开关，让 `/review/structure`
+            # 之后返回正常六项 —— 判据验的是“按钮真的让状态变了”，不是“文案出现了”。
+            CALIBER["upgraded"] = True
+            return self._send(200, {"ok": True, "changed": True, "version": 4,
+                                    "added": ["J16", "J17", "J18", "J19", "J20", "J21", "J22"],
+                                    "filled": []})
         if p == "/_mock/conflict_next":
             # 只给 e2e 用：下一次 apply 撞一次“这一段变过”，验界面摊不摊开、覆不覆盖。
             ANN_FLOW["conflict_next"] = True

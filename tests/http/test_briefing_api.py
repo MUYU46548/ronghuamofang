@@ -126,7 +126,16 @@ def main():
         print("\n[G1] GET /briefing/questionnaire")
         st, d = req("GET", "/briefing/questionnaire")
         check("G1 200", st == 200, (st, d))
-        check("G1 有 15 题", d.get("total") == 15, d.get("total"))
+        # 2026-12-07（S2+S3）：题量不再是固定 15 —— 按题材组装，落在 [15, 200]。
+        # 这条判据跟着口径改：查“在区间内且真的按题材组装过”，
+        # 而不是继续钉死一个已经不成立的数字。
+        _gt = d.get("total")
+        check("G1 题量落在 [15, 200]（S2 的两端）",
+              isinstance(_gt, int) and 15 <= _gt <= 200, _gt)
+        check("G1 带分批信息", isinstance(d.get("batch_count"), int)
+              and d["batch_count"] >= 1, (d.get("batch_index"), d.get("batch_count")))
+        check("G1 带题材键（没题材时为空串，不瞎猜）",
+              "genre_key" in d, list(d.keys()))
         check("G1 三层都在", len(d.get("layers") or []) == 3, d.get("layers"))
         check("G1 每题都带验收判据",
               all(str(q.get("accept") or "").strip() for q in d.get("questions") or []))
@@ -144,8 +153,9 @@ def main():
         print("\n[P1] POST /briefing/spec（外部来源也能存 —— 创作决策）")
         st, d = req("POST", "/briefing/spec", {"spec": SPEC})
         check("P1 200", st == 200, (st, d))
-        check("P1 回执说明已答 2 题 / 共 15",
-              d.get("answered") == 2 and d.get("total") == 15, d)
+        check("P1 回执说明已答 2 题、总题数与题库一致",
+              d.get("answered") == 2 and isinstance(d.get("total"), int)
+              and 15 <= d["total"] <= 200, d)
 
         st, d = req("GET", "/briefing/spec")
         check("P1 回读 exists=true", d.get("exists") is True, d)

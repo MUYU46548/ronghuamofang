@@ -13,6 +13,7 @@
 import { ref, computed, onMounted } from "vue";
 
 import { API } from "./apiBase.js";
+import { humanError } from "./humanError.js";
 import UiButton from "./components/ui/UiButton.vue";
 
 const emit = defineEmits(["say"]);
@@ -26,6 +27,58 @@ const detailErr = ref("");
 // 结构指标（2026-11-05）：七维只验“引句能否对上原文”，不判断好坏。这块把
 // “对白死板 / 段落形态”这类**可确定性算**的东西摆出来，只提示人工抽样。
 const struct = ref(null);
+// 定位（2026-12-07）：越线项拆到段级。**只有点了才拉** —— 它要读正文重算，
+// 而这个面板的纪律是“只读、不制造结论”，别在加载时就顺手算一遍。
+const located = ref(null);
+const locating = ref(false);
+const locateErr = ref("");
+// 口径升级（2026-12-07）：老工作区的 `caliber.json` 是 15 条（J01–J15），
+// 没有 J16–J21 —— 于是六项结构指标**一项也判不了**，界面只写了“先升级”
+// 却没有按钮。这就是“报警不收尾”。
+const upgrading = ref(false);
+const upgradeMsg = ref("");
+
+async function upgradeCaliber() {
+  upgrading.value = true;
+  upgradeMsg.value = "";
+  try {
+    const r = await fetch(API + "/judge/caliber/upgrade", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{}",
+    });
+    const d = await r.json().catch(() => ({}));
+    if (r.status !== 200 || !d.ok) {
+      upgradeMsg.value = "升级失败：" + humanError(r, "补齐检查项");
+      return;
+    }
+    const added = d.added || [];
+    upgradeMsg.value = d.changed
+      ? ("已升级到 v" + d.version + (added.length ? "（补了 " + added.join("、") + "）" : ""))
+      : "检查标准已是最新";
+    emit("say", upgradeMsg.value);
+    await load();                        // 升级完重读，六项才可能算得出来
+  } catch (e) {
+    upgradeMsg.value = "升级失败：" + String(e).slice(0, 120);
+  } finally {
+    upgrading.value = false;
+  }
+}
+
+async function loadLocated() {
+  locating.value = true;
+  locateErr.value = "";
+  try {
+    const r = await fetch(API + "/review/structure/locate");
+    const d = await r.json().catch(() => ({}));
+    if (r.status === 200 && d.ok) located.value = d.exists ? d : null;
+    else locateErr.value = d.error || ("读取失败：HTTP " + r.status);
+  } catch (e) {
+    locateErr.value = String(e);
+  } finally {
+    locating.value = false;
+  }
+}
 
 async function load() {
   busy.value = true;
@@ -88,6 +141,17 @@ function triggerText(t) {
   const line = d && d.unit === "比例" ? (t.limit * 100).toFixed(1) + "%" : t.limit;
   const val = d && d.unit === "比例" ? (t.value * 100).toFixed(1) + "%" : t.value;
   return `${t.label} ${val}（${t.direction === "min" ? "低于" : "高于"}线 ${line}）`;
+}
+
+/* 定位结果自带 unit，不再去 structDims 里找 —— 定位端点每次重算，
+   可能包含 /review/structure 缓存里还没有的新章（作者刚手改过稿）。 */
+function fmtLocatedValue(r) {
+  if (r.value == null) return "—";
+  return r.unit === "比例" ? (r.value * 100).toFixed(1) + "%" : Number(r.value).toFixed(2);
+}
+function fmtLocatedLimit(r) {
+  if (r.limit == null) return "—";
+  return r.unit === "比例" ? (r.limit * 100).toFixed(1) + "%" : r.limit;
 }
 
 function scoreCls(v) {
@@ -189,7 +253,16 @@ defineExpose({ load });
       <template v-else>
         <div v-if="struct.missing_criteria && struct.missing_criteria.length"
              class="meta" style="color: var(--warn); padding: 4px 0;">
-          口径表缺 {{ struct.missing_criteria.join("、") }} —— 这几项本轮不判（先升级口径表）。
+          检查标准里还没有 {{ struct.missing_criteria.join("、") }}这几条 —— 这几项本轮判不了。          <!-- 2026-12-07：原来这里只写“先升级口径表”，**没有按钮**。
+               老工作区的检查标准只有 15 条（J01–J15），六项结构指标全是“没这条”，
+               等于这个面板对老用户完全无效，而他还不知道能修。 -->
+          <UiButton :disabled="upgrading" data-f="caliber-upgrade"
+                    title="把新增的检查项（J16–J21）补进判定标准；旧版本留档，不改你已经定过的数值"
+                    style="margin-left: 8px;"
+                    @click="upgradeCaliber">
+            {{ upgrading ? "升级中…" : "补齐检查项" }}
+          </UiButton>
+          <span v-if="upgradeMsg" class="meta" style="margin-left: 6px;">{{ upgradeMsg }}</span>
         </div>
         <div class="rl-metrics my-2 grid gap-2 [grid-template-columns:repeat(auto-fit,minmax(150px,1fr))]">
           <div v-for="d in structDims" :key="d.code" class="rl-metric rounded-lg border border-[color:var(--border)] bg-[color:var(--field-dim)] px-2.5 py-2">
@@ -203,6 +276,50 @@ defineExpose({ load });
           <div v-for="c in structRows" :key="c.chapter" class="rl-need-row my-1 flex flex-wrap items-baseline gap-2">
             <UiButton @click="openChapter(c.chapter)">第 {{ c.chapter }} 章</UiButton>
             <span class="meta">{{ c.triggered.map(triggerText).join("；") }}</span>
+          </div>
+          <!-- 定位（2026-12-07 闭环第一步）：只说“越线”是报警，不报“是哪几段”就没有下一步。 -->
+          <div class="mt-2 flex flex-wrap items-center gap-2">
+            <UiButton :disabled="locating" data-f="structure-locate" @click="loadLocated">
+              {{ locating ? "定位中…" : "定位到第几段" }}
+            </UiButton>
+            <span class="meta">只把越线项拆到段级，告诉你哪几段贡献了它 —— 改不改、怎么改由你定</span>
+          </div>
+          <div v-if="locateErr" class="meta" style="color: var(--bad)">⚠ {{ locateErr }}</div>
+          <div v-if="located" class="rl-located mt-2">
+            <div v-for="c in (located.chapters || [])" :key="'loc' + c.chapter">
+              <template v-if="(c.located || []).length">
+                <div class="meta" style="margin-top: 6px;"><b>第 {{ c.chapter }} 章</b></div>
+                <div v-for="r in c.located" :key="c.chapter + r.code"
+                     class="my-1 rounded-md border-l-[3px] border-l-[color:var(--warn)] bg-[color:var(--field-dim)] px-2.5 py-1.5">
+                  <div class="flex flex-wrap items-baseline gap-2">
+                    <b class="text-[13px]">{{ r.label }}</b>
+                    <span class="meta">{{ fmtLocatedValue(r) }}（{{ r.direction === "min" ? "低于" : "高于" }}线 {{ fmtLocatedLimit(r) }}）</span>
+                  </div>
+                  <div class="meta">{{ r.hint }}</div>
+                  <div v-if="r.items_kind === 'speakers'">
+                    <div v-for="it in (r.items || [])" :key="it.speaker" class="meta">
+                      · {{ it.speaker }}：{{ it.turns }} 句，平均 {{ it.avg }} 字
+                    </div>
+                    <div v-if="(r.items || []).length < 2" class="meta">
+                      （说话人不足两人 —— 这一项判不了，不是合格）
+                    </div>
+                  </div>
+                  <div v-else>
+                    <div v-for="(it, i) in (r.items || [])" :key="i" class="meta">
+                      <template v-if="it.pairs">
+                        · 最长一串 {{ it.pairs }} 组，第 {{ it.from_para }}–{{ it.to_para }} 段：{{ it.sample }}
+                      </template>
+                      <template v-else-if="it.quote">
+                        · 第 {{ it.para }} 段（陈述句，不是提问）：{{ it.quote }}
+                      </template>
+                      <template v-else>
+                        · 第 {{ it.para }} 段（{{ it.hanzi }} 汉字）：{{ it.text }}
+                      </template>
+                    </div>
+                  </div>
+                </div>
+              </template>
+            </div>
           </div>
         </div>
         <div v-else class="meta" style="padding: 4px 0;">
@@ -251,4 +368,4 @@ defineExpose({ load });
     <div v-else-if="detailErr" class="meta" style="padding:8px 0;">{{ detailErr }}</div>
   </div>
 </template>
-
+

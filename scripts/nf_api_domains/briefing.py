@@ -34,10 +34,30 @@ import nf_api as api
 
 
 def handle_questionnaire(h):
-    """`GET /briefing/questionnaire` —— 题面（三层 15 题，每题带验收判据）。"""
+    """`GET /briefing/questionnaire[?batch=N]` —— 题面（**按题材**组装 + 分批）。
+
+    2026-12-07（S2 + S3）：原来固定 15 题、不分题材。现在：
+      - 题材取自 `project.yaml` 的 `book.genre`（**不让前端传**：那是书的事实，
+        不是页面的选择；前端传的话，换个页面就能看到另一张卷）；
+      - `batch` 从 0 起，回 `page` / `batch_index` / `batch_count`；
+      - 没命中题材就只给通用题（`genre_key` 为空），**不猜**。
+    """
     try:
         from utils import briefing as bf
-        return 200, {"ok": True, **bf.questionnaire()}
+        qs = h._query() if hasattr(h, "_query") else {}
+        raw_batch = (qs.get("batch") or [""])[0].strip() if qs else ""
+        try:
+            batch = int(raw_batch) if raw_batch else 0
+        except ValueError:
+            return 400, {"ok": False, "error": "batch 必须是整数（从 0 起）"}
+        # 题材从 project.yaml 读（书的事实）；读不到就当没设，只给通用题
+        genre = ""
+        try:
+            _sys, proj = api.load_all()
+            genre = str(((proj or {}).get("book") or {}).get("genre") or "").strip()
+        except Exception:                                      # noqa: BLE001
+            genre = ""
+        return 200, {"ok": True, **bf.questionnaire(genre=genre, batch=batch)}
     except Exception as e:                                     # noqa: BLE001
         return 500, {"ok": False, "error": "%s: %s" % (type(e).__name__, str(e)[:200])}
 
@@ -53,7 +73,9 @@ def handle_spec_get(h):
         answers = spec.get("answers") or {}
         return 200, {"ok": True, "exists": True, "spec": spec,
                      "answered": len(answers),
-                     "total": len(bf.QUESTIONS),
+                     # 总题数按**实际题库**（通用 + 题材）算 —— 写死 len(QUESTIONS)
+                     # 会让“答了 20 题 / 共 15 题”这种荒唐数字出现在界面上。
+                     "total": len(bf.questionnaire(spec.get("genre") or "")["questions"]),
                      "chars": len(bf.spec_to_markdown(spec))}
     except Exception as e:                                     # noqa: BLE001
         return 500, {"ok": False, "error": "%s: %s" % (type(e).__name__, str(e)[:200])}
@@ -101,7 +123,8 @@ def handle_spec_save(h, body):
             return 400, {"ok": False, "error": msg}
         return 200, {"ok": True, "message": msg,
                      "answered": len(spec.get("answers") or {}),
-                     "total": len(bf.QUESTIONS)}
+                     "total": len(bf.questionnaire(
+                         str(spec.get("genre") or ""))["questions"])}
     except Exception as e:                                     # noqa: BLE001
         return 500, {"ok": False, "error": "%s: %s" % (type(e).__name__, str(e)[:200])}
 

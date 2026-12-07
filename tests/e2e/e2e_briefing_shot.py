@@ -232,8 +232,17 @@ def main():
             body = page.inner_text("[data-f='briefing-dialog']")
             for layer in ("第一层", "第二层", "第三层"):
                 check("题面含%s" % layer, layer in body, layer)
+            # 2026-12-07（S2）：题库按题材组装到 40+ 题并**分批显示**，
+            # 所以“这一屏 15 条”不再成立 —— 判据改成：
+            #   ① 当前批的每一题都带“怎么算做到了”；
+            #   ② 分批导航存在且说明是第几批。
             n_accept = page.locator("text=怎么算做到了").count()
-            check("每题都带验收判据（15 条）", n_accept == 15, n_accept)
+            check("当前批每一题都带验收判据", n_accept == 12, n_accept)
+            batch = page.locator("[data-f='briefing-batch']")
+            check("有分批导航（第 a / b 批）", batch.count() == 1,
+                  batch.inner_text() if batch.count() else "")
+            next_btn = page.locator("[data-f='bf-next']")
+            check("有“下一批”按钮", next_btn.count() == 1, next_btn.count())
             shoot(page, "2_briefing_questions")
 
             # ---------- ⑤ 只点不保存 → 不落盘 ----------
@@ -243,6 +252,34 @@ def main():
             check("点选后出现“已答”徽标",
                   page.locator("[data-f='briefing-dialog'] .bf-badge").count() >= 1,
                   page.locator("[data-f='briefing-dialog'] .bf-badge").count())
+
+            # ---------- ⑤b 翻到下一批：题换了、但已答不丢 ----------
+            before_titles = page.locator("[data-f='briefing-dialog'] .bf-q-title").all_inner_texts()
+            # ⚠️ 判据看的是**顶部“已答 N / 总数”**，不是当前页的徽标数：
+            # 徽标只画当前批的已答题，翻到下一批当然看到 0 —— 那不是丢数据，
+            # 是我第一版判据写错了（拿“这页有几个徽标”当“总共有几题答过”）。
+            def answered_total():
+                txt = page.locator("[data-f='briefing-dialog'] .bf-pill").first.inner_text()
+                return txt.strip()
+
+            before_total = answered_total()
+            page.locator("[data-f='bf-next']").first.click()
+            page.wait_for_timeout(1200)
+            after_titles = page.locator("[data-f='briefing-dialog'] .bf-q-title").all_inner_texts()
+            check("翻批真的换了题（不是原地不动）",
+                  bool(before_titles) and bool(after_titles)
+                  and before_titles != after_titles,
+                  {"第一批首题": before_titles[:1], "第二批首题": after_titles[:1]})
+            check("翻批后已答总数不丢",
+                  answered_total() == before_total and before_total != "已答 0 / 47",
+                  {"翻前": before_total, "翻后": answered_total()})
+            check("翻批后仍在第一批之前的“第 1 / N 批”变成了第 2 批",
+                  "第 2 /" in page.locator("[data-f='briefing-batch']").inner_text(),
+                  page.locator("[data-f='briefing-batch']").inner_text())
+            # 翻回第一批（后面“答 3 题 + 保存”要在第一批做题）
+            page.locator("[data-f='bf-prev']").first.click()
+            page.wait_for_timeout(1000)
+
             page.click("button:has-text('取消')") if page.locator(
                 "button:has-text('取消')").count() else None
             page.keyboard.press("Escape")
