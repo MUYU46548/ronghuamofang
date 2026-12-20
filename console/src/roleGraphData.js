@@ -7,6 +7,7 @@
 // 输出：{ nodes, links, unmatched, candidates, stats }
 
 import { classifyRelation } from "./relationTypes.js";
+import { normalizeOverrides, pairKey } from "./relationOverrides.js";
 
 /** 节点分级 → 描边样式（浅色主题硬编码，不依赖未实现的 c-* 类）。 */
 export const LEVEL_STYLE = {
@@ -30,6 +31,30 @@ export function splitRelation(s) {
   return { left: raw.slice(0, i).trim(), detail: raw.slice(i + 1).trim() };
 }
 
+/**
+ * 关系项归一成文本。
+ *
+ * setting.json 的 relations 可能是字符串（stage1 / 手写），也可能是对象
+ * （`{to,target,name,who}` + `type/kind/rel`，见 Python setting_schema._rel_to_text）。
+ * 旧实现直接 String(r)，对象会变成 "[object Object]" 的幽灵节点 —— 这里统一成文本。
+ */
+export function relationText(rel) {
+  if (rel == null) return "";
+  if (typeof rel !== "object") return String(rel).trim();
+  const other = rel.to ?? rel.target ?? rel.name ?? rel.who ?? rel.with
+    ?? rel["对象"] ?? rel.name_en;
+  const kind = rel.type ?? rel.kind ?? rel.rel ?? rel["关系"];
+  const note = rel.note ?? rel.detail ?? rel.desc ?? rel.description ?? rel["说明"];
+  if (other != null && String(other).trim()) {
+    const tags = [kind, note].map((v) => (v == null ? "" : String(v).trim())).filter(Boolean);
+    return String(other).trim() + (tags.length ? ": " + tags.join("；") : "");
+  }
+  if (kind != null && String(kind).trim()) return String(kind).trim();
+  if (note != null && String(note).trim()) return String(note).trim();
+  return Object.entries(rel).filter(([, v]) => v != null && String(v).trim())
+    .map(([k, v]) => k + ": " + String(v).trim()).join(" / ");
+}
+
 /** 对端名的候选写法：原文 → 去括号 → 括号内别名 → 斜杠/顿号拆分。 */
 export function nameCandidates(left) {
   const out = [];
@@ -51,8 +76,9 @@ export function nameCandidates(left) {
  * @param {object} setting      setting.json（读 characters[].relations）
  * @param {object|null} appearances  appearances.json（可为 null → 均一节点大小）
  * @param {object} alias        { 别名: 正式名 } 可选，来自 data/setting/alias.json
+ * @param {object|null} overrides 关系覆盖层（见 relationOverrides.js）；若提供则在装配后盖上去
  */
-export function buildGraph(setting, appearances, alias) {
+export function buildGraph(setting, appearances, alias, overrides) {
   const chars = Array.isArray(setting?.characters) ? setting.characters : [];
   const apChars = (appearances && appearances.characters) || {};
   const aliasMap = alias && typeof alias === "object" ? alias : {};
@@ -133,7 +159,8 @@ export function buildGraph(setting, appearances, alias) {
   for (const [name, c] of rawByName) {
     const rels = Array.isArray(c.relations) ? c.relations : [];
     for (const r of rels) {
-      const sp = splitRelation(r);
+      const rawText = relationText(r);
+      const sp = splitRelation(rawText);
       if (!sp || !sp.left) continue;
       const hit = resolve(sp.left);
       let target;
@@ -145,20 +172,58 @@ export function buildGraph(setting, appearances, alias) {
       }
       if (target.key === name) continue;              // 自环跳过
       const [a, b] = name < target.key ? [name, target.key] : [target.key, name];
-      const k = a + "\u0000" + b;
+      const k = pairKey(a, b);
       let lk = linkMap.get(k);
       if (!lk) {
         lk = { key: k, source: a, target: b, entries: [], type: "other", ghost: false };
         linkMap.set(k, lk);
       }
-      lk.entries.push({ from: name, text: sp.detail || sp.left, raw: String(r) });
-      const t = classifyRelation(r);
+      lk.entries.push({ from: name, text: sp.detail || sp.left, raw: rawText });
+      const t = classifyRelation(rawText);
       if (lk.type === "other" && t !== "other") lk.type = t;   // 取最具体的类型
       if (target.ghost) lk.ghost = true;
     }
   }
 
-  const links = [...linkMap.values()];
+  let links = [...linkMap.values()];
+
+  // 关系覆盖层（2026-12-20）：只盖类型/自定义名/强度/隐藏，并在需要时补一条额外边。
+  // 原 setting.json 里的 entries 原样保留，绝不回写。
+  const ov = normalizeOverrides(overrides);
+  if (ov.links.length) {
+    const byPair = new Map(ov.links.map((o) => [pairKey(o.source, o.target), o]));
+    const kept = [];
+    for (const lk of links) {
+      const o = byPair.get(lk.key);
+      if (o) {
+        if (o.hidden) continue;
+        lk.type = o.type;
+        lk.label = o.type === "custom" ? o.label : "";
+        if (typeof o.strength === "number") lk.strength = o.strength;
+      }
+      kept.push(lk);
+    }
+    for (const o of ov.links) {
+      if (o.hidden) continue;
+      const k = pairKey(o.source, o.target);
+      if (linkMap.has(k)) continue;
+      const hasNode = (name) => byName.has(name) || ghostByName.has(name);
+      if (!hasNode(o.source) || !hasNode(o.target)) continue;
+      const [a, b] = o.source < o.target ? [o.source, o.target] : [o.target, o.source];
+      kept.push({
+        key: k,
+        source: a,
+        target: b,
+        entries: [],
+        type: o.type,
+        label: o.type === "custom" ? o.label : "",
+        strength: typeof o.strength === "number" ? o.strength : 50,
+        ghost: false,
+        extra: true,
+      });
+    }
+    links = kept;
+  }
   const deg = new Map();
   for (const lk of links) {
     deg.set(lk.source, (deg.get(lk.source) || 0) + 1);

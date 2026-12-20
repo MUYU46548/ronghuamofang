@@ -173,6 +173,8 @@ async function expectations() {
       const u = String(url);
       let body, status = 200;
       if (u.includes('/setting/appearances')) body = Object.assign({ ok: true }, FIX.appearances);
+      else if (u.includes('/setting/relation_overrides')) body = { ok: true, mtime: null,
+        overrides: { version: 1, kind: 'relation-overrides', links: [] } };
       else if (u.includes('/setting/current')) body = { ok: true, setting: FIX.setting };
       else if (u.includes('/state')) body = { book: '测试', stages: [], gates: {}, cost: {}, latest_job: {}, current_job: null };
       else if (u.includes('/health')) body = { ok: true };

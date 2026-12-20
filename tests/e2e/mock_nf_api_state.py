@@ -155,6 +155,19 @@ MOCK_SETTING = {
     "timeline": [],
 }
 
+# 关系编辑器（2026-12-20）：mock 也保一份覆盖层，让“设定 → 关系图”能真的读/写。
+MOCK_RELATION_OVERRIDES = {"version": 1, "kind": "relation-overrides", "links": []}
+MOCK_RELATION_OVERRIDES_MTIME = None
+MOCK_APPEARANCES = {
+    "alias": {},
+    "characters": {
+        "周砚清": {"total": 20, "level": "major", "chapters": 3, "first": 1},
+        "韩拙": {"total": 12, "level": "minor", "chapters": 2, "first": 1},
+        "林小满": {"total": 8, "level": "minor", "chapters": 2, "first": 2},
+    },
+    "new_candidates": [],
+}
+
 STATE = {
     "book": "验收用书",
     "form": "source",
@@ -1797,6 +1810,13 @@ class Handler(BaseHTTPRequestHandler):
             # 旧前端读 world.all 会恒显示"暂无条目"）。空骨架验不到这两个修复。
             return self._send(200, {"ok": True, "path": "data/setting/setting.json",
                                     "setting": MOCK_SETTING})
+        if p == "/setting/appearances":
+            # 关系图节点大小 / 分级 + 别名；mock 给最小真实形状。
+            return self._send(200, {"ok": True, **MOCK_APPEARANCES})
+        if p == "/setting/relation_overrides":
+            # 2026-12-20：关系覆盖层（relationOverrides.json 的 mock 镜像）。
+            return self._send(200, {"ok": True, "mtime": MOCK_RELATION_OVERRIDES_MTIME,
+                                    "overrides": MOCK_RELATION_OVERRIDES})
         if p == "/setting/names":
             # F21：条目名（界面补全）
             return self._send(200, {"ok": True, "exists": True,
@@ -2038,6 +2058,28 @@ class Handler(BaseHTTPRequestHandler):
         p = self.path.split("?")[0].rstrip("/") or "/"
         n = int(self.headers.get("Content-Length") or 0)
         body = json.loads(self.rfile.read(n).decode("utf-8")) if n else {}
+        if p == "/setting/relation_overrides":
+            global MOCK_RELATION_OVERRIDES, MOCK_RELATION_OVERRIDES_MTIME
+            expected = body.get("expected_mtime")
+            if expected is not None:
+                if (MOCK_RELATION_OVERRIDES_MTIME is None
+                        or abs(float(expected) - float(MOCK_RELATION_OVERRIDES_MTIME)) > 0.001):
+                    return self._send(409, {
+                        "ok": False,
+                        "error": "盘上关系覆盖层已被改过（mock），本次未写入",
+                        "mtime": MOCK_RELATION_OVERRIDES_MTIME,
+                        "hint": "点“重新读取”拿到盘上版本",
+                    })
+            ov = body.get("overrides")
+            if not isinstance(ov, dict):
+                return self._send(400, {"ok": False, "error": "overrides 必须是对象"})
+            if not isinstance(ov.get("links"), list):
+                return self._send(400, {"ok": False, "error": "overrides.links 必须是数组"})
+            MOCK_RELATION_OVERRIDES = {
+                "version": 1, "kind": "relation-overrides", "links": ov["links"],
+            }
+            MOCK_RELATION_OVERRIDES_MTIME = time.time()
+            return self._send(200, {"ok": True, "mtime": MOCK_RELATION_OVERRIDES_MTIME})
         if p == "/license/ack":
             # 与真后端同语义：签一次，进程内记住；后续新上下文不再弹首启弹窗。
             global LICENSE_ACKED

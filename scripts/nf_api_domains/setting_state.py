@@ -438,6 +438,126 @@ def handle_setting_save(h, body):
         return 500, {"error": "%s: %s" % (type(e).__name__, str(e)[:200])}
 
 
+def _relation_overrides_paths():
+    """关系覆盖层（2026-12-20，问卷 T2=A）的盘上路径。
+
+    setting.json 一个字不动；用户在图上的类型/强度/隐藏只落这里。
+    """
+    base = api.ROOT / "data" / "setting"
+    return base / "relationOverrides.json", base / "history"
+
+
+def _empty_relation_overrides():
+    return {"version": 1, "kind": "relation-overrides", "links": []}
+
+
+def _normalize_relation_overrides(raw):
+    """严格校验并归一覆盖层：坏输入返回 (None, 说明)，不静默丢条目。"""
+    if not isinstance(raw, dict):
+        return None, "overrides 必须是对象"
+    if raw.get("version") not in (None, 1):
+        return None, "overrides.version 只支持 1"
+    if raw.get("kind") not in (None, "relation-overrides"):
+        return None, "overrides.kind 只能是 relation-overrides"
+    links = raw.get("links")
+    if not isinstance(links, list):
+        return None, "overrides.links 必须是数组"
+    out = []
+    seen = set()
+    for i, item in enumerate(links):
+        if not isinstance(item, dict):
+            return None, "links[%d] 必须是对象" % i
+        source = str(item.get("source") or "").strip()
+        target = str(item.get("target") or "").strip()
+        if not source or not target:
+            return None, "links[%d] 缺 source / target" % i
+        if source == target:
+            return None, "links[%d] source 与 target 不能是同一个角色" % i
+        if source > target:
+            source, target = target, source
+        key = source + "\u0000" + target
+        if key in seen:
+            return None, "links[%d] 与前面的条目重复（%s ↔ %s）" % (i, source, target)
+        seen.add(key)
+        rel_type = str(item.get("type") or "").strip()
+        if not rel_type or len(rel_type) > 40:
+            return None, "links[%d] type 必填且不超过 40 字" % i
+        label = item.get("label")
+        label = str(label).strip()[:80] if label not in (None, "") else ""
+        entry = {"source": source, "target": target, "type": rel_type, "label": label}
+        strength = item.get("strength")
+        if strength not in (None, ""):
+            try:
+                num = float(strength)
+            except (TypeError, ValueError):
+                return None, "links[%d] strength 必须是数字" % i
+            if num != num or num < -100 or num > 100:
+                return None, "links[%d] strength 必须在 -100 到 100 之间" % i
+            entry["strength"] = max(-100, min(100, int(round(num))))
+        if item.get("hidden") is True:
+            entry["hidden"] = True
+        out.append(entry)
+    return {"version": 1, "kind": "relation-overrides", "links": out}, ""
+
+
+def handle_relation_overrides_get(h):
+    """GET /setting/relation_overrides → 覆盖层 + 盘上 mtime；没有文件 = 空覆盖（不是 404）。"""
+    path, _hist = _relation_overrides_paths()
+    if not path.exists():
+        return 200, {"ok": True, "mtime": None, "overrides": _empty_relation_overrides()}
+    try:
+        raw = api.json.loads(path.read_text(encoding="utf-8"))
+        data, why = _normalize_relation_overrides(raw)
+        if data is None:
+            return 500, {"ok": False, "error": "relationOverrides.json 内容不合法：" + why}
+        return 200, {"ok": True, "mtime": path.stat().st_mtime, "overrides": data}
+    except Exception as e:                                   # noqa: BLE001
+        return 500, {"ok": False, "error": "relationOverrides.json 解析失败：%s: %s"
+                     % (type(e).__name__, str(e)[:200])}
+
+
+def handle_relation_overrides_post(h, body):
+    """POST /setting/relation_overrides {overrides, expected_mtime?}。
+
+    与 /setting/save 同一套盘上指纹口径：带 expected_mtime 且对不上 → 409、不写；
+    成功写前把旧文件备份到 data/setting/history/relationOverrides_<时间>.json。
+    """
+    import time
+
+    if not isinstance(body, dict):
+        return 400, {"ok": False, "error": "请求体必须是对象"}
+    data, why = _normalize_relation_overrides(body.get("overrides"))
+    if data is None:
+        return 400, {"ok": False, "error": why}
+    path, hist = _relation_overrides_paths()
+    expected = body.get("expected_mtime")
+    if expected is not None:
+        try:
+            expected_f = float(expected)
+        except (TypeError, ValueError):
+            return 400, {"ok": False, "error": "expected_mtime 必须是数字"}
+        disk_mtime = path.stat().st_mtime if path.exists() else None
+        if disk_mtime is None or abs(float(disk_mtime) - expected_f) > 0.001:
+            return 409, {
+                "ok": False,
+                "error": "盘上关系覆盖层已被改过（外部 Agent / 另一个窗口 / CLI），本次未写入",
+                "mtime": disk_mtime,
+                "hint": "点“重新读取”拿到盘上版本，再决定要不要保存",
+            }
+    try:
+        if path.exists():
+            hist.mkdir(parents=True, exist_ok=True)
+            stamp = time.strftime("%Y%m%d_%H%M%S")
+            backup = hist / ("relationOverrides_%s.json" % stamp)
+            backup.write_text(path.read_text(encoding="utf-8"), encoding="utf-8")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        api.nf_write_text(str(path),
+                          api.json.dumps(data, ensure_ascii=False, indent=2))
+        return 200, {"ok": True, "mtime": path.stat().st_mtime}
+    except Exception as e:                                   # noqa: BLE001
+        return 500, {"ok": False, "error": "%s: %s" % (type(e).__name__, str(e)[:200])}
+
+
 # 本模块负责的端点（供自检与文档）
 ROUTES = (
     ("GET", "/setting/conflicts", handle_setting_conflicts),
@@ -451,6 +571,8 @@ ROUTES = (
     ("POST", "/setting/stale/link", handle_setting_stale_link),
     ("POST", "/setting/stale/review", handle_setting_stale_review),
     ("POST", "/setting/save", handle_setting_save),
+    ("GET", "/setting/relation_overrides", handle_relation_overrides_get),
+    ("POST", "/setting/relation_overrides", handle_relation_overrides_post),
     # 人工分歧的裁决（2026-11-14）：摆事实谁都能写，签字只有作者。
     ("POST", "/setting/conflict/resolve", handle_conflict_resolve),
     ("GET", "/setting/decision_ledger", handle_decision_ledger),

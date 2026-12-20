@@ -280,6 +280,14 @@ SUITES = {
         "env": {"NF_E2E_SITE": "http://127.0.0.1:{site}",
                 "NF_E2E_MOCK": "http://127.0.0.1:{mock}"},
     },
+    # 2026-12-20：人物关系编辑器（自带 fixture 静态站 + 路由桩，不依赖四件套）。
+    "relation-editor": {
+        "script": "e2e_relation_editor.py",
+        "desc": "人物关系编辑器（只读 / 编辑 / 类型与强度 / 连线 / 隐藏恢复 / 刷新保留 / 截图）",
+        "stack": False,
+        "browser": True,
+        "env": {},
+    },
 }
 
 # 默认端口：与各脚本历史默认值一致，便于对照旧文档

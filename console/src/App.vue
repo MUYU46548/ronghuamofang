@@ -7563,6 +7563,7 @@ onUnmounted(() => {
           :setting="settingData"
           :appearances="appearances"
           :alias="aliasMap"
+          :api="api"
           @refresh="refreshAppearances"
         />
       </div>
