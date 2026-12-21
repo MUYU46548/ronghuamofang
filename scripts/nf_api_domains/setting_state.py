@@ -19,9 +19,6 @@
 4. **`body` 由 `do_POST` 传入**：handler 里**绝不**再调 `h._body()`（请求体是
    一次性流，二次读会挂到客户端超时，表现为“点了没反应”且服务端日志空白）。
 """
-import re
-import time
-
 import nf_api as api
 
 
@@ -682,6 +679,8 @@ def _write_json(path, data):
 
 
 def _backup_file(path, hist, prefix):
+    import time
+
     if not path.exists():
         return
     hist.mkdir(parents=True, exist_ok=True)
@@ -723,6 +722,8 @@ def _alias_has_key(alias_raw, name):
 
 
 def _rel_candidates(left):
+    import re
+
     out = []
 
     def _push(x):
@@ -743,6 +744,8 @@ def _rel_candidates(left):
 
 def _rewrite_text_ref(text, old, new):
     """把一条字符串关系的“对端名”从 old 改成 new（冒号右侧描述一字不动）。"""
+    import re
+
     if not isinstance(text, str):
         return text, False
     m = re.search(r"[:：]", text)
@@ -770,6 +773,8 @@ def _rewrite_dict_ref(item, old, new):
 
 def _remove_text_ref(text, old):
     """删人时从一条字符串关系里去掉指向 old 的部分；整条只指向 old → 丢弃。"""
+    import re
+
     if not isinstance(text, str):
         return text, False
     m = re.search(r"[:：]", text)

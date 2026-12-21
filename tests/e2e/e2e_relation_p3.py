@@ -15,6 +15,7 @@ import copy
 import json
 import pathlib
 import re
+import shutil
 import sys
 import tempfile
 import time
@@ -714,6 +715,7 @@ def main():
 
         browser.close()
     httpd.shutdown()
+    shutil.rmtree(tmpdir, ignore_errors=True)
     print("\n" + "=" * 64)
     print("合计: %d 通过 / %d 失败" % (len(PASS), len(FAIL)))
     if FAIL:
