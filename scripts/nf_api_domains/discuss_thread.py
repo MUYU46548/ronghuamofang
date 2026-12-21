@@ -113,8 +113,19 @@ def handle_discuss_read(h):
     if not md.exists():
         return 404, {"ok": False, "error": "没有这个讨论：%s" % md.as_posix()}
     from utils.file_io import read_text
+    from utils import discuss_actions
     state = discussion._read_json(js)
     session = discussion.load_session(chapter, topic, str(api.ROOT))
+    ai = discussion.load_ai_payload(chapter, topic, str(api.ROOT))
+    # 多方案只认“最近一次 AI 轮”的那一份：旧轮次的方案卡不能一直挂在界面上
+    # 冒充当前候选（与 DKE 的“旧未来全部 stale”同一条纪律，但这里零新状态）。
+    option_rec = {}
+    try:
+        cand = discuss_actions.list_options(chapter, topic, str(api.ROOT))
+        if cand and int(cand.get("round") or 0) == int((ai or {}).get("round") or 0):
+            option_rec = cand
+    except Exception:                                          # noqa: BLE001
+        option_rec = {}
     return 200, {"ok": True, "chapter": discussion.scope_value(chapter), "topic": topic,
                  "path": md.as_posix(),
                  "state": state,
@@ -122,7 +133,8 @@ def handle_discuss_read(h):
                  "session": {"summary": session.get("summary") or "",
                              "archived_rounds": session.get("archived_rounds") or [],
                              "updated_at": session.get("updated_at") or ""},
-                 "ai": discussion.load_ai_payload(chapter, topic, str(api.ROOT)),
+                 "ai": ai,
+                 "options": option_rec,
                  "next_step": discussion.next_step(state),
                  "text": read_text(md)}
 

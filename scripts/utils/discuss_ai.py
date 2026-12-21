@@ -46,6 +46,9 @@ SELF_TASK_DIR = Path("data") / "state" / "tasks" / "self" / "discuss"
 STANCES = ("push", "question", "concede", "summarize")
 ACTION_KINDS = ("none", "suggest_edit", "rewrite_chapter", "refine_paragraph")
 EVIDENCE_KINDS = ("quote", "setting", "judge", "outline")
+#: DKE 吸收（2026-12-21）：一轮最多给 2–4 个改法，每个必须带齐四行差异。
+OPTION_DIFF_KEYS = ("剧情", "角色", "伏笔账", "代价")
+OPTION_MIN, OPTION_MAX = 2, 4
 
 #: 失败类型。**前端要按它说人话**，别拿异常堆栈给作者看。
 ERROR_KINDS = ("no_chapter", "model_error", "stopped", "truncated",
@@ -87,6 +90,8 @@ def system_prompt(root=".") -> str:
 
 def chapter_body(chapter, root=".") -> tuple:
     """取这一章最接近成品的一层正文。返回 (text, layer)；没有正文返回 ("", "")。"""
+    if discussion.is_book_scope(chapter):
+        return "", ""                      # 书级讨论没有本章正文（详情见 discuss_context）
     root = Path(root)
     for layer in ("refined", "checked", "raw"):
         p = root / "data" / "chapters" / layer / ("%02d.md" % int(chapter))
@@ -99,6 +104,8 @@ def chapter_body(chapter, root=".") -> tuple:
 
 
 def chapter_outline(chapter, root=".") -> str:
+    if discussion.is_book_scope(chapter):
+        return ""
     p = Path(root) / "data" / "outline" / "chapters" / ("%02d.md" % int(chapter))
     try:
         return p.read_text(encoding="utf-8") if p.exists() else ""
@@ -199,6 +206,71 @@ def build_messages(chapter, topic, hint="", root=".", cfg=None):
 
 
 # ---------------------------------------------------------------- 解析与校验
+def _as_bool(v):
+    """把模型可能写成的 true/false 字符串也认下来；认不出按 False。"""
+    if isinstance(v, bool):
+        return v
+    if isinstance(v, str):
+        return v.strip().lower() in ("true", "1", "yes", "是")
+    return bool(v)
+
+
+def _parse_options(raw):
+    """解析可选的 2–4 个改法（多方案）。没有就返回 []。
+
+    规则与 `options` 一节的提示词同源：要么不写，要么 2–4 条；每条要有
+    `label` 与四齐的 `diff4`（剧情 / 角色 / 伏笔账 / 代价）。不合法整轮拒收 ——
+    半个方案卡比没有方案卡更容易误导作者。
+    """
+    if raw in (None, []):
+        return []
+    if not isinstance(raw, list):
+        raise DiscussAIError("bad_payload", "options 要么不写，要么是 2–4 条的数组")
+    if not (OPTION_MIN <= len(raw) <= OPTION_MAX):
+        raise DiscussAIError(
+            "bad_payload",
+            "options 要么不写，要么给 %d–%d 个改法（收到 %d 个）"
+            % (OPTION_MIN, OPTION_MAX, len(raw)))
+    out = []
+    for i, item in enumerate(raw):
+        if not isinstance(item, dict):
+            raise DiscussAIError("bad_payload", "options[%d] 不是对象" % i)
+        label = str(item.get("label") or "").strip()
+        if not label:
+            raise DiscussAIError("bad_payload", "options[%d] 缺少 label（改法的名字）" % i)
+        diff = item.get("diff4")
+        if not isinstance(diff, dict):
+            raise DiscussAIError("bad_payload",
+                                 "options[%d].diff4 必须是对象（四行差异）" % i)
+        clean_diff = {}
+        for key in OPTION_DIFF_KEYS:
+            val = diff.get(key)
+            text = str(val or "").strip() if isinstance(val, (str, int, float)) else ""
+            if not text:
+                raise DiscussAIError(
+                    "bad_payload",
+                    "options[%d].diff4 缺少非空的“%s”" % (i, key))
+            clean_diff[key] = text
+        risks = item.get("risk_flags")
+        if risks is None:
+            risks = []
+        elif isinstance(risks, str):
+            risks = [risks]
+        if not isinstance(risks, list):
+            raise DiscussAIError("bad_payload",
+                                 "options[%d].risk_flags 必须是字符串数组" % i)
+        clean_risks = [str(x).strip() for x in risks if str(x).strip()]
+        opt_id = str(item.get("id") or "").strip() or chr(ord("A") + i)
+        out.append({
+            "id": opt_id,
+            "label": label,
+            "diff4": clean_diff,
+            "risk_flags": clean_risks,
+            "insufficient_basis": _as_bool(item.get("insufficient_basis", False)),
+        })
+    return out
+
+
 def parse_turn(raw):
     """把模型输出解析成结构化的一轮。失败抛 DiscussAIError(bad_json/bad_payload)。"""
     text = str(raw or "").strip()
@@ -254,10 +326,12 @@ def parse_turn(raw):
         raise DiscussAIError("bad_payload",
                              "action.kind 只能是 %s，收到 %r" % ("/".join(ACTION_KINDS), kind))
     target = action.get("target") if isinstance(action.get("target"), dict) else {}
+    options = _parse_options(payload.get("options"))
     return {"text": body, "stance": stance, "evidence": clean_ev,
             "decision": str(payload.get("decision") or "").strip(),
             "action": {"kind": kind, "target": target,
                        "why": str(action.get("why") or "").strip()},
+            "options": options,
             "needs_author": bool(payload.get("needs_author", True))}
 
 
@@ -317,13 +391,13 @@ def emit_self_task(chapter, topic, hint="", root=".", cfg=None):
     执行方（作者或外部 agent）把 JSON 写到 `<主题>.ai.json`，再点一次
     "让 AI 说这一轮"，`settle_self` 会把它收编成正式的一轮。
     """
-    chapter = int(chapter)
+    chapter = discussion.scope_value(chapter)
     messages, meta = build_messages(chapter, topic, hint, root, cfg)
     out = discussion.ai_payload_path(chapter, topic, root)
     slug = re.sub(r"[\\/:*?\"<>|\s]+", "-", str(topic or "讨论")).strip("-.")[:40] or "讨论"
-    p = Path(root) / SELF_TASK_DIR / ("discuss_%02d_%s.md" % (chapter, slug))
+    p = Path(root) / SELF_TASK_DIR / ("discuss_%s_%s.md" % (discussion.scope_key(chapter), slug))
     body = [
-        "# 自任务：第 %d 章讨论“%s”的 AI 发言" % (chapter, topic),
+        "# 自任务：%s讨论“%s”的 AI 发言" % (discussion.scope_label(chapter), topic),
         "",
         "> 这是 `engine: self` 下生成的任务书 —— 墨坊**没有**调用任何模型。",
         "> 你把下面的请求交给任意模型执行，把它的 JSON 输出写到第 3 节指定的路径，",
@@ -345,12 +419,18 @@ def emit_self_task(chapter, topic, hint="", root=".", cfg=None):
         '  "decision": "想让作者定的事（可空串）",',
         '  "action": {"kind": "none | suggest_edit | rewrite_chapter | refine_paragraph",',
         '             "target": {}, "why": ""},',
+        '  "options": [',
+        '    {"id": "A", "label": "改法的名字",',
+        '     "diff4": {"剧情": "…", "角色": "…", "伏笔账": "…", "代价": "…"},',
+        '     "risk_flags": [], "insufficient_basis": false}',
+        '  ],',
         '  "needs_author": true',
         '}',
         "```",
         "",
         "硬要求：`evidence` 至少一条；`kind` 为 quote 时，`quote` 必须**逐字**出现在",
         "上面的本章正文里；不要写 `round` 字段（服务端回填）。",
+        "`options` 可省略；写就必须 2–4 条、每条 `diff4` 四个键（剧情 / 角色 / 伏笔账 / 代价）齐全。",
         "",
         "## 三、写到哪",
         "",
@@ -381,7 +461,7 @@ def settle_self(chapter, topic, root=".", cfg=None):
     返回结果 dict；没有待收编的产物返回 None；产物不合格抛 DiscussAIError
     （**校验口径与真跑同一份**：preview 与真跑不能各判各的）。
     """
-    chapter = int(chapter)
+    chapter = discussion.scope_value(chapter)
     p = discussion.ai_payload_path(chapter, topic, root)
     if not p.exists():
         return None
@@ -406,6 +486,10 @@ def settle_self(chapter, topic, root=".", cfg=None):
     except Exception as e:                                     # noqa: BLE001
         print("[discuss_ai] ⚠ 建议写入失败（这一轮照常收编）：%s" % e)
         suggestion = None
+    try:
+        discuss_actions.record_options(chapter, topic, payload, root=root)
+    except Exception as e:                                     # noqa: BLE001
+        print("[discuss_ai] ⚠ 多方案写入失败（这一轮照常收编）：%s" % e)
     data.update({"settled": True, "round": n, "verify": report,
                  "settled_at": time.strftime("%Y-%m-%dT%H:%M:%S")})
     try:
@@ -419,8 +503,9 @@ def settle_self(chapter, topic, root=".", cfg=None):
 # ---------------------------------------------------------------- 执行
 def _truncated_path(chapter, topic, root=".") -> Path:
     stem = re.sub(r"[\\/:*?\"<>|\s]+", "-", str(topic or "讨论")).strip("-.")[:40] or "讨论"
-    return Path(root) / TRUNCATED_DIR / ("discuss_%02d_%s_%s.txt"
-                                         % (int(chapter), stem, time.strftime("%Y%m%d_%H%M%S")))
+    return Path(root) / TRUNCATED_DIR / ("discuss_%s_%s_%s.txt"
+                                         % (discussion.scope_key(chapter), stem,
+                                            time.strftime("%Y%m%d_%H%M%S")))
 
 
 def save_truncated(chapter, topic, text, reason, root=".") -> Path:
@@ -428,8 +513,9 @@ def save_truncated(chapter, topic, text, reason, root=".") -> Path:
     p = _truncated_path(chapter, topic, root)
     try:
         p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text("# 讨论 AI 轮残片（%s）\n# 第 %d 章 · %s\n# %s\n\n%s\n"
-                     % (reason, int(chapter), topic or "", time.strftime("%Y-%m-%dT%H:%M:%S"),
+        p.write_text("# 讨论 AI 轮残片（%s）\n# %s · %s\n# %s\n\n%s\n"
+                     % (reason, discussion.scope_label(chapter), topic or "",
+                        time.strftime("%Y-%m-%dT%H:%M:%S"),
                         str(text or "")),
                      encoding="utf-8")
     except OSError:
@@ -467,7 +553,8 @@ def record_cost(chapter, usage, model="", provider=None, root="."):
         db = RunDB(str(Path(root) / "logs" / "runs.db"))
         try:
             cost = CostTracker(db)
-            cost.record(DISCUSS_RUN_ID, "discuss", int(chapter), tin, tout,
+            ch_no = 0 if discussion.is_book_scope(chapter) else int(chapter)
+            cost.record(DISCUSS_RUN_ID, "discuss", ch_no, tin, tout,
                         model=model or None, provider=provider, cache_read=cache_read)
             return cost.estimate_cost_yuan(tin, tout, model=model or None,
                                            provider=provider, cache_read=cache_read)
@@ -504,7 +591,7 @@ def run_turn(client, chapter, topic, hint="", root=".", cfg=None,
 
     失败一律抛 DiscussAIError（带 kind）；**任何失败都不写讨论稿**。
     """
-    chapter = int(chapter)
+    chapter = discussion.scope_value(chapter)
     topic = str(topic or "").strip()
     if not topic:
         raise DiscussAIError("bad_payload", "topic 必填")
@@ -552,6 +639,10 @@ def run_turn(client, chapter, topic, hint="", root=".", cfg=None,
     except Exception as e:                                     # noqa: BLE001
         print("[discuss_ai] ⚠ 建议写入失败（这一轮照常算数）：%s" % e)
         suggestion = None
+    try:
+        discuss_actions.record_options(chapter, topic, payload, root=root)
+    except Exception as e:                                     # noqa: BLE001
+        print("[discuss_ai] ⚠ 多方案写入失败（这一轮照常算数）：%s" % e)
     # C10（2026-11-16）：会话级记账（run_id/stage 都是 discuss）。
     spent = record_cost(chapter, usage, model=model or "",
                         provider=getattr(client, "provider", None), root=root)
@@ -566,6 +657,7 @@ def run_turn(client, chapter, topic, hint="", root=".", cfg=None,
     compressed = compress_if_needed(chapter, topic, root=root, cfg=cfg)
     return {"round": n, "text": payload["text"], "stance": payload["stance"],
             "evidence": payload["evidence"], "action": payload["action"],
+            "options": payload.get("options") or [],
             "decision": payload["decision"], "model": payload["model"],
             "usage": payload["usage"], "verify": report, "meta": meta,
             "suggestion": suggestion, "cost_yuan": spent,

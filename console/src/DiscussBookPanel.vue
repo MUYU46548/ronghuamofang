@@ -36,6 +36,7 @@ import { ref, computed, onMounted, onUnmounted, nextTick } from "vue";
 import { API } from "./apiBase.js";
 import { renderMarkdown } from "./md.js";
 import UiButton from "./components/ui/UiButton.vue";
+import DiscussOptions from "./components/DiscussOptions.vue";
 import BriefingPanel from "./BriefingPanel.vue";
 
 const props = defineProps({
@@ -79,6 +80,10 @@ const outlineJob = ref("");
 const state = ref({});
 const messages = ref([]);
 const aiMeta = ref({});
+/* DKE v14 吸收（2026-12-21）：最近一轮 AI 若给了 2–4 个改法，经 /discuss/read 的
+   options 带回；旧轮次方案不冒充当前候选（API 只认最近一次 AI 轮）。 */
+const options = ref([]);
+const optionsRound = ref(null);
 const nextStep = ref(null);
 
 // 仪表盘：连接（DSH）、本书消耗
@@ -185,7 +190,11 @@ async function loadList() {
 }
 
 async function loadThread(forceBottom = false) {
-  if (!picked.value) { state.value = {}; messages.value = []; aiMeta.value = {}; return; }
+  if (!picked.value) {
+    state.value = {}; messages.value = []; aiMeta.value = {};
+    options.value = []; optionsRound.value = null;
+    return;
+  }
   try {
     const r = await call("/discuss/read?chapter=book&topic=" + encodeURIComponent(picked.value));
     const d = payload(r);
@@ -193,12 +202,16 @@ async function loadThread(forceBottom = false) {
       state.value = {};
       messages.value = [];
       aiMeta.value = {};
+      options.value = [];
+      optionsRound.value = null;
       err.value = d.error || ("读取讨论失败：HTTP " + r.status);
       return;
     }
     state.value = d.state || {};
     messages.value = Array.isArray(d.messages) ? d.messages : [];
     aiMeta.value = d.ai || {};
+    options.value = (d.options && d.options.options) || [];
+    optionsRound.value = (d.options && d.options.round) || null;
     nextStep.value = d.next_step || null;
     // 轮询时只在“人本来就在底部”才追新 —— 否则作者往上翻旧轮次会被每 5 秒拽回底部
     await scrollToBottom(forceBottom);
@@ -721,6 +734,9 @@ function switchTo(t) { openThread(t); }
             </div>
           </div>
         </div>
+
+        <!-- DKE v14 吸收：AI 给了 2–4 个改法时的方案卡（四行差异 + 风险/依据不足）。 -->
+        <DiscussOptions v-if="options.length" :options="options" :round="optionsRound" />
       </div>
 
       <div class="db-compose">

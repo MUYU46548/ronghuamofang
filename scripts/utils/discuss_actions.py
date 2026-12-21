@@ -225,6 +225,9 @@ def record_suggestion(chapter, topic, payload, root="."):
     kind = str(action.get("kind") or "none").strip().lower()
     if kind not in KINDS_WITH_ACTION:
         return None
+    if discussion.is_book_scope(chapter):
+        # 书级没有“本章段落”可打锚；多方案（record_options）仍照常落盘。
+        return None
     chapter = int(chapter)
     target = capture_anchor(chapter, action.get("target"), root)
     p = actions_path(chapter, topic, root)
@@ -248,6 +251,55 @@ def record_suggestion(chapter, topic, payload, root="."):
     data.update({"chapter": chapter, "topic": topic, "items": items})
     _write(p, data)
     return item
+
+
+def record_options(chapter, topic, payload, root="."):
+    """把一轮 AI 给出的 2–4 个改法（多方案）存进同一份 `.actions.json` 的顶层 `options`。
+
+    为什么与 `items` 分开：`items` 是单条可执行建议（带 target/状态），
+    `options` 是供作者比较的方案卡（带四行差异）；混进 items 会让“按这条生成候选”
+    拿方案卡当动作建议。`chapter` 只影响目录，书级传 "book" 也行 ——
+    这里**不**做 `int(chapter)` 硬转（record_suggestion 的旧坑不复制）。
+    同一轮重跑幂等：按 round 覆盖，不叠加。返回这一次的记录 dict；没有 options 返回 None。
+    """
+    opts = list((payload or {}).get("options") or [])
+    if not opts:
+        return None
+    chapter_key = discussion.scope_value(chapter)
+    p = actions_path(chapter, topic, root)
+    data = _read(p) or {"chapter": chapter_key, "topic": topic, "items": []}
+    rounds = [dict(r) for r in (data.get("options") or []) if isinstance(r, dict)]
+    round_no = int((payload or {}).get("round") or 0)
+    rounds = [r for r in rounds if int(r.get("round") or 0) != round_no]
+    rec = {
+        "round": round_no,
+        "at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+        "decision": str((payload or {}).get("decision") or "").strip(),
+        "options": [dict(o) for o in opts],
+    }
+    rounds.append(rec)
+    data.update({"chapter": chapter_key, "topic": topic,
+                 "items": list(data.get("items") or []),
+                 "options": sorted(rounds, key=lambda r: int(r.get("round") or 0))})
+    _write(p, data)
+    return rec
+
+
+def list_options(chapter, topic, root="."):
+    """这一条讨论**最近一次带方案的 AI 轮**（含 round / at / options）。
+
+    没有方案（旧数据 / 没给过）返回 `{}` —— 空不是“读不到”，不报 0。
+    """
+    data = _read(actions_path(chapter, topic, root))
+    rounds = [r for r in (data.get("options") or [])
+              if isinstance(r, dict) and r.get("options")]
+    if not rounds:
+        return {}
+    latest = max(rounds, key=lambda r: int(r.get("round") or 0))
+    return {"round": int(latest.get("round") or 0),
+            "at": str(latest.get("at") or ""),
+            "decision": str(latest.get("decision") or ""),
+            "options": list(latest.get("options") or [])}
 
 
 def list_suggestions(chapter=None, root=".", status=None, topic=None):

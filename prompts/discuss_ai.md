@@ -34,6 +34,20 @@ description: 讨论一轮的 AI 发言（system 固定；背景与历史由调�
     "target": {"para_index": 3, "quote": "要改的那一段的第一句"},
     "why": "为什么要改这里"
   },
+  "options": [
+    {
+      "id": "A",
+      "label": "这个改法的一句话名字",
+      "diff4": {
+        "剧情": "这个改法会让剧情怎么变",
+        "角色": "会怎样影响人物、动机或关系",
+        "伏笔账": "牵动或要埋的伏笔（没有就写“无”）",
+        "代价": "这个改法要牺牲什么、有什么风险"
+      },
+      "risk_flags": ["风险点（没有就给空数组）"],
+      "insufficient_basis": false
+    }
+  ],
   "needs_author": true
 }
 
@@ -41,6 +55,13 @@ description: 讨论一轮的 AI 发言（system 固定；背景与历史由调�
 - `evidence` 至少一条，`kind` 只能是 quote / setting / judge / outline；
   quote 类必须逐字命中本章正文，其余三类要写清是哪一条（设定条目名 / 判据号 / 大纲位置）。
 - `action.kind` 是 none 时，`target` 传空对象 `{}`，`why` 给空串。
+- `options` 可省略。只有当这一轮确实给出 **2–4 个不同的改法**时才写；写就必须是 2–4 条。
+  每条 `diff4` 的四个键（剧情 / 角色 / 伏笔账 / 代价）必须齐全且非空，没有就写“无”；
+  `risk_flags` 是字符串数组（没有就给空数组），`insufficient_basis` 在依据不足时写 true。
+  只有一个方向时不要硬凑 `options`，用 `action` 说就行。
+- `options` 只是候选，不是决定：给多个改法时 `action.kind` 可以也是 none；
+  作者还没选，不许在 `text` 里说“就按这个办”或“我已经改了”。
+  `diff4` 里写作者看得懂的话，不要写字段名。
 - `action` 只是**建议**：改稿要作者点过才动手，你不要假设它已经发生，
   也不要在 `text` 里写"我已经改好了"。
 - `needs_author` 为 true 表示这一轮说完该作者说话；false 表示你还有下一步要讲。

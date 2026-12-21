@@ -71,6 +71,10 @@ def prepare_root():
             if name == "system.yaml":
                 # 2026-11-26：engine: direct 已下线（写它等于让 make_client 抛错）。
                 text = re.sub(r"(?m)^engine:\s*\S+", "engine: dsh", text)
+            if name == "project.yaml":
+                # 占位书名会让 App 立刻拉起“项目初始化向导”挡住讨论面板（2026-12-07 起
+                # 书名占位符判据）。夹具给一本有名有章数的书，别把向导当成闸。
+                text = text.replace("示例书名（待填写）", "雨夜来客（夹具）")
             (WORK / "config" / name).write_text(text, encoding="utf-8")
     # 页面默认停在第 1 章：1/2 章也写一份，免得一进页面就刷 /chapters/content 的 404
     # （2026-11-26，与 metrics 用例同一条夹具纪律）。
@@ -110,6 +114,13 @@ def main():
     OUT.mkdir(parents=True, exist_ok=True)
     env = dict(os.environ)
     env["NF_FAKE_STREAM_DELAY_MS"] = "60"
+    # 首启免责声明只接受 GUI 双因子（来源头 + 主进程 token，2026-10-06 起）。
+    # 浏览器夹具不注入 token 时 /license/ack 恒 403 → 强制弹窗关不掉，后面的
+    # 讨论点击全在等一个被遮罩挡住的面板。夹具按 Electron 的同一口径注入 token。
+    env["NF_GUI_TOKEN"] = "e2e-gui-token"
+    # 许可确认走文档化的测试旁路：首屏并发请求若早于 /license/ack 会先吃 403，
+    # 那是夹具顺序问题不是产品缺陷（AGENTS.md“许可协议总闸 → 测试旁路”）。
+    env["NF_LICENSE_ACK"] = "1"
 
     static = subprocess.Popen(
         [sys.executable, "-m", "http.server", str(SITE_PORT),
@@ -144,6 +155,7 @@ def main():
               readPreview: async () => '',
               notifyGate: () => ({ ok: true }),
               updaterStatus: async () => ({ initialized: false, dev: true }),
+              getGuiToken: async () => 'e2e-gui-token',
             };
             window.confirm = () => true;
             """)
@@ -298,6 +310,61 @@ def main():
                       page.locator(".discuss-body").inner_text()[-160:] if page.locator(".discuss-body").count() else "")
             check("U9 有'压缩老轮次'入口",
                   page.locator("button").filter(has_text="压缩老轮次").count() >= 1)
+
+            print("\n【7b】一轮的 2–4 个改法（DKE v14 吸收：四行差异 + 风险/依据不足）")
+            opt_box = page.locator(".discuss-options")
+            check("U10 界面有方案卡（这一轮的 N 个改法）", opt_box.count() >= 1,
+                  page.locator("body").inner_text()[:120])
+            if opt_box.count():
+                opt_text = opt_box.inner_text()
+                check("U10 标题写清这一轮的 3 个改法",
+                      "这一轮的 3 个改法" in opt_text, opt_text[:100])
+                check("U10 四行键齐全（剧情/角色/伏笔账/代价）",
+                      all(k in opt_text for k in ("剧情", "角色", "伏笔账", "代价")),
+                      opt_text[:200])
+                check("U10 风险与依据不足标可见",
+                      "开头可能太重" in opt_text and "依据不足" in opt_text, opt_text[:220])
+                check("U10 方案卡有 3 条",
+                      page.locator(".discuss-options .option-item").count() == 3)
+                check("U10 方案卡里没有直接动手按钮（作者选，不是自动改）",
+                      page.locator(".discuss-options button").count() == 0)
+                opt_box.scroll_into_view_if_needed()
+                page.wait_for_timeout(200)
+                page.screenshot(path=str(OUT / "options_view.png"), full_page=False)
+                page.screenshot(path=str(OUT / "options.png"), full_page=True)
+
+            print("\n【7c】写作讨论（书级）也要看得到 2–4 个改法")
+            book_btn = page.get_by_role("button", name="写作讨论", exact=True)
+            check("U11 导航空里有“写作讨论”", book_btn.count() >= 1, book_btn.count())
+            if book_btn.count():
+                book_btn.first.click()
+                page.wait_for_timeout(1200)
+                page.locator(".db-new input").fill("写什么")
+                page.locator(".db-new button").first.click()
+                page.wait_for_timeout(1200)
+                page.locator(".db-textarea").fill("这本书想写什么")
+                page.locator(".db-actions button").filter(
+                    has_text="让 AI 说这一轮").first.click()
+                try:
+                    page.wait_for_selector(".db-thread .discuss-options", timeout=20000)
+                except Exception:                              # noqa: BLE001
+                    pass
+                bopt = page.locator(".db-thread .discuss-options")
+                check("U11 书级讨论出现方案卡", bopt.count() >= 1,
+                      (page.locator(".db-thread").inner_text() or "")[-160:])
+                if bopt.count():
+                    btxt = bopt.inner_text()
+                    check("U11 书级方案卡四行 / 风险 / 依据不足都在",
+                          all(k in btxt for k in ("剧情", "角色", "伏笔账", "代价"))
+                          and "开头可能太重" in btxt and "依据不足" in btxt,
+                          btxt[:220])
+                    check("U11 书级方案卡 3 条、无直接动手按钮",
+                          page.locator(".db-thread .discuss-options .option-item").count() == 3
+                          and page.locator(".db-thread .discuss-options button").count() == 0)
+                    bopt.scroll_into_view_if_needed()
+                    page.wait_for_timeout(200)
+                    page.screenshot(path=str(OUT / "book_options_view.png"), full_page=False)
+                    page.screenshot(path=str(OUT / "book_options.png"), full_page=True)
 
             print("\n【8】设置页：讨论开关在界面上")
             page.get_by_role("button", name="设置", exact=True).click()

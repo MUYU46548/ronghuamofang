@@ -87,6 +87,11 @@
           <div v-if="aiNote" class="muted">{{ aiNote }}</div>
         </div>
 
+        <!-- DKE v14 吸收（2026-12-21）：AI 一轮给 2–4 个改法时的方案卡。
+             只展示候选（剧情/角色/伏笔账/代价 + 风险/依据不足），不自动动手；
+             选哪个由作者在下面以作者身份说。 -->
+        <DiscussOptions v-if="options.length" :options="options" :round="optionsRound" />
+
         <!-- AI 说"该改哪里"（C5/C14，2026-11-16）：讨论原来只停在"聊聊"，AI 在
              .ai.json 里给出 action 也没有任何东西读它。这里把建议摊出来，
              但**不自动动手** —— 点"按这条生成候选"才进候选区，正文要再点采用。
@@ -157,6 +162,7 @@
 <script setup>
 import { computed, ref, watch, onUnmounted } from "vue";
 import UiButton from "./components/ui/UiButton.vue";
+import DiscussOptions from "./components/DiscussOptions.vue";
 import { loadDraft, saveDraft, clearDraft, hasDraft, draftKey } from "./draftStore.js";
 import { API } from "./apiBase.js";
 
@@ -203,6 +209,10 @@ const aiStoppable = ref(true);    // 当前引擎能不能"中途掐断"（herme
    3. 正文：只有"采用"才变。
    整章重写是唯一代价大的一条，所以点第一次只换按钮文字，点第二次才真发。 */
 const suggestions = ref([]);
+/* 一轮 AI 给的 2–4 个改法（`.actions.json` 的顶层 options，经 /discuss/read 带回）。
+   没有方案时为空数组；旧轮次的方案不冒充当前候选（API 只认最近一次 AI 轮）。 */
+const options = ref([]);
+const optionsRound = ref(null);
 const sugBusy = ref(false);
 const pendingRewrite = ref(null);   // 已点过一次、等第二次确认的整章重写建议
 
@@ -510,6 +520,8 @@ async function load(resetMsg = true) {
       text.value = "";
       sayText.value = "";
       suggestions.value = [];
+      options.value = [];
+      optionsRound.value = null;
     }
   } catch (e) {
     msg.value = "读讨论失败：" + e.message;
@@ -529,8 +541,12 @@ async function pick(t) {
     const d = payload(await props.api(
       `/discuss/read?chapter=${chapter.value}&topic=${encodeURIComponent(t.topic)}`));
     text.value = d.text || "";
+    options.value = (d.options && d.options.options) || [];
+    optionsRound.value = (d.options && d.options.round) || null;
   } catch (e) {
     text.value = "读不到：" + e.message;
+    options.value = [];
+    optionsRound.value = null;
   }
   pendingRewrite.value = null;
   await loadSuggestions();
@@ -630,4 +646,3 @@ watch(() => props.focus, async (f) => {
 }, { deep: true });
 load();
 </script>
-
