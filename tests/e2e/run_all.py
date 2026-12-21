@@ -288,6 +288,13 @@ SUITES = {
         "browser": True,
         "env": {},
     },
+    "relation-editor-p3": {
+        "script": "e2e_relation_p3.py",
+        "desc": "人物关系编辑器 P3（箭头 / 平行边 / 阵营 / 章节时间轴 / 人物改名删加 / 搜索 / 导出导入 / 截图）",
+        "stack": False,
+        "browser": True,
+        "env": {},
+    },
 }
 
 # 默认端口：与各脚本历史默认值一致，便于对照旧文档

@@ -78,10 +78,17 @@ def build_project():
                     ignore=shutil.ignore_patterns("history", "reference"))
     (tmp / "materials" / "raw").mkdir(parents=True)
     (tmp / "data" / "setting").mkdir(parents=True)
-    seed = {"characters": [{"name": "甲", "role": "主角"}, {"name": "乙", "role": "配角"}],
+    seed = {"characters": [
+                {"name": "甲", "role": "主角", "relations": ["乙: 师父"]},
+                {"name": "乙", "role": "配角", "relations": ["甲: 徒弟"]},
+                {"name": "锁人", "role": "锁定的角色", "locked": True},
+            ],
             "world": [], "plot_fragments": [], "timeline": []}
     (tmp / "data" / "setting" / "setting.json").write_text(
         json.dumps(seed, ensure_ascii=False, indent=2), encoding="utf-8")
+    (tmp / "data" / "setting" / "alias.json").write_text(
+        json.dumps({"小甲": "甲", "小乙": "乙"}, ensure_ascii=False, indent=2),
+        encoding="utf-8")
     return tmp, seed
 
 
@@ -99,6 +106,9 @@ def main():
     check("nf_api.py 真转发 GET/POST（否则真机 404）",
           "dom_setting_state.handle_relation_overrides_get(self)" in api_src
           and "dom_setting_state.handle_relation_overrides_post(self, body)" in api_src)
+    check("ROUTES 有 POST /setting/character + nf_api 转发",
+          ("POST", "/setting/character") in routes
+          and "dom_setting_state.handle_character_post(self, body)" in api_src)
     app_src = (ROOT / "console" / "src" / "RoleGraph.vue").read_text(encoding="utf-8")
     check("RoleGraph 只 import RELATION_TYPES（不硬编码第二套类型表）",
           'import { RELATION_TYPES, relationTypeOf } from "./relationTypes.js"' in app_src
@@ -189,6 +199,19 @@ def main():
                                        "strength": 101}]}}, "strength 越界"),
             ({"overrides": {"links": [{"source": "甲", "target": "乙", "type": ""}]}}, "type 空"),
             ({"overrides": {"links": []}, "expected_mtime": "abc"}, "expected_mtime 非数字"),
+            ({"overrides": {"links": [], "extra_links": "x"}}, "extra_links 不是数组"),
+            ({"overrides": {"links": [], "extra_links": [
+                {"source": "甲", "target": "乙", "type": "ally"}]}}, "extra 缺 id"),
+            ({"overrides": {"links": [], "extra_links": [
+                {"id": "x1", "source": "甲", "target": "乙", "type": "ally"},
+                {"id": "x1", "source": "乙", "target": "丙", "type": "ally"}]}}, "extra id 重复"),
+            ({"overrides": {"links": [{"source": "甲", "target": "乙", "type": "other",
+                                       "from_ch": 5, "to_ch": 2}]}}, "章节区间倒置"),
+            ({"overrides": {"links": [{"source": "甲", "target": "乙", "type": "other",
+                                       "dir": "up"}]}}, "dir 非法"),
+            ({"overrides": {"links": [], "nodes": [{"name": "甲", "group": ""}]}}, "阵营空"),
+            ({"overrides": {"links": [], "nodes": [
+                {"name": "甲", "group": "A"}, {"name": "甲", "group": "B"}]}}, "阵营重名"),
         ]
         for i, (body, why) in enumerate(bad_cases):
             code, d = req("POST", "/setting/relation_overrides", body)
@@ -198,6 +221,124 @@ def main():
 
         code, d = req("GET", "/setting/relation_overrides")
         check("末尾 GET 仍 200", code == 200 and d.get("ok"), (code, d))
+
+        print("\n[P3-A] 覆盖层新字段：extra_links / nodes / 章节 / 方向")
+        code, d = req("GET", "/setting/relation_overrides")
+        cur_stamp = d.get("mtime")
+        p3_ov = {
+            "version": 1, "kind": "relation-overrides",
+            "links": [{"source": "乙", "target": "甲", "type": "custom", "label": "旧识",
+                       "strength": -30, "from_ch": 2, "to_ch": 5, "dir": "one"}],
+            "extra_links": [{"id": "x1", "source": "甲", "target": "乙", "type": "hostile",
+                             "from_ch": 1, "to_ch": 3, "hidden": True}],
+            "nodes": [{"name": "甲", "group": "主角团"}, {"name": "乙", "group": "反派"}],
+        }
+        code, d = req("POST", "/setting/relation_overrides",
+                      {"overrides": p3_ov, "expected_mtime": cur_stamp})
+        check("P3A1 200 写入新字段", code == 200 and d.get("ok"), (code, d))
+        code, got = req("GET", "/setting/relation_overrides")
+        ov = got.get("overrides") or {}
+        check("P3A2 回读：links 有章节/方向/强度，extra_links 带 id，nodes 有阵营",
+              bool(ov.get("links")) and ov["links"][0].get("from_ch") == 2
+              and ov["links"][0].get("to_ch") == 5 and ov["links"][0].get("dir") == "one"
+              and (ov.get("extra_links") or [{}])[0].get("id") == "x1"
+              and len(ov.get("nodes") or []) == 2, ov)
+        ov_stamp = got.get("mtime")
+
+        print("\n[G] 图上人物：add / ensure / rename / delete（设置集写回 + 引用同步 + 备份）")
+        code, setting_now = req("GET", "/setting/current")
+        setting_stamp = setting_now.get("mtime") if code == 200 else None
+        if setting_stamp is None:
+            setting_stamp = setting_path.stat().st_mtime
+        code, d = req("POST", "/setting/character",
+                      {"op": "add", "name": "丙", "expected_mtime": setting_stamp})
+        setting_after = json.loads(setting_path.read_text(encoding="utf-8"))
+        names_after = [c.get("name") for c in setting_after.get("characters", [])]
+        check("G1 add 丙 → 200，setting.json 真多了 丙，留 setting 备份",
+              code == 200 and d.get("ok") and "丙" in names_after
+              and list((tmp / "data" / "setting" / "history").glob("setting_*.json")),
+              (code, d.get("error"), names_after))
+        setting_stamp = d.get("mtime")
+        code, d = req("POST", "/setting/character",
+                      {"op": "add", "name": "丙", "expected_mtime": setting_stamp})
+        check("G2 重名 add → 409（不覆盖已有角色）", code == 409 and d.get("ok") is False, (code, d))
+        code, d = req("POST", "/setting/character",
+                      {"op": "add", "name": "小甲", "expected_mtime": setting_stamp})
+        check("G3 别名当新名 → 409", code == 409 and d.get("ok") is False, (code, d))
+        code, d = req("POST", "/setting/character",
+                      {"op": "add", "name": "丁", "expected_mtime": setting_stamp - 5})
+        check("G4 旧指纹 add → 409 不写盘",
+              code == 409 and "丁" not in [c.get("name") for c in
+                                           json.loads(setting_path.read_text(encoding="utf-8"))["characters"]],
+              (code, d))
+        code, d = req("POST", "/setting/character",
+                      {"op": "ensure", "names": ["丙", "丁", "戊"], "expected_mtime": setting_stamp})
+        setting_after = json.loads(setting_path.read_text(encoding="utf-8"))
+        names_after = [c.get("name") for c in setting_after.get("characters", [])]
+        check("G5 ensure 只补缺的（丁/戊），已有的丙不重复",
+              code == 200 and names_after.count("丙") == 1 and "丁" in names_after
+              and "戊" in names_after, (code, names_after))
+        setting_stamp = d.get("mtime")
+        code, d = req("POST", "/setting/character",
+                      {"op": "rename", "name": "甲", "new_name": "甲改",
+                       "expected_mtime": setting_stamp, "expected_overrides_mtime": ov_stamp - 5})
+        check("G6 改名：旧覆盖层指纹 → 409 不写盘",
+              code == 409 and json.loads(setting_path.read_text(encoding="utf-8"))
+              ["characters"][0]["name"] == "甲", (code, d))
+        code, d = req("POST", "/setting/character",
+                      {"op": "rename", "name": "甲", "new_name": "甲改",
+                       "expected_mtime": setting_stamp, "expected_overrides_mtime": ov_stamp})
+        setting_after = json.loads(setting_path.read_text(encoding="utf-8"))
+        alias_after = json.loads((tmp / "data" / "setting" / "alias.json").read_text(encoding="utf-8"))
+        ov_disk = json.loads(ov_path.read_text(encoding="utf-8"))
+        rel_b = next((c.get("relations") for c in setting_after["characters"]
+                      if c.get("name") == "乙"), [])
+        check("G7 改名 甲→甲改：setting 名字 + 乙的关系引用同步改写",
+              code == 200 and d.get("ok")
+              and any(c.get("name") == "甲改" for c in setting_after["characters"])
+              and rel_b == ["甲改: 徒弟"], (code, d.get("error"), rel_b))
+        check("G8 改名同步 alias 值 + overrides 的 source/target/nodes.name",
+              alias_after.get("小甲") == "甲改"
+              and all("甲" not in (e.get("source"), e.get("target")) for e in ov_disk.get("links", []))
+              and any(e.get("source") == "甲改" or e.get("target") == "甲改"
+                      for e in ov_disk.get("links", []) + ov_disk.get("extra_links", []))
+              and any(n.get("name") == "甲改" for n in ov_disk.get("nodes", [])), (alias_after, ov_disk))
+        check("G9 改名留 setting / alias / relationOverrides 三份备份",
+              bool(list((tmp / "data" / "setting" / "history").glob("alias_*.json")))
+              and bool(list((tmp / "data" / "setting" / "history").glob("relationOverrides_*.json"))),
+              None)
+        setting_stamp = d.get("mtime")
+        ov_stamp = d.get("overrides_mtime")
+        code, d = req("POST", "/setting/character",
+                      {"op": "rename", "name": "甲改", "new_name": "乙",
+                       "expected_mtime": setting_stamp, "expected_overrides_mtime": ov_stamp})
+        check("G10 改成已有角色名 → 409", code == 409 and d.get("ok") is False, (code, d))
+        code, d = req("POST", "/setting/character",
+                      {"op": "delete", "name": "锁人",
+                       "expected_mtime": setting_stamp, "expected_overrides_mtime": ov_stamp})
+        check("G11 删 locked 角色 → 409",
+              code == 409 and any(c.get("name") == "锁人"
+                                  for c in json.loads(setting_path.read_text(encoding="utf-8"))["characters"]),
+              (code, d))
+        code, d = req("POST", "/setting/character",
+                      {"op": "delete", "name": "乙",
+                       "expected_mtime": setting_stamp, "expected_overrides_mtime": ov_stamp})
+        setting_after = json.loads(setting_path.read_text(encoding="utf-8"))
+        ov_disk = json.loads(ov_path.read_text(encoding="utf-8"))
+        alias_after = json.loads((tmp / "data" / "setting" / "alias.json").read_text(encoding="utf-8"))
+        rels_after = {c.get("name"): c.get("relations") for c in setting_after["characters"]}
+        check("G12 删 乙：角色消失 + 其他人的关系引用清掉（锁人/甲改 不再指向乙）",
+              code == 200 and d.get("ok") and "乙" not in rels_after
+              and not any("乙" in str(v) for v in rels_after.values() if v), (code, d.get("error"), rels_after))
+        check("G13 删 乙：覆盖层 links/extra/nodes 里指向乙的全清、alias 小乙 清掉",
+              not any("乙" in (str(e.get("source")), str(e.get("target")))
+                      for e in ov_disk.get("links", []) + ov_disk.get("extra_links", []))
+              and not any(n.get("name") == "乙" for n in ov_disk.get("nodes", []))
+              and "小乙" not in alias_after, (ov_disk, alias_after))
+        code, d = req("POST", "/setting/character",
+                      {"op": "delete", "name": "不存在的人",
+                       "expected_mtime": d.get("mtime")})
+        check("G14 删不存在的角色 → 404", code == 404 and d.get("ok") is False, (code, d))
     finally:
         try:
             proc.terminate()

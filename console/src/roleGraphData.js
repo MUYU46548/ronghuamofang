@@ -4,9 +4,13 @@
 // 放在 .vue 里就只能靠 headless 浏览器验证。抽出来后 `Temp/test_role_graph.js` 可直接断言。
 //
 // 输入：setting.json（characters[].relations）+ appearances.json（出场次数/分级）+ 可选 alias
+//       + 可选 overrides（关系覆盖层，见 relationOverrides.js）
 // 输出：{ nodes, links, unmatched, candidates, stats }
+//
+// 2026-12-20：覆盖层接入（类型/自定义名/强度/隐藏/补边）。
+// 2026-12-21（P3）：有向方向、平行边（extra_links）、章节区间、阵营（nodes.group）。
 
-import { classifyRelation } from "./relationTypes.js";
+import { classifyRelation, relationTypeOf } from "./relationTypes.js";
 import { normalizeOverrides, pairKey } from "./relationOverrides.js";
 
 /** 节点分级 → 描边样式（浅色主题硬编码，不依赖未实现的 c-* 类）。 */
@@ -20,6 +24,21 @@ export const LEVEL_STYLE = {
 
 export function levelStyle(level) {
   return LEVEL_STYLE[level] || LEVEL_STYLE.background;
+}
+
+// 阵营色板（P3，取自原型；同名的阵营永远拿到同一个颜色）。
+// 放在 .js 而非 .vue：test_ui_tokens 禁止组件里出现裸色值。
+export const GROUP_COLORS = [
+  "#4f46e5", "#0ea5e9", "#10b981", "#f59e0b", "#ef4444",
+  "#8b5cf6", "#ec4899", "#14b8a6", "#f97316", "#64748b",
+];
+
+export function groupColor(name) {
+  const s = String(name == null ? "" : name);
+  if (!s) return "";
+  let h = 0;
+  for (const ch of s) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return GROUP_COLORS[h % GROUP_COLORS.length];
 }
 
 /** 拆 "对端名: 描述"。无冒号时整体当对端名，描述为空。 */
@@ -71,6 +90,22 @@ export function nameCandidates(left) {
   return out;
 }
 
+/** 关系方向：覆盖层给的 dir 优先；没给就看类型表（RELATION_TYPES[].dir）。 */
+export function linkDirection(type, dir) {
+  if (dir === "one" || dir === "none") return dir;
+  return relationTypeOf(type).dir === "one" ? "one" : "none";
+}
+
+/** 时间轴筛选：某条关系在第 ch 章是否仍然存在（null / 9999 = 全部）。 */
+export function chapterActive(link, ch) {
+  if (ch == null || ch === "") return true;
+  const n = Number(ch);
+  if (!Number.isFinite(n) || n >= 9999) return true;
+  const from = link && link.from_ch != null ? Number(link.from_ch) : 1;
+  const to = link && link.to_ch != null ? Number(link.to_ch) : Infinity;
+  return n >= from && n <= to;
+}
+
 /**
  * 装配图数据。
  * @param {object} setting      setting.json（读 characters[].relations）
@@ -102,6 +137,7 @@ export function buildGraph(setting, appearances, alias, overrides) {
       source: c.source || "",
       locked: !!c.locked,
       ghost: false,
+      group: "",
       total: ap ? Number(ap.total || 0) : 0,
       level: ap ? (ap.level || "absent") : "absent",
       chapters: ap ? Number(ap.chapters || 0) : 0,
@@ -128,6 +164,7 @@ export function buildGraph(setting, appearances, alias, overrides) {
       source: "",
       locked: false,
       ghost: true,
+      group: "",
       total: 0,
       level: "ghost",
       chapters: 0,
@@ -185,51 +222,107 @@ export function buildGraph(setting, appearances, alias, overrides) {
     }
   }
 
-  let links = [...linkMap.values()];
-
-  // 关系覆盖层（2026-12-20）：只盖类型/自定义名/强度/隐藏，并在需要时补一条额外边。
-  // 原 setting.json 里的 entries 原样保留，绝不回写。
+  // ---------- 覆盖层（2026-12-20 主覆盖；2026-12-21 平行边 / 章节 / 方向） ----------
   const ov = normalizeOverrides(overrides);
-  if (ov.links.length) {
-    const byPair = new Map(ov.links.map((o) => [pairKey(o.source, o.target), o]));
-    const kept = [];
-    for (const lk of links) {
-      const o = byPair.get(lk.key);
-      if (o) {
-        if (o.hidden) continue;
-        lk.type = o.type;
-        lk.label = o.type === "custom" ? o.label : "";
-        if (typeof o.strength === "number") lk.strength = o.strength;
-      }
-      kept.push(lk);
-    }
-    for (const o of ov.links) {
-      if (o.hidden) continue;
-      const k = pairKey(o.source, o.target);
-      if (linkMap.has(k)) continue;
-      const hasNode = (name) => byName.has(name) || ghostByName.has(name);
-      if (!hasNode(o.source) || !hasNode(o.target)) continue;
-      const [a, b] = o.source < o.target ? [o.source, o.target] : [o.target, o.source];
-      kept.push({
-        key: k,
-        source: a,
-        target: b,
-        entries: [],
-        type: o.type,
-        label: o.type === "custom" ? o.label : "",
-        strength: typeof o.strength === "number" ? o.strength : 50,
-        ghost: false,
-        extra: true,
-      });
-    }
-    links = kept;
+  const primaryByPair = new Map();
+  for (const o of ov.links) primaryByPair.set(pairKey(o.source, o.target), o);
+  const groupByName = new Map();
+  for (const n of ov.nodes) groupByName.set(n.name, n.group);
+
+  function exists(name) {
+    return byName.has(name) || ghostByName.has(name);
   }
+
+  function oriented(source, target, dir) {
+    if (dir === "one") return { source, target };
+    return source > target ? { source: target, target: source } : { source, target };
+  }
+
+  function withRange(edge, o) {
+    if (o.from_ch != null) edge.from_ch = o.from_ch;
+    if (o.to_ch != null) edge.to_ch = o.to_ch;
+    return edge;
+  }
+
+  const outLinks = [];
+  for (const lk of linkMap.values()) {
+    const o = primaryByPair.get(lk.key);
+    if (o && o.hidden) continue;
+    const type = o ? o.type : lk.type;
+    const dir = linkDirection(type, o ? o.dir : null);
+    let source = lk.source, target = lk.target;
+    if (o) {
+      const od = oriented(o.source, o.target, dir);
+      source = od.source; target = od.target;
+    } else if (dir === "one") {
+      // 没覆盖时，有向边方向取“写这条关系的人 → 对端”（entries[0].from）。
+      const owner = lk.entries[0] && lk.entries[0].from;
+      if (owner && (owner === lk.source || owner === lk.target)) {
+        source = owner;
+        target = owner === lk.source ? lk.target : lk.source;
+      }
+    }
+    const label = type === "custom" ? ((o && o.label) || "") : "";
+    const edge = {
+      key: lk.key,
+      source,
+      target,
+      entries: lk.entries,
+      type,
+      dir,
+      label,
+      ghost: lk.ghost,
+    };
+    if (o && typeof o.strength === "number") edge.strength = o.strength;
+    if (o) withRange(edge, o);
+    outLinks.push(edge);
+  }
+
+  function extraEdge(o, key, extraId) {
+    const dir = linkDirection(o.type, o.dir);
+    const od = oriented(o.source, o.target, dir);
+    const edge = {
+      key,
+      source: od.source,
+      target: od.target,
+      entries: [],
+      type: o.type,
+      dir,
+      label: o.type === "custom" ? (o.label || "") : "",
+      strength: typeof o.strength === "number" ? o.strength : 50,
+      ghost: false,
+      extra: true,
+    };
+    if (extraId) edge.extra_id = extraId;
+    return withRange(edge, o);
+  }
+
+  // 主覆盖里“原图上没有这对边”的 -> 补一条额外边（旧行为，一对最多一条）。
+  for (const o of ov.links) {
+    const k = pairKey(o.source, o.target);
+    if (linkMap.has(k)) continue;
+    if (o.hidden) continue;
+    if (!exists(o.source) || !exists(o.target)) continue;
+    outLinks.push(extraEdge(o, k, null));
+  }
+
+  // 平行边：extra_links 每条独立，可同一对多条。
+  for (const o of ov.extra_links) {
+    if (o.hidden) continue;
+    if (!exists(o.source) || !exists(o.target)) continue;
+    outLinks.push(extraEdge(o, "x:" + o.id, o.id));
+  }
+
+  const links = outLinks;
   const deg = new Map();
   for (const lk of links) {
     deg.set(lk.source, (deg.get(lk.source) || 0) + 1);
     deg.set(lk.target, (deg.get(lk.target) || 0) + 1);
   }
-  for (const n of nodes) n.degree = deg.get(n.key) || 0;
+  for (const n of nodes) {
+    n.degree = deg.get(n.key) || 0;
+    n.group = groupByName.get(n.key) || "";
+  }
 
   const candidates = (appearances && appearances.new_candidates) || [];
   return {

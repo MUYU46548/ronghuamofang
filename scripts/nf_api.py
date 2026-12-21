@@ -4250,6 +4250,10 @@ class Handler(BaseHTTPRequestHandler):
                 # 关系覆盖层写侧（2026-12-20）：只写 relationOverrides.json，不改 setting.json；
                 # expected_mtime 对不上 → 409，成功写前留 history 备份。
                 self._send(*_dom(dom_setting_state.handle_relation_overrides_post(self, body)))
+            elif p == "/setting/character":
+                # 关系图上加/改名/删人物（2026-12-21，P3）：写回 setting.json + 同步引用；
+                # 指纹/备份/校验在 handle_character_post。
+                self._send(*_dom(dom_setting_state.handle_character_post(self, body)))
             elif p == "/setting/vault_merge":
                 # 从已绑定的设定库增量合并（2026-12-06）：语义在
                 # obsidian_integrate.merge_setting_from_vault，这里只转发。

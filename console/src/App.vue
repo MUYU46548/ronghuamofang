@@ -1353,6 +1353,32 @@ const appearances = ref(null);
 const aliasMap = ref({});
 const graphLoading = ref(false);
 const graphHint = ref("");
+const graphBook = ref({ name: "", chapters: 0 });
+
+async function loadGraphBook() {
+  // 关系图的时间轴上限与导出文件名用书名/章数；拿不到就由组件按出场统计兜底（不阻塞）。
+  try {
+    const cfg = await api("/config/project");
+    if (cfg.status === 200 && cfg.data && cfg.data.ok) {
+      const book = (cfg.data.config || {}).book || {};
+      graphBook.value = {
+        name: book.name || "",
+        chapters: Number(book.chapters) || 0,
+      };
+    }
+  } catch (e) { /* 降级：maxChapter 用出场统计/覆盖层区间算 */ }
+}
+
+function onGraphSettingChanged(payload) {
+  // 关系图上加了/改名/删了人物：后端已经把 setting.json（和覆盖层/alias）改好，
+  // 这里把父级那份换掉，角色/关系图两边立刻一致（人物操作前组件已挡住 settingDirty）。
+  if (!payload || !payload.setting) return;
+  settingData.value = payload.setting;
+  if (payload.mtime !== undefined) settingStamp.value = payload.mtime;
+  if (payload.alias && typeof payload.alias === "object") aliasMap.value = payload.alias;
+  settingDirty.value = false;
+  settingExternalChange.value = false;
+}
 
 async function loadAppearances() {
   graphLoading.value = true;
@@ -1377,7 +1403,10 @@ async function loadAppearances() {
 
 async function openSettingTab(k) {
   settingTab.value = k;
-  if (k === "relation" && !appearances.value) await loadAppearances();
+  if (k === "relation") {
+    if (!appearances.value) await loadAppearances();
+    if (!graphBook.value.name || !graphBook.value.chapters) await loadGraphBook();
+  }
 }
 
 async function refreshAppearances() {
@@ -7564,7 +7593,12 @@ onUnmounted(() => {
           :appearances="appearances"
           :alias="aliasMap"
           :api="api"
+          :setting-stamp="settingStamp"
+          :setting-dirty="settingDirty"
+          :book-chapters="graphBook.chapters"
+          :book-title="graphBook.name"
           @refresh="refreshAppearances"
+          @setting-changed="onGraphSettingChanged"
         />
       </div>
 

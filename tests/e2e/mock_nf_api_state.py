@@ -156,7 +156,8 @@ MOCK_SETTING = {
 }
 
 # 关系编辑器（2026-12-20）：mock 也保一份覆盖层，让“设定 → 关系图”能真的读/写。
-MOCK_RELATION_OVERRIDES = {"version": 1, "kind": "relation-overrides", "links": []}
+MOCK_RELATION_OVERRIDES = {"version": 1, "kind": "relation-overrides",
+                           "links": [], "extra_links": [], "nodes": []}
 MOCK_RELATION_OVERRIDES_MTIME = None
 MOCK_APPEARANCES = {
     "alias": {},
@@ -2077,6 +2078,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(400, {"ok": False, "error": "overrides.links 必须是数组"})
             MOCK_RELATION_OVERRIDES = {
                 "version": 1, "kind": "relation-overrides", "links": ov["links"],
+                "extra_links": ov.get("extra_links") if isinstance(ov.get("extra_links"), list) else [],
+                "nodes": ov.get("nodes") if isinstance(ov.get("nodes"), list) else [],
             }
             MOCK_RELATION_OVERRIDES_MTIME = time.time()
             return self._send(200, {"ok": True, "mtime": MOCK_RELATION_OVERRIDES_MTIME})

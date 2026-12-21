@@ -19,6 +19,9 @@
 4. **`body` 由 `do_POST` 传入**：handler 里**绝不**再调 `h._body()`（请求体是
    一次性流，二次读会挂到客户端超时，表现为“点了没反应”且服务端日志空白）。
 """
+import re
+import time
+
 import nf_api as api
 
 
@@ -448,11 +451,16 @@ def _relation_overrides_paths():
 
 
 def _empty_relation_overrides():
-    return {"version": 1, "kind": "relation-overrides", "links": []}
+    return {"version": 1, "kind": "relation-overrides",
+            "links": [], "extra_links": [], "nodes": []}
 
 
 def _normalize_relation_overrides(raw):
-    """严格校验并归一覆盖层：坏输入返回 (None, 说明)，不静默丢条目。"""
+    """严格校验并归一覆盖层：坏输入返回 (None, 说明)，不静默丢条目。
+
+    2026-12-21（P3）扩：`extra_links`（平行边，带 id）、`nodes`（阵营）、
+    `from_ch/to_ch`（章节区间）、`dir`（方向）。旧文件只有 `links` 照读。
+    """
     if not isinstance(raw, dict):
         return None, "overrides 必须是对象"
     if raw.get("version") not in (None, 1):
@@ -462,42 +470,120 @@ def _normalize_relation_overrides(raw):
     links = raw.get("links")
     if not isinstance(links, list):
         return None, "overrides.links 必须是数组"
-    out = []
-    seen = set()
-    for i, item in enumerate(links):
+    for extra_key in ("extra_links", "nodes"):
+        if raw.get(extra_key) is not None and not isinstance(raw.get(extra_key), list):
+            return None, "overrides.%s 必须是数组" % extra_key
+
+    # 有向类型（与 console/src/relationTypes.js 的 D-570 表一致；mentor 是原型别名）。
+    directed_types = {"created", "master", "custom", "mentor"}
+
+    def _one_link(item, i, field, need_id):
         if not isinstance(item, dict):
-            return None, "links[%d] 必须是对象" % i
+            return None, "%s[%d] 必须是对象" % (field, i)
         source = str(item.get("source") or "").strip()
         target = str(item.get("target") or "").strip()
         if not source or not target:
-            return None, "links[%d] 缺 source / target" % i
+            return None, "%s[%d] 缺 source / target" % (field, i)
         if source == target:
-            return None, "links[%d] source 与 target 不能是同一个角色" % i
-        if source > target:
-            source, target = target, source
-        key = source + "\u0000" + target
-        if key in seen:
-            return None, "links[%d] 与前面的条目重复（%s ↔ %s）" % (i, source, target)
-        seen.add(key)
+            return None, "%s[%d] source 与 target 不能是同一个角色" % (field, i)
         rel_type = str(item.get("type") or "").strip()
         if not rel_type or len(rel_type) > 40:
-            return None, "links[%d] type 必填且不超过 40 字" % i
+            return None, "%s[%d] type 必填且不超过 40 字" % (field, i)
+        dir_raw = item.get("dir")
+        dir_val = None
+        if dir_raw not in (None, ""):
+            if dir_raw not in ("one", "none"):
+                return None, "%s[%d] dir 只能是 one / none" % (field, i)
+            dir_val = dir_raw
+        directed = (dir_val == "one") if dir_val else (rel_type in directed_types)
+        if not directed and source > target:      # 对称统一朝向；有向保留方向
+            source, target = target, source
+        entry = {}
+        if need_id:
+            rid = str(item.get("id") or "").strip()
+            if not rid or len(rid) > 64:
+                return None, "%s[%d] id 必填且不超过 64 字" % (field, i)
+            entry["id"] = rid
         label = item.get("label")
         label = str(label).strip()[:80] if label not in (None, "") else ""
-        entry = {"source": source, "target": target, "type": rel_type, "label": label}
+        entry.update({"source": source, "target": target, "type": rel_type, "label": label})
         strength = item.get("strength")
         if strength not in (None, ""):
             try:
                 num = float(strength)
             except (TypeError, ValueError):
-                return None, "links[%d] strength 必须是数字" % i
+                return None, "%s[%d] strength 必须是数字" % (field, i)
             if num != num or num < -100 or num > 100:
-                return None, "links[%d] strength 必须在 -100 到 100 之间" % i
+                return None, "%s[%d] strength 必须在 -100 到 100 之间" % (field, i)
             entry["strength"] = max(-100, min(100, int(round(num))))
+        from_raw = item.get("from_ch", item.get("from"))
+        if from_raw not in (None, ""):
+            try:
+                f = int(round(float(from_raw)))
+            except (TypeError, ValueError):
+                return None, "%s[%d] from_ch 必须是 ≥1 的整数" % (field, i)
+            if f < 1:
+                return None, "%s[%d] from_ch 必须 ≥ 1" % (field, i)
+            entry["from_ch"] = f
+        to_raw = item.get("to_ch", item.get("to"))
+        if to_raw not in (None, ""):
+            try:
+                t = int(round(float(to_raw)))
+            except (TypeError, ValueError):
+                return None, "%s[%d] to_ch 必须是 ≥1 的整数" % (field, i)
+            if t < 1:
+                return None, "%s[%d] to_ch 必须 ≥ 1" % (field, i)
+            if t < entry.get("from_ch", 1):
+                return None, "%s[%d] to_ch 不能小于起始章" % (field, i)
+            entry["to_ch"] = t
+        if dir_val:
+            entry["dir"] = dir_val
         if item.get("hidden") is True:
             entry["hidden"] = True
+        return entry, ""
+
+    out = []
+    seen = set()
+    for i, item in enumerate(links):
+        entry, why = _one_link(item, i, "links", False)
+        if entry is None:
+            return None, why
+        key = entry["source"] + "\u0000" + entry["target"]
+        if key in seen:
+            return None, "links[%d] 与前面的条目重复（%s ↔ %s）" % (
+                i, entry["source"], entry["target"])
+        seen.add(key)
         out.append(entry)
-    return {"version": 1, "kind": "relation-overrides", "links": out}, ""
+
+    extra_out = []
+    seen_ids = set()
+    for i, item in enumerate(raw.get("extra_links") or []):
+        entry, why = _one_link(item, i, "extra_links", True)
+        if entry is None:
+            return None, why
+        if entry["id"] in seen_ids:
+            return None, "extra_links[%d] id 重复（%s）" % (i, entry["id"])
+        seen_ids.add(entry["id"])
+        extra_out.append(entry)
+
+    nodes_out = []
+    seen_names = set()
+    for i, item in enumerate(raw.get("nodes") or []):
+        if not isinstance(item, dict):
+            return None, "nodes[%d] 必须是对象" % i
+        name = str(item.get("name") or "").strip()
+        group = str(item.get("group") or "").strip()
+        if not name or len(name) > 80:
+            return None, "nodes[%d] name 必填且不超过 80 字" % i
+        if not group or len(group) > 40:
+            return None, "nodes[%d] group 必填且不超过 40 字" % i
+        if name in seen_names:
+            return None, "nodes[%d] 名字重复（%s）" % (i, name)
+        seen_names.add(name)
+        nodes_out.append({"name": name, "group": group})
+
+    return {"version": 1, "kind": "relation-overrides",
+            "links": out, "extra_links": extra_out, "nodes": nodes_out}, ""
 
 
 def handle_relation_overrides_get(h):
@@ -558,6 +644,488 @@ def handle_relation_overrides_post(h, body):
         return 500, {"ok": False, "error": "%s: %s" % (type(e).__name__, str(e)[:200])}
 
 
+# ---------- 图上改人物（2026-12-21，P3）：写回 setting.json + 同步引用 ----------
+#
+# 为什么单列这一段而不是让前端把整份 setting 再 POST /setting/save：
+# 关系图只改“一个角色”或“一条引用”，整份 save 会把角色页签里尚未保存的改动
+# 一起带上来/冲掉；这里只按名字定位 → 校验指纹 → 备份 → 写盘，改动面可数。
+#
+# 自决口径（见方寸卡“人物关系编辑器 P3”）：
+# - add / ensure / rename / delete 四种 op；ensure 用于批量导入 / 原型 JSON 导入。
+# - 改名同步改写：setting 里其他角色 relations 的“对端名”（字符串或对象）、
+#   alias.json 里指向旧名的值、relationOverrides.json 的 source/target/nodes.name。
+# - 删人同时从其他人 relations 与覆盖层里清掉引用；locked 角色拒绝在图删除。
+# - 每次写入前备份到 data/setting/history/；setting 带 expected_mtime 指纹，
+#   改名/删人另带 expected_overrides_mtime（给了就查，409 不写）。
+# - 出场统计（data/state/appearances.json）是派生数据，不在这里改；界面提示刷新。
+
+_REL_OTHER_KEYS = ("to", "target", "name", "who", "with", "对象", "name_en")
+
+
+def _char_paths():
+    base = api.ROOT / "data" / "setting"
+    return {
+        "setting": base / "setting.json",
+        "overrides": base / "relationOverrides.json",
+        "alias": base / "alias.json",
+        "history": base / "history",
+    }
+
+
+def _read_json(path):
+    return api.json.loads(path.read_text(encoding="utf-8"))
+
+
+def _write_json(path, data):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    api.nf_write_text(str(path), api.json.dumps(data, ensure_ascii=False, indent=2))
+
+
+def _backup_file(path, hist, prefix):
+    if not path.exists():
+        return
+    hist.mkdir(parents=True, exist_ok=True)
+    stamp = time.strftime("%Y%m%d_%H%M%S")
+    frac = "%06d" % int((time.time() % 1) * 1000000)
+    backup = hist / ("%s_%s_%s.json" % (prefix, stamp, frac))
+    backup.write_text(path.read_text(encoding="utf-8"), encoding="utf-8")
+
+
+def _clean_char_name(v):
+    s = str(v or "").strip()
+    return s if s and len(s) <= 80 else None
+
+
+def _is_locked(entry):
+    v = entry.get("locked")
+    if isinstance(v, bool):
+        return v
+    if isinstance(v, str):
+        return v.strip().lower() in ("1", "true", "yes", "是")
+    return bool(v)
+
+
+def _find_char(chars, name):
+    for i, c in enumerate(chars):
+        if isinstance(c, dict) and str(c.get("name") or "").strip() == name:
+            return i, c
+    return -1, None
+
+
+def _alias_is_flat_map(alias_raw):
+    return isinstance(alias_raw, dict)
+
+
+def _alias_has_key(alias_raw, name):
+    return (isinstance(alias_raw, dict)
+            and isinstance(alias_raw.get(name), str)
+            and bool(str(alias_raw.get(name)).strip()))
+
+
+def _rel_candidates(left):
+    out = []
+
+    def _push(x):
+        v = str(x or "").strip()
+        if v and v not in out:
+            out.append(v)
+
+    _push(left)
+    _push(re.sub(r"[（(].*?[)）]", "", left))
+    for m in re.finditer(r"[（(](.*?)[)）]", left):
+        _push(m.group(1))
+    for base in list(out):
+        if "/" in base or "、" in base:
+            for p in re.split(r"[/、]", base):
+                _push(p)
+    return out
+
+
+def _rewrite_text_ref(text, old, new):
+    """把一条字符串关系的“对端名”从 old 改成 new（冒号右侧描述一字不动）。"""
+    if not isinstance(text, str):
+        return text, False
+    m = re.search(r"[:：]", text)
+    left = text[:m.start()] if m else text
+    rest = text[m.start():] if m else ""
+    if old not in _rel_candidates(left):
+        return text, False
+    new_left = re.sub(
+        r"(^|[/、（(])" + re.escape(old) + r"(?=[/、)）（(]|$)",
+        lambda mm: mm.group(1) + new, left)
+    if new_left == left:
+        new_left = left.replace(old, new, 1)
+    return new_left + rest, True
+
+
+def _rewrite_dict_ref(item, old, new):
+    changed = False
+    for k in _REL_OTHER_KEYS:
+        v = item.get(k)
+        if isinstance(v, str) and v.strip() == old:
+            item[k] = new
+            changed = True
+    return changed
+
+
+def _remove_text_ref(text, old):
+    """删人时从一条字符串关系里去掉指向 old 的部分；整条只指向 old → 丢弃。"""
+    if not isinstance(text, str):
+        return text, False
+    m = re.search(r"[:：]", text)
+    left = text[:m.start()] if m else text
+    rest = text[m.start():] if m else ""
+    if old not in _rel_candidates(left):
+        return text, False
+    core = re.sub(r"[（(].*?[)）]", "", left).strip()
+    parts = [p.strip() for p in re.split(r"[/、]", core) if p.strip()]
+    if core == old or parts == [old]:
+        return None, True
+    if old in parts:
+        kept = [p for p in parts if p != old]
+        return ("/".join(kept) + rest, True) if kept else (None, True)
+    new_left = re.sub(r"[（(]\s*" + re.escape(old) + r"\s*[)）]", "", left).strip()
+    if new_left and new_left != left:
+        return new_left + rest, True
+    return None, True
+
+
+def _check_expected_mtime(expected, path):
+    """返回 (err_status, payload) 或 (None, None)。"""
+    if expected is None:
+        return None, None
+    try:
+        exp = float(expected)
+    except (TypeError, ValueError):
+        return 400, {"ok": False, "error": "expected_mtime 必须是数字"}
+    disk = path.stat().st_mtime if path.exists() else None
+    if disk is None or abs(float(disk) - exp) > 0.001:
+        return 409, {
+            "ok": False,
+            "error": "盘上设定集已被改过（外部 Agent / 另一个窗口 / CLI），本次未写入",
+            "mtime": disk,
+            "hint": "点“刷新”看盘上版本，再决定要不要保存",
+        }
+    return None, None
+
+
+def _check_expected_ov_mtime(expected, path):
+    if expected is None:
+        return None, None
+    try:
+        exp = float(expected)
+    except (TypeError, ValueError):
+        return 400, {"ok": False, "error": "expected_overrides_mtime 必须是数字"}
+    disk = path.stat().st_mtime if path.exists() else None
+    if disk is None or abs(float(disk) - exp) > 0.001:
+        return 409, {
+            "ok": False,
+            "error": "盘上关系覆盖层已被改过（外部 Agent / 另一个窗口 / CLI），本次未写入",
+            "mtime": disk,
+            "hint": "点“重新读取”拿到盘上版本，再决定要不要保存",
+        }
+    return None, None
+
+
+def _character_payload(setting, sp, alias_raw, ov_path, hint=""):
+    ov_norm = _empty_relation_overrides()
+    ov_mtime = None
+    if ov_path.exists():
+        raw = _read_json(ov_path)
+        norm, why = _normalize_relation_overrides(raw)
+        if norm is None:
+            return 500, {"ok": False, "error": "relationOverrides.json 内容不合法：" + why}
+        ov_norm = norm
+        ov_mtime = ov_path.stat().st_mtime
+    payload = {
+        "ok": True,
+        "setting": setting,
+        "mtime": sp.stat().st_mtime,
+        "alias": alias_raw if isinstance(alias_raw, dict) else {},
+        "overrides": ov_norm,
+        "overrides_mtime": ov_mtime,
+    }
+    if hint:
+        payload["hint"] = hint
+    return 200, payload
+
+
+def handle_character_post(h, body):
+    """POST /setting/character {op, ...} —— 在关系图上加/改名/删人物（写回 setting.json）。
+
+    - op=add {name, expected_mtime?}
+    - op=ensure {names:[...], expected_mtime?}      批量导入补人（已有的跳过）
+    - op=rename {name, new_name, expected_mtime?, expected_overrides_mtime?}
+    - op=delete {name, expected_mtime?, expected_overrides_mtime?}
+    """
+    if not isinstance(body, dict):
+        return _bad("请求体必须是对象")
+    op = str(body.get("op") or "").strip()
+    if op not in ("add", "ensure", "rename", "delete"):
+        return _bad("op 只能是 add / ensure / rename / delete")
+    paths = _char_paths()
+    sp, ov_path, alias_path, hist = (paths["setting"], paths["overrides"],
+                                     paths["alias"], paths["history"])
+    if not sp.exists():
+        return 400, {"ok": False, "error": "还没有设定集（data/setting/setting.json 不存在）"}
+    err, payload = _check_expected_mtime(body.get("expected_mtime"), sp)
+    if err:
+        return err, payload
+    try:
+        setting = _read_json(sp)
+        if not isinstance(setting, dict):
+            return 500, {"ok": False, "error": "setting.json 顶层不是对象"}
+        chars = setting.get("characters")
+        if not isinstance(chars, list):
+            chars = []
+            setting["characters"] = chars
+        alias_raw = {}
+        if alias_path.exists():
+            loaded = _read_json(alias_path)
+            alias_raw = loaded if isinstance(loaded, dict) else {}
+        ov_raw = None
+        if ov_path.exists():
+            loaded_ov = _read_json(ov_path)
+            if not isinstance(loaded_ov, dict):
+                return 500, {"ok": False, "error": "relationOverrides.json 顶层不是对象"}
+            ov_raw = loaded_ov
+    except Exception as e:                                   # noqa: BLE001
+        return 500, {"ok": False, "error": "读盘失败：%s: %s" % (type(e).__name__, str(e)[:160])}
+
+    if op in ("add", "ensure"):
+        if op == "add":
+            names = [body.get("name")]
+        else:
+            names = body.get("names")
+            if not isinstance(names, list):
+                return _bad("names 必须是数组")
+            if len(names) > 500:
+                return _bad("names 一次最多 500 个")
+        clean_names = []
+        for raw_name in names:
+            nm = _clean_char_name(raw_name)
+            if nm is None:
+                return _bad("name 必填且不超过 80 字")
+            if nm not in clean_names:
+                clean_names.append(nm)
+        added = []
+        for nm in clean_names:
+            idx, _old = _find_char(chars, nm)
+            if idx >= 0:
+                if op == "add":
+                    return 409, {"ok": False, "error": "设定集里已经有“%s”" % nm}
+                continue
+            if _alias_has_key(alias_raw, nm):
+                if op == "add":
+                    return 409, {"ok": False,
+                                 "error": "“%s”是别名（正式名“%s”）" % (nm, alias_raw[nm])}
+                continue
+            chars.append({"name": nm, "role": "", "traits": [], "relations": [],
+                          "locked": False})
+            added.append(nm)
+        if added:
+            _backup_file(sp, hist, "setting")
+            _write_json(sp, setting)
+        return _character_payload(setting, sp, alias_raw, ov_path,
+                                  hint=("已补进设定集：" + "、".join(added)) if added else "")
+
+    name = _clean_char_name(body.get("name"))
+    if name is None:
+        return _bad("name 必填且不超过 80 字")
+    idx, char = _find_char(chars, name)
+    if idx < 0:
+        return 404, {"ok": False, "error": "设定集里没有角色“%s”" % name}
+
+    if op == "rename":
+        new_name = _clean_char_name(body.get("new_name"))
+        if new_name is None:
+            return _bad("new_name 必填且不超过 80 字")
+        if new_name == name:
+            return _bad("旧名与新名相同")
+        j, _other = _find_char(chars, new_name)
+        if j >= 0:
+            return 409, {"ok": False, "error": "设定集里已经有同名角色“%s”" % new_name}
+        if _alias_has_key(alias_raw, new_name):
+            return 409, {"ok": False,
+                         "error": "“%s”是别名（正式名“%s”）" % (new_name, alias_raw[new_name])}
+        err, payload = _check_expected_ov_mtime(body.get("expected_overrides_mtime"), ov_path)
+        if err:
+            return err, payload
+        try:
+            refs = 0
+            for c in chars:
+                if not isinstance(c, dict):
+                    continue
+                if str(c.get("name") or "").strip() == name:
+                    c["name"] = new_name
+                rels = c.get("relations")
+                if isinstance(rels, list):
+                    new_rels = []
+                    changed = False
+                    for r in rels:
+                        if isinstance(r, str):
+                            nr, ch = _rewrite_text_ref(r, name, new_name)
+                            if ch:
+                                changed = True
+                                refs += 1
+                            new_rels.append(nr)
+                        elif isinstance(r, dict):
+                            if _rewrite_dict_ref(r, name, new_name):
+                                changed = True
+                                refs += 1
+                            new_rels.append(r)
+                        else:
+                            new_rels.append(r)
+                    if changed:
+                        c["relations"] = new_rels
+            alias_changed = False
+            for k, v in list(alias_raw.items()):
+                if isinstance(v, str) and v.strip() == name:
+                    alias_raw[k] = new_name
+                    alias_changed = True
+            ov_changed = False
+            ov_norm = None
+            if ov_raw is not None:
+                for key in ("links", "extra_links"):
+                    items = ov_raw.get(key)
+                    if not isinstance(items, list):
+                        continue
+                    kept = []
+                    for e in items:
+                        if not isinstance(e, dict):
+                            kept.append(e)
+                            continue
+                        for side in ("source", "target"):
+                            if isinstance(e.get(side), str) and e[side].strip() == name:
+                                e[side] = new_name
+                                ov_changed = True
+                        if str(e.get("source") or "").strip() == str(e.get("target") or "").strip():
+                            ov_changed = True
+                            continue
+                        kept.append(e)
+                    ov_raw[key] = kept
+                nodes = ov_raw.get("nodes")
+                if isinstance(nodes, list):
+                    for n in nodes:
+                        if isinstance(n, dict) and isinstance(n.get("name"), str) \
+                                and n["name"].strip() == name:
+                            n["name"] = new_name
+                            ov_changed = True
+                if ov_changed:
+                    ov_norm, why = _normalize_relation_overrides(ov_raw)
+                    if ov_norm is None:
+                        return 500, {"ok": False,
+                                     "error": "改名后覆盖层不合法：" + why}
+            # 先全部校验完再写；备份在写前
+            _backup_file(sp, hist, "setting")
+            if alias_changed:
+                _backup_file(alias_path, hist, "alias")
+            if ov_changed:
+                _backup_file(ov_path, hist, "relationOverrides")
+            _write_json(sp, setting)
+            if alias_changed:
+                _write_json(alias_path, alias_raw)
+            if ov_changed and ov_norm is not None:
+                _write_json(ov_path, ov_norm)
+        except Exception as e:                               # noqa: BLE001
+            return 500, {"ok": False, "error": "改名失败：%s: %s" % (type(e).__name__, str(e)[:160])}
+        return _character_payload(setting, sp, alias_raw, ov_path,
+                                  hint="已改名为“%s”；同步改写 %d 条关系引用。出场统计仍按旧名，点“刷新出场数据”重算。"
+                                       % (new_name, refs))
+
+    # op == "delete"
+    if _is_locked(char):
+        return 409, {"ok": False,
+                     "error": "“%s”带 locked（设定集里写死的约束），不能在关系图上删除；请到角色页签处理"
+                              % name}
+    err, payload = _check_expected_ov_mtime(body.get("expected_overrides_mtime"), ov_path)
+    if err:
+        return err, payload
+    try:
+        chars.pop(idx)
+        refs = 0
+        for c in chars:
+            if not isinstance(c, dict):
+                continue
+            rels = c.get("relations")
+            if not isinstance(rels, list):
+                continue
+            kept = []
+            changed = False
+            for r in rels:
+                if isinstance(r, str):
+                    nr, ch = _remove_text_ref(r, name)
+                    if ch:
+                        changed = True
+                        refs += 1
+                    if nr is not None:
+                        kept.append(nr)
+                elif isinstance(r, dict):
+                    hit = any(isinstance(r.get(k), str) and r.get(k).strip() == name
+                              for k in _REL_OTHER_KEYS)
+                    if hit:
+                        changed = True
+                        refs += 1
+                    else:
+                        kept.append(r)
+                else:
+                    kept.append(r)
+            if changed:
+                c["relations"] = kept
+        alias_changed = False
+        alias_out = {}
+        for k, v in alias_raw.items():
+            if isinstance(v, str) and v.strip() == name:
+                alias_changed = True
+                continue
+            alias_out[k] = v
+        alias_raw = alias_out
+        ov_changed = False
+        ov_norm = None
+        if ov_raw is not None:
+            for key in ("links", "extra_links"):
+                items = ov_raw.get(key)
+                if not isinstance(items, list):
+                    continue
+                kept = []
+                for e in items:
+                    if isinstance(e, dict) and (
+                            str(e.get("source") or "").strip() == name
+                            or str(e.get("target") or "").strip() == name):
+                        ov_changed = True
+                        continue
+                    kept.append(e)
+                ov_raw[key] = kept
+            nodes = ov_raw.get("nodes")
+            if isinstance(nodes, list):
+                kept_nodes = []
+                for n in nodes:
+                    if isinstance(n, dict) and isinstance(n.get("name"), str) \
+                            and n["name"].strip() == name:
+                        ov_changed = True
+                        continue
+                    kept_nodes.append(n)
+                ov_raw["nodes"] = kept_nodes
+            if ov_changed:
+                ov_norm, why = _normalize_relation_overrides(ov_raw)
+                if ov_norm is None:
+                    return 500, {"ok": False, "error": "删人后覆盖层不合法：" + why}
+        _backup_file(sp, hist, "setting")
+        if alias_changed:
+            _backup_file(alias_path, hist, "alias")
+        if ov_changed:
+            _backup_file(ov_path, hist, "relationOverrides")
+        _write_json(sp, setting)
+        if alias_changed:
+            _write_json(alias_path, alias_raw)
+        if ov_changed and ov_norm is not None:
+            _write_json(ov_path, ov_norm)
+    except Exception as e:                                   # noqa: BLE001
+        return 500, {"ok": False, "error": "删除失败：%s: %s" % (type(e).__name__, str(e)[:160])}
+    return _character_payload(setting, sp, alias_raw, ov_path,
+                              hint="已从设定集删除“%s”，并清掉 %d 条指向 TA 的关系引用。出场统计请点“刷新出场数据”重算。"
+                                   % (name, refs))
+
 # 本模块负责的端点（供自检与文档）
 ROUTES = (
     ("GET", "/setting/conflicts", handle_setting_conflicts),
@@ -573,6 +1141,7 @@ ROUTES = (
     ("POST", "/setting/save", handle_setting_save),
     ("GET", "/setting/relation_overrides", handle_relation_overrides_get),
     ("POST", "/setting/relation_overrides", handle_relation_overrides_post),
+    ("POST", "/setting/character", handle_character_post),
     # 人工分歧的裁决（2026-11-14）：摆事实谁都能写，签字只有作者。
     ("POST", "/setting/conflict/resolve", handle_conflict_resolve),
     ("GET", "/setting/decision_ledger", handle_decision_ledger),
