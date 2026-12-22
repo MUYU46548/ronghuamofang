@@ -27,6 +27,7 @@ from datetime import datetime
 from pathlib import Path
 
 from utils.chapter_blueprint import parse_chapter_md, render_chapter_md
+from utils import candidate_basis as cb
 from utils.file_io import read_text, write_text
 from utils.validator import parse_llm_json
 
@@ -172,11 +173,21 @@ def generate_candidates(n, field, note="", client=None, cfg=None, root=".",
     if not out:
         return False, "候选内容全为空", None
 
+    basis = cb.build_basis(
+        workflow="field_refine",
+        step="generate",
+        inputs={"chapter": int(n), "field": field, "note": note},
+        sources=[r for r in (
+            cb.file_ref(root, "outline_chapter", "ch%02d" % int(n), p),
+        ) if r],
+    )
     return True, "", {"field": field, "candidates": out, "cost_yuan": cost,
-                      "model": model, "tokens_in": tin, "tokens_out": tout}
+                      "model": model, "tokens_in": tin, "tokens_out": tout,
+                      "basis": basis}
 
 
-def submit_chosen(n, field, text, why="", note="", root=".", source="GUI 单轮精修"):
+def submit_chosen(n, field, text, why="", note="", root=".", source="GUI 单轮精修",
+                  basis=None):
     """把选定的候选落成提案（**不直接写章大纲**）。
 
     字段类改动落 `blueprint_patch` 类型提案；批准时才真的替换字段。
@@ -185,8 +196,22 @@ def submit_chosen(n, field, text, why="", note="", root=".", source="GUI 单轮�
     ok, err, cur = current_field(n, field, root)
     if not ok:
         return False, err, None
+    # 依据封条（2026-12-22）：候选生成后章大纲被改过/换文件 -> 旧候选不能再提交。
+    # basis 为空 = 作者在面板里自己写的文本，不是模型候选，按原行为放行。
+    if basis is not None:
+        p = _chapter_path(n, root)
+        cur_ref = cb.file_ref(root, "outline_chapter", "ch%02d" % int(n), p)
+        verification = cb.verify_basis(
+            basis, current_sources=[cur_ref] if cur_ref else [])
+        if not verification["ok"]:
+            return False, (
+                "候选生成后章大纲已经变化（%s）。请重新生成候选再提交；旧候选没有被采用。"
+                % (verification.get("summary") or "依据缺失")
+            ), None
     anchor = {"kind": "blueprint_patch", "field": field,
               "old_value": (cur or "")[:2000], "target_n": int(n)}
+    if basis is not None:
+        anchor["basis"] = basis
     rationale = note or why or f"定向改写 {FIELD_LABELS.get(field, field)}"
     title = f"第{n}章 {FIELD_LABELS.get(field, field)} 改写"
     return discuss.submit(target_n=int(n), title=title, body=text.strip(),

@@ -235,12 +235,18 @@ def main():
               samples)
         check("记账字段回传（成本页不再凭空少一笔）",
               "cost_yuan" in (job.get("result") or {}), list(job.get("result") or {}))
+        basis = (job.get("result") or {}).get("basis")
+        check("方向样例带回依据封条（章大纲来源）",
+              isinstance(basis, dict)
+              and any(r.get("resource_type") == "outline_chapter"
+                      for r in (basis.get("source_refs") or [])), basis)
 
         print("\n【5】选定：落提案 → 批准才改章大纲（选定 ≠ 改正文）")
         one = samples[0]
         code, d = req(PORT_FAKE, "POST", "/outline/sample/submit",
                       {"chapter": 3, "kind": "tone", "label": one.get("label"),
-                       "text": one.get("text"), "why": one.get("why")})
+                       "text": one.get("text"), "why": one.get("why"),
+                       "basis": basis})
         check("submit 200", code == 200 and d.get("ok"), (code, d))
         rel = str(d.get("proposal") or "")
         check("回传提案相对路径（data/outline/drafts）",
@@ -252,6 +258,7 @@ def main():
             check("提案标题写明是方向样例", "方向样例" in body, body[:120])
             check("锚点 kind=sample（stage4 只认这类）", '"kind": "sample"' in body
                   or "'kind': 'sample'" in body, body[-300:])
+            check("提案锚点带依据封条", '"basis"' in body, body[-300:])
         code, d = req(PORT_FAKE, "POST", "/outline/sample/current", {"chapter": 3})
         check("未批准时 current 为空（提案 ≠ 生效）",
               code == 200 and d.get("samples") == [], (code, d))

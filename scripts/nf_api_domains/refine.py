@@ -260,7 +260,8 @@ def handle_field_submit(h, body):
         cfg, _ = api.load_all()
         ok, detail = api.act_field_submit(ch, field, text,
                                           why=str(body.get("why") or ""),
-                                          note=str(body.get("note") or ""))
+                                          note=str(body.get("note") or ""),
+                                          basis=body.get("basis"))
         status = 200 if ok else 400
         return status, ({"ok": True, **detail} if ok else {"ok": False, "error": detail})
     except Exception as e:
@@ -316,7 +317,8 @@ def handle_branch_submit(h, body):
         cfg, _ = api.load_all()
         ok, detail = api.act_branch_submit(ch, kind, label, text,
                                            why=str(body.get("why") or ""),
-                                           note=str(body.get("note") or ""))
+                                           note=str(body.get("note") or ""),
+                                           basis=body.get("basis"))
         status = 200 if ok else 400
         return status, ({"ok": True, **detail} if ok else {"ok": False, "error": detail})
     except Exception as e:

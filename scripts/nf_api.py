@@ -2193,11 +2193,11 @@ def act_field_candidates(chapter, field, note):
         db.close()
 
 
-def act_field_submit(chapter, field, text, why, note):
+def act_field_submit(chapter, field, text, why, note, basis=None):
     """把选定的候选落成提案（不直接写章大纲 —— 写回归用户批准）。"""
     from utils import field_refine
     ok, err, rel = field_refine.submit_chosen(chapter, field, text, why=why,
-                                              note=note)
+                                              note=note, basis=basis)
     if not ok:
         return False, err
     return True, {"proposal": rel,
@@ -2291,11 +2291,12 @@ def act_branch_samples(chapter, kind, note):
         db.close()
 
 
-def act_branch_submit(chapter, kind, label, text, why, note):
+def act_branch_submit(chapter, kind, label, text, why, note, basis=None):
     """把选定的写作方向落成样例类提案（不直接写章大纲 —— 写回归用户批准）。"""
     from utils import branch_samples
     ok, err, rel = branch_samples.submit_chosen(chapter, kind, label, text,
-                                                why=why, note=note, root=str(ROOT))
+                                                why=why, note=note, root=str(ROOT),
+                                                basis=basis)
     if not ok:
         return False, err
     return True, {"proposal": rel,

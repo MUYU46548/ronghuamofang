@@ -105,6 +105,12 @@ def test_candidates_parse():
     check("模型名回带", payload["model"] == "fake-model")
     check("token 数回带",
           payload["tokens_in"] == 1200 and payload["tokens_out"] == 300)
+    basis = payload.get("basis") or {}
+    check("候选带依据封条（记录章大纲来源）",
+          isinstance(basis, dict) and basis.get("schema") == 1
+          and any(r.get("resource_type") == "outline_chapter"
+                  for r in (basis.get("source_refs") or [])),
+          basis)
     return t
 
 
@@ -188,6 +194,38 @@ def test_input_validation(t):
     check("全空候选拒绝", not ok3, err3)
 
 
+def test_basis_guard():
+    print("\n[8] 依据封条：生成后章大纲变了不能提交、提交后又变不能批准")
+    t = _tmp_root()
+    ok, err, payload = field_refine.generate_candidates(
+        3, "events", note="关键段太生硬", client=FakeClient(), root=str(t))
+    basis = (payload or {}).get("basis")
+    check("生成成功且带依据封条", ok and isinstance(basis, dict), err)
+    chap = t / "data" / "outline" / "chapters" / "03.md"
+    saved = chap.read_text(encoding="utf-8")
+    changed = saved.replace("仙台争花火", "仙台争花火（改）")
+    chap.write_text(changed, encoding="utf-8")
+    ok_bad, err_bad, _ = field_refine.submit_chosen(
+        3, "events", "主角乙拿出星图指出航道风险", why="用具体物件代替抽象争论",
+        basis=basis, root=str(t))
+    check("章大纲变了 -> 提交拒收旧候选",
+          (not ok_bad) and "变化" in (err_bad or ""), err_bad)
+    chap.write_text(saved, encoding="utf-8")
+    ok_ok, err_ok, rel = field_refine.submit_chosen(
+        3, "events", "主角乙拿出星图指出航道风险", why="用具体物件代替抽象争论",
+        basis=basis, root=str(t))
+    check("章大纲恢复后可提交", ok_ok and bool(rel), err_ok)
+    draft = (t / rel).read_text(encoding="utf-8") if rel else ""
+    check("提案锚点带依据封条", '"basis"' in draft)
+    chap.write_text(changed + "\n", encoding="utf-8")
+    ok_apply, msg_apply = discuss.apply_proposal(rel, root=str(t))
+    check("提交后章大纲又变 -> 批准拒收",
+          (not ok_apply) and "变化" in (msg_apply or ""), msg_apply)
+    check("批准拒收时没写回章大纲", "仙台争花火（改）" in chap.read_text(encoding="utf-8"))
+    check("批准拒收时没生成备份（未写盘）",
+          not list((t / "data" / "outline" / "chapters").glob("03_v*.bak")))
+
+
 def main():
     t = test_candidates_parse()
     test_truncation_guard(t)
@@ -198,6 +236,7 @@ def main():
         # 同值测试要排在 patch 之后：它复用已被改过的 function 字段
         test_same_value_rejected(t)
     test_input_validation(t)
+    test_basis_guard()
 
     print("\n" + "=" * 60)
     print("  通过 %d / 失败 %d" % (len(PASS), len(FAIL)))

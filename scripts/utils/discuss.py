@@ -196,6 +196,21 @@ def apply_proposal(rel, root=".", reviewer=""):
     if not chap_path.exists():
         return _bad(f"第 {target_n} 章大纲已不存在（可能被重生成）：{chap_path}")
 
+    # 依据封条（2026-12-22）：定向改写/方向样例生成后章大纲又变过，
+    # 这份提案就不能再批准。旧提案没有 basis -> 保持原行为（不回溯拦旧账）。
+    anchor_basis = anchor.get("basis")
+    if anchor_basis is not None:
+        from utils import candidate_basis as cb
+        cur_ref = cb.file_ref(root, "outline_chapter",
+                             "ch%02d" % int(target_n), chap_path)
+        verification = cb.verify_basis(
+            anchor_basis, current_sources=[cur_ref] if cur_ref else [])
+        if not verification["ok"]:
+            return _bad(
+                "这份提案生成后章大纲已经变化（%s）。不能批准；"
+                "请重新生成候选再提交。提案仍在待审队列。"
+                % (verification.get("summary") or "依据缺失"))
+
     from utils.chapter_blueprint import (append_opt_point, parse_chapter_md,
                                         render_chapter_md)
 

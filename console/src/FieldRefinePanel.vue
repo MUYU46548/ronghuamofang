@@ -34,6 +34,7 @@ const currentValue = ref("");
 const candidates = ref([]);
 const chosenIdx = ref(-1);
 const editedText = ref("");
+const candidateBasis = ref(null);   // 这批候选按哪版章大纲得出的（提交时带回给后端复核）
 const loadingValue = ref(false);
 const generating = ref(false);
 const submitting = ref(false);
@@ -67,6 +68,7 @@ async function loadValue() {
   loadingValue.value = true;
   candidates.value = [];
   chosenIdx.value = -1;
+  candidateBasis.value = null;
   meta.value = null;
   try {
     const r = await api("/outline/field/current", "POST", {
@@ -92,6 +94,7 @@ async function generate() {
   generating.value = true;
   candidates.value = [];
   chosenIdx.value = -1;
+  candidateBasis.value = null;
   meta.value = null;
   try {
     const r = await api("/outline/field/candidates", "POST", {
@@ -102,6 +105,7 @@ async function generate() {
     if (done && done.state === "ok") {
       const p = done.result || {};
       candidates.value = p.candidates || [];
+      candidateBasis.value = p.basis || null;
       meta.value = {
         cost_yuan: p.cost_yuan, model: p.model,
         tokens_in: p.tokens_in, tokens_out: p.tokens_out,
@@ -131,6 +135,13 @@ function pick(i) {
   editedText.value = candidates.value[i].text;   // 预填到编辑框，可就地改
 }
 
+function clearCandidates() {
+  candidates.value = [];
+  chosenIdx.value = -1;
+  editedText.value = "";
+  candidateBasis.value = null;
+}
+
 /* 提交所选 → 落提案（不写稿；写回发生在“改稿审核”页批准之后） */
 async function submit() {
   const text = editedText.value.trim();
@@ -139,15 +150,18 @@ async function submit() {
   submitting.value = true;
   try {
     const why = chosenIdx.value >= 0 ? (candidates.value[chosenIdx.value].why || "") : "";
+    // 只有从候选卡里选的才带依据；直接手写的文本没有这份依据，按原行为提交。
+    const basis = chosenIdx.value >= 0 ? candidateBasis.value : null;
     const r = await api("/outline/field/submit", "POST", {
       chapter: chapterN.value, field: field.value, text,
-      why, note: note.value,
+      why, note: note.value, basis,
     });
     if (r.status === 200 && r.data.ok) {
       say("已变成待审提案 —— 去“改稿审核”页批准后才会写回章大纲");
       candidates.value = [];
       chosenIdx.value = -1;
       editedText.value = "";
+      candidateBasis.value = null;
       await loadValue();
     } else {
       say(r.data.error || "提交失败");
@@ -237,7 +251,7 @@ onMounted(() => { /* 不自动加载：用户填了章号才有意义 */ });
                 @click="submit">
           {{ submitting ? "提交中…" : "提交为提案（进待审队列）" }}
         </UiButton>
-        <UiButton @click="candidates = []; chosenIdx = -1; editedText = ''">
+        <UiButton @click="clearCandidates">
           清空候选
         </UiButton>
       </div>
@@ -246,4 +260,4 @@ onMounted(() => { /* 不自动加载：用户填了章号才有意义 */ });
     <UiToast :message="toast" class="fr-toast" />
   </div>
 </template>
-
+

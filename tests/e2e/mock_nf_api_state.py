@@ -2360,7 +2360,8 @@ class Handler(BaseHTTPRequestHandler):
 
         if p == "/outline/field/candidates":
             # 定向改写候选生成（C 兜底）：喂 3 个方向不同的候选，走 job 轮询。
-            jid = "fieldjob_" + str(body.get("chapter") or 1) + "_" + str(body.get("field") or "events")
+            ch = int(body.get("chapter") or 1)
+            jid = "fieldjob_" + str(ch) + "_" + str(body.get("field") or "events")
             FIELD_JOBS[jid] = {
                 "field": str(body.get("field") or "events"),
                 "candidates": [
@@ -2370,6 +2371,14 @@ class Handler(BaseHTTPRequestHandler):
                 ],
                 "cost_yuan": 0.0035, "model": "mock-model",
                 "tokens_in": 1200, "tokens_out": 300,
+                "basis": {
+                    "schema": 1, "workflow": "field_refine", "step": "generate",
+                    "input_fingerprint": "mock-field",
+                    "source_refs": [{
+                        "resource_type": "outline_chapter", "id": "ch%02d" % ch,
+                        "path": "data/outline/chapters/%02d.md" % ch,
+                    }],
+                },
             }
             return self._send(202, {"job_id": jid})
 
@@ -2377,6 +2386,8 @@ class Handler(BaseHTTPRequestHandler):
             # 提交所选 → 落提案。空 text 拒绝（护栏照旧：mock 也验必填）。
             if not str(body.get("text") or "").strip():
                 return self._send(400, {"ok": False, "error": "text 必填（选定的候选内容）"})
+            if not isinstance(body.get("basis"), dict):
+                return self._send(400, {"ok": False, "error": "basis 缺失（mock）：候选应带依据封条"})
             return self._send(200, {
                 "ok": True,
                 "proposal": "data/outline/drafts/ch%02d_mock.md" % int(body.get("chapter") or 1),
@@ -2412,6 +2423,14 @@ class Handler(BaseHTTPRequestHandler):
                 ],
                 "cost_yuan": 0.0043, "model": "mock-model",
                 "tokens_in": 1500, "tokens_out": 900,
+                "basis": {
+                    "schema": 1, "workflow": "branch_samples", "step": "generate",
+                    "input_fingerprint": "mock-sample",
+                    "source_refs": [{
+                        "resource_type": "outline_chapter", "id": "ch%02d" % ch,
+                        "path": "data/outline/chapters/%02d.md" % ch,
+                    }],
+                },
             }
             return self._send(202, {"job_id": jid})
 
@@ -2420,6 +2439,8 @@ class Handler(BaseHTTPRequestHandler):
             if not str(body.get("text") or "").strip():
                 return self._send(400, {"ok": False,
                                         "error": "text 必填（选定方向的样例正文）"})
+            if not isinstance(body.get("basis"), dict):
+                return self._send(400, {"ok": False, "error": "basis 缺失（mock）：方向样例应带依据封条"})
             return self._send(200, {
                 "ok": True,
                 "proposal": "data/outline/drafts/ch%02d_sample_mock.md"

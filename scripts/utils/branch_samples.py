@@ -19,6 +19,7 @@
 import json
 
 from utils import field_refine as fr
+from utils import candidate_basis as cb
 from utils.file_io import read_text
 from utils.validator import parse_llm_json
 
@@ -127,12 +128,21 @@ def generate_branch_samples(n, kind="tone", note="", client=None, cfg=None,
     if not out:
         return False, "样例内容全为空", None
 
+    basis = cb.build_basis(
+        workflow="branch_samples",
+        step="generate",
+        inputs={"chapter": int(n), "kind": kind, "note": note},
+        sources=[r for r in (
+            cb.file_ref(root, "outline_chapter", "ch%02d" % int(n), p),
+        ) if r],
+    )
     return True, "", {"kind": kind, "samples": out, "cost_yuan": cost,
-                      "model": model, "tokens_in": tin, "tokens_out": tout}
+                      "model": model, "tokens_in": tin, "tokens_out": tout,
+                      "basis": basis}
 
 
 def submit_chosen(n, kind, label, text, why="", note="", root=".",
-                  source="GUI 分支样例"):
+                  source="GUI 分支样例", basis=None):
     """把选定的方向样例落成**样例类**提案（不直接写稿）。
 
     锚点 kind 固定为 sample —— stage4 的 chapter_samples 只挑这类注入成
@@ -141,8 +151,21 @@ def submit_chosen(n, kind, label, text, why="", note="", root=".",
     ok, err, _ = fr.current_field(n, "title", root)
     if not ok:
         return False, err, None
+    # 依据封条（2026-12-22）：生成后章大纲变了 -> 旧方向样例不能提交。
+    if basis is not None:
+        p = fr._chapter_path(n, root)
+        cur_ref = cb.file_ref(root, "outline_chapter", "ch%02d" % int(n), p)
+        verification = cb.verify_basis(
+            basis, current_sources=[cur_ref] if cur_ref else [])
+        if not verification["ok"]:
+            return False, (
+                "候选生成后章大纲已经变化（%s）。请重新生成方向样例再提交；旧样例没有被采用。"
+                % (verification.get("summary") or "依据缺失")
+            ), None
     anchor = {"kind": "sample", "branch_kind": kind, "label": label,
               "target_n": int(n)}
+    if basis is not None:
+        anchor["basis"] = basis
     title = f"第{n}章 方向样例：{label or BRANCH_KINDS.get(kind, kind)}"
     rationale = note or why or f"选定写作方向（{BRANCH_KINDS.get(kind, kind)}）"
     from utils import discuss                              # 复用第 3 件的落地通道

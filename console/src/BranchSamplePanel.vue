@@ -40,6 +40,7 @@ const note = ref("");
 const samples = ref([]);
 const chosenIdx = ref(-1);
 const editedText = ref("");
+const candidateBasis = ref(null);   // 这批样例按哪版章大纲得出的（提交时带给后端复核）
 const generating = ref(false);
 const submitting = ref(false);
 const meta = ref(null);
@@ -168,6 +169,7 @@ async function generate() {
   samples.value = [];
   chosenIdx.value = -1;
   editedText.value = "";
+  candidateBasis.value = null;
   meta.value = null;
   try {
     const r = await postJSON("/outline/sample/candidates", {
@@ -178,6 +180,7 @@ async function generate() {
     if (done && done.state === "ok") {
       const p = done.result || {};
       samples.value = p.samples || [];
+      candidateBasis.value = p.basis || null;
       meta.value = {
         cost_yuan: p.cost_yuan, model: p.model,
         tokens_in: p.tokens_in, tokens_out: p.tokens_out,
@@ -198,6 +201,13 @@ function pick(i) {
   editedText.value = samples.value[i].text || "";
 }
 
+function clearSamples() {
+  samples.value = [];
+  chosenIdx.value = -1;
+  editedText.value = "";
+  candidateBasis.value = null;
+}
+
 async function submit() {
   const text = editedText.value.trim();
   if (!text) { say("先挑一个方向"); return; }
@@ -205,16 +215,19 @@ async function submit() {
   submitting.value = true;
   try {
     const s = chosenIdx.value >= 0 ? samples.value[chosenIdx.value] : null;
+    // 只有从候选卡里选的才带依据；直接手写的样本没有这份依据。
+    const basis = chosenIdx.value >= 0 ? candidateBasis.value : null;
     const d = await postJSON("/outline/sample/submit", {
       chapter: props.chapter, kind: kind.value,
       label: s ? (s.label || "") : "",
-      text, why: s ? (s.why || "") : "", note: note.value,
+      text, why: s ? (s.why || "") : "", note: note.value, basis,
     });
     if (d.ok) {
       say("已变成待审提案 —— 去“改稿审核”页批准后才会进这章的写作参照");
       samples.value = [];
       chosenIdx.value = -1;
       editedText.value = "";
+      candidateBasis.value = null;
       await loadExisting();
       emit("say", "sample_submitted");
     } else {
@@ -305,7 +318,7 @@ onMounted(() => { if (props.open) loadExisting(); });
         <button class="mini primary" :disabled="submitting || !editedText.trim()" @click="submit">
           {{ submitting ? "提交中…" : "提交为写作参照（进待审队列）" }}
         </button>
-        <button class="mini" @click="samples = []; chosenIdx = -1; editedText = ''">
+        <button class="mini" @click="clearSamples">
           清空
         </button>
       </div>
@@ -326,4 +339,4 @@ onMounted(() => { if (props.open) loadExisting(); });
     <div v-if="toast" class="bs-toast mt-3 rounded-lg border border-[color:var(--accent)] bg-[color:var(--accent-soft)] px-3.5 py-2.5 text-[13px]">{{ toast }}</div>
   </div>
 </template>
-
+
