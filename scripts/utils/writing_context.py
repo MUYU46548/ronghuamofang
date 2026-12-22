@@ -55,6 +55,7 @@ from utils import evidence_anchor as ea
 from utils import foreshadow_ledger as fl
 from utils import layered_cards as lc
 from utils import story_state as ss
+from utils import world_rule_cards as wrc
 from utils.setting_schema import normalize_character, normalize_period
 
 ENTITY_PROFILE_FIELDS = (
@@ -75,6 +76,7 @@ WHITELIST: Dict[str, Tuple[str, ...]] = {
     "entity.volume_state": tuple(lc.STATE_CARD_FIELDS),
     "entity.facts": FACT_FIELDS,
     "foreshadow": ("title", "content"),
+    "world_rules": tuple(wrc.CARD_FIELDS),
     "preceding": ("text",),
 }
 
@@ -541,6 +543,24 @@ def _render_block(result: Dict[str, Any]) -> str:
                 lines.append("- %s：%s" % (head, f["detail"]))
             else:
                 lines.append("- " + head)
+    rules = ctx.get("world_rules") or []
+    if rules:
+        lines.append("## 世界规则卡（已确认）")
+        for r in rules:
+            lines.append("### %s（%s）" % (r.get("name") or "", r.get("category") or "未分类"))
+            lines.append("- 规则：%s" % (r.get("statement") or ""))
+            if r.get("scope_type") == "entities":
+                lines.append("- 适用范围：仅限 %s"
+                             % ("、".join(str(x) for x in (r.get("scope_entity_ids") or []))
+                                or "（未列对象）"))
+            else:
+                lines.append("- 适用范围：全局")
+            if r.get("enforcement"):
+                lines.append("- 强制方式：%s" % r["enforcement"])
+            for i, ex in enumerate(r.get("exceptions") or [], 1):
+                lines.append("- 例外 %d：条件：%s；效果：%s"
+                             % (i, ex.get("condition") or "", ex.get("effect") or ""))
+            lines.append("- 优先级：%s" % r.get("rule_order"))
     fores = ctx.get("foreshadows") or []
     if fores:
         lines.append("## 当前卷未收回的伏笔")
@@ -641,9 +661,22 @@ def build_context(root: str | Path = ".", chapter: Any = None, *,
         "planning": planning_ctx,
         "entities": entities_ctx,
         "facts": facts,
+        "world_rules": [],
         "foreshadows": [],
         "preceding": _preceding(rootp, n, include_preceding),
     }
+    try:
+        confirmed_rules = wrc.confirmed_cards(rootp)
+        pending = wrc.pending_count(rootp)
+    except wrc.RuleCardError as e:
+        confirmed_rules, pending = [], 0
+        notes.append("世界规则卡读不出来（%s）；未纳入上下文。" % str(e)[:120])
+    for rr in confirmed_rules:
+        rc = _put_filtered(rr, "world_rules", tuple(wrc.CARD_FIELDS), rr.get("id"), rows)
+        if rc:
+            context["world_rules"].append(rc)
+    if pending:
+        notes.append("有 %d 条世界规则草稿待作者确认（未进入上下文）。" % pending)
     fores, fn = _collect_foreshadows(rootp, cards, scope)
     notes.extend(fn)
     for f in fores:

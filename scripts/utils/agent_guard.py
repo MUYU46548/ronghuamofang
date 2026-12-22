@@ -255,6 +255,12 @@ FORBIDDEN_IN_AGENT_MODE = frozenset({
     "/chapter_records/reports",
     "/chapter_records/state-changes",
     "/chapter_records/void",
+    # 世界规则卡（2026-12-22，12-13 报告卡 7）：规则草稿的确认/放弃是作者判断，
+    # 外部 Agent 不能替作者把它放进写作上下文；端点自身另要求 GUI 双因子。
+    # 读侧 GET /world_rule_cards 不拦。
+    "/world_rule_cards/draft",
+    "/world_rule_cards/confirm",
+    "/world_rule_cards/discard",
 })
 
 # 人工来源的标记值（HTTP 头 / 环境变量通用）

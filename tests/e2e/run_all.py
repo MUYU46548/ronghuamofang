@@ -311,6 +311,14 @@ SUITES = {
         "browser": True,
         "env": {},
     },
+    # 2026-12-22：世界规则卡（自带 fixture 工作区 + nf_api + 静态站，不依赖四件套）。
+    "world-rule-cards": {
+        "script": "e2e_world_rule_cards.py",
+        "desc": "世界规则卡面板（草稿 / 例外条件效果分开 / 确认 / 放弃 / 刷新保留 / 截图）",
+        "stack": False,
+        "browser": True,
+        "env": {},
+    },
 }
 
 # 默认端口：与各脚本历史默认值一致，便于对照旧文档
