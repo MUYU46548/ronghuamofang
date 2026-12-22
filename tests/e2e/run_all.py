@@ -303,6 +303,14 @@ SUITES = {
         "browser": True,
         "env": {},
     },
+    # 2026-12-22：开卷前体检（自带 fixture 工作区 + nf_api + 静态站，不依赖四件套）。
+    "volume-health": {
+        "script": "e2e_volume_health.py",
+        "desc": "开卷前体检面板（六种原因 / 健康实体不列出 / 阻断来源 / 只读 / 截图）",
+        "stack": False,
+        "browser": True,
+        "env": {},
+    },
 }
 
 # 默认端口：与各脚本历史默认值一致，便于对照旧文档

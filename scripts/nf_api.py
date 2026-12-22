@@ -203,6 +203,7 @@ try:
     from nf_api_domains import discuss_thread as dom_thread  # noqa: E402 (讨论件 2026-11-03)
     from nf_api_domains import critique as dom_critique    # noqa: E402 (批评账 2026-12-22)
     from nf_api_domains import chapter_records as dom_chapter_records  # noqa: E402 (章后记录 2026-12-22)
+    from nf_api_domains import volume_health as dom_volume_health  # noqa: E402 (开卷前体检 2026-12-22)
     from nf_api_domains import lookup_tools as dom_lookup     # noqa: E402 (资料工具 2026-11-03)
     from nf_api_domains import canon_qa as dom_canon_qa       # noqa: E402 (考据问答 2026-12-06)
     from nf_api_domains import rewrite_audit as dom_rw_audit  # noqa: E402 (改稿前后对比 2026-12-06)
@@ -3527,6 +3528,9 @@ class Handler(BaseHTTPRequestHandler):
         elif p == "/chapter_records/entities":
             # 实体编号注册表（相关实体下拉/校验的唯一来源），只读。
             self._send(*_dom(dom_chapter_records.handle_chapter_records_entities(self)))
+        elif p == "/volume_health":
+            # 开卷前体检（卡 6，2026-12-22）：只读；不带 volume 时给可体检的卷清单。
+            self._send(*_dom(dom_volume_health.handle_volume_health(self)))
         elif p == "/decompose/consent":
             self._send(*_dom(dom_runtime.handle_decompose_consent(self)))
         elif p == "/decompose/snippets":

@@ -55,6 +55,7 @@ import PlotBoard from "./PlotBoard.vue";
 import TruncatedPanel from "./TruncatedPanel.vue";
 import ForeshadowPanel from "./ForeshadowPanel.vue";
 import ChapterRecordsPanel from "./ChapterRecordsPanel.vue";
+import VolumeHealthPanel from "./VolumeHealthPanel.vue";
 import HandoffPanel from "./HandoffPanel.vue";
 import CompassPanel from "./CompassPanel.vue";
 import WritingPresetsPanel from "./WritingPresetsPanel.vue";
@@ -7527,6 +7528,8 @@ onUnmounted(() => {
       <ForeshadowPanel @say="say" />
       <!-- 章后记录（2026-12-22，12-13 报告卡 3）：作者确认的事件 / 章报告 / 状态变化 -->
       <ChapterRecordsPanel :chapters="chapters" :initial-chapter="deskChapter" @say="say" />
+      <!-- 开卷前体检（2026-12-22，12-13 报告卡 6）：只读；只列出有问题的参与实体 -->
+      <VolumeHealthPanel />
       <!-- 交接稿（2026-10-20，v0.10）：换模型/换会话的可携带形态 -->
       <HandoffPanel @say="say" />
       </template>
