@@ -31,6 +31,7 @@ import { ackedDisclaimerAt, DISCLAIMER_ACK_KEY, DISCLAIMER_VERSION } from "./dis
 import NewProjectWizard from "./NewProjectWizard.vue";
 import QualityTrend from "./QualityTrend.vue";
 import ConsistencyPanel from "./ConsistencyPanel.vue";
+import ConsistencyLintPanel from "./ConsistencyLintPanel.vue";
 import JudgePanel from "./JudgePanel.vue";
 import DiscussThreadPanel from "./DiscussThreadPanel.vue";
 import ChapterMetrics from "./ChapterMetrics.vue";
@@ -7408,6 +7409,9 @@ onUnmounted(() => {
       <!-- P3: 一致性账本（跨章事实：死亡/物品/时间锚）—— 放在质量趋势之前，
            因为"第 3 章出现了第 2 章死的人"比"这章评分低"严重得多 -->
       <ConsistencyPanel />
+      <!-- 一致性检查（2026-12-22）：字面规则（重复句 / 名字变体 / 角色断线 /
+           伏笔原文回验 / 出场分布）。只读、不调模型；与上面的账本互补，不重复 -->
+      <ConsistencyLintPanel @say="say" />
       <!-- 七维评审账本（2026-10-20）：七维分数 + 原文举证；未举证的维度不计分 -->
       <ReviewLedgerPanel />
       <!-- P2: 质量趋势图（外边距由组件自己的 mb-3.5 给，不再用 .qt-wrap 包一层） -->

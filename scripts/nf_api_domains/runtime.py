@@ -641,6 +641,44 @@ def handle_story_state(h):
         return 500, {"ok": False, "error": type(e).__name__ + ": " + str(e)[:200]}
 
 
+def handle_consistency_report(h):
+    """一致性检查（2026-12-22，只读、零 token）：`GET /consistency/report`。
+
+    每次现算（与原型 1 秒级性能同量级），不落报告文件；结果只报不拦。
+    对比起点（`data/state/consistency_baseline.json`）存在时一并返回新增/已解决/未变。
+    """
+    from utils import consistency_lint as cl
+    try:
+        data = cl.run(api.ROOT)
+        return 200, dict({"ok": True}, **data)
+    except Exception as e:                                     # noqa: BLE001
+        return 500, {"ok": False, "error": type(e).__name__ + ": " + str(e)[:200]}
+
+
+def handle_consistency_baseline(h, body):
+    """存对比起点：`POST /consistency/baseline`。
+
+    把当前这次检查结果存成 `data/state/consistency_baseline.json`（旧文件先备份进
+    `data/state/history/`）。只写这一个状态文件，不改正文/设定/进度；与 `/handoff/export`
+    同族，Agent 也可调用。
+    """
+    from utils import consistency_lint as cl
+    try:
+        saved = cl.save_baseline(api.ROOT)
+        data = cl.run(api.ROOT)
+        return 200, {
+            "ok": True,
+            "saved": {
+                "saved_at": saved.get("saved_at"),
+                "chapter_count": saved.get("chapter_count"),
+                "findings": len(saved.get("findings") or []),
+            },
+            "baseline_diff": data.get("baseline_diff"),
+        }
+    except Exception as e:                                     # noqa: BLE001
+        return 500, {"ok": False, "error": type(e).__name__ + ": " + str(e)[:200]}
+
+
 def handle_decompose_consent(h):
     """拆解功能的声明状态（GET）。没同意时前端必须挡住入口。"""
     from utils import style_profile as sp
@@ -898,6 +936,25 @@ def handle_foreshadow_status(h, body):
         return 500, {"ok": False, "error": type(e).__name__ + ": " + str(e)[:200]}
 
 
+def handle_foreshadow_evidence(h, body):
+    """记埋点原句：`POST /foreshadow/evidence {id, evidence, planted_chapter?}`。
+
+    一致性检查拿它回埋点章逐字核对；没有原句的条目保持“未核对”，不冒充已核对。
+    """
+    try:
+        fs = _foreshadow_mod()
+        b = body or {}
+        planted = b.get("planted_chapter", b.get("plantedChapter"))
+        ok, msg = fs.set_evidence(
+            b.get("id"), b.get("evidence") or "", planted,
+            stale_after=_foreshadow_stale_after(),
+            latest_chapter=_latest_chapter_no())
+        return (200 if ok else 400), ({"ok": True, "message": msg} if ok
+                                      else {"ok": False, "error": msg})
+    except Exception as e:                                  # noqa: BLE001
+        return 500, {"ok": False, "error": type(e).__name__ + ": " + str(e)[:200]}
+
+
 # ---------------------------------------------------------------- 交接稿（2026-10-20）
 def handle_handoff_export(h, body):
     """导出交接稿：`POST /handoff/export {chapter?}` → `data/handoff/第N章后.md`。
@@ -953,6 +1010,9 @@ ROUTES = (
     ("GET", "/book/pacing", handle_book_pacing),
     ("GET", "/homogeneity", handle_homogeneity),
     ("GET", "/story_state", handle_story_state),
+    # 一致性检查（2026-12-22）：同章重复句 / 名字变体 / 角色断线 / 出场矩阵 / 伏笔原文回验
+    ("GET", "/consistency/report", handle_consistency_report),
+    ("POST", "/consistency/baseline", handle_consistency_baseline),
     ("GET", "/review/ledger", handle_review_ledger),
     ("GET", "/review/structure", handle_review_structure),
     ("GET", "/review/structure/locate", handle_review_structure_locate),
@@ -975,6 +1035,7 @@ ROUTES = (
     # 伏笔台账（2026-10-20）
     ("GET", "/foreshadow", handle_foreshadow),
     ("POST", "/foreshadow/status", handle_foreshadow_status),
+    ("POST", "/foreshadow/evidence", handle_foreshadow_evidence),
     # 交接稿（2026-10-20，v0.10）
     ("GET", "/handoff/index", handle_handoff_index),
     ("POST", "/handoff/export", handle_handoff_export),

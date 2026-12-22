@@ -28,6 +28,10 @@ const emit = defineEmits(["say"]);
 const data = ref(null);
 const busy = ref(false);
 const err = ref("");
+// 记埋点原句（2026-12-22）：一致性检查只在有原句时才回正文逐字核对。
+const editEvidence = ref(null);
+const editBusy = ref(false);
+const editErr = ref("");
 
 const items = computed(() => (data.value && data.value.items) || []);
 const summary = computed(() => (data.value && data.value.summary) || {});
@@ -39,6 +43,9 @@ const COLUMNS = [
   { key: "status", label: "状态", cls: "w-[92px]" },
   { key: "idle", label: "闲置", cls: "whitespace-nowrap w-[72px]" },
   { key: "ops", label: "操作", cls: "whitespace-nowrap" },
+  // 新列放最后：既有列的序号是既有 e2e（e2e_panels_a_migrated）的定位锚点，
+  // 插在中间会让「状态/操作」列错位（2026-12-22 实测 B5/B6 红）。
+  { key: "evidence", label: "埋点原句", cls: "whitespace-nowrap w-[104px]" },
 ];
 
 // 状态 → 徽标语义（四档）。open/advanced 用中性，回收/放弃给出可读的视觉差。
@@ -117,12 +124,66 @@ async function mark(it, status) {
   }
 }
 
+function openEvidence(row) {
+  editErr.value = "";
+  editEvidence.value = {
+    id: row.id,
+    text: row.text,
+    planted: row.planted,
+    chapter: row.planted == null ? "" : String(row.planted),
+    evidence: row.evidence || "",
+  };
+}
+
+function cancelEvidence() {
+  if (editBusy.value) return;
+  editEvidence.value = null;
+  editErr.value = "";
+}
+
+async function saveEvidence() {
+  if (!editEvidence.value || editBusy.value) return;
+  const cur = editEvidence.value;
+  const evidence = String(cur.evidence || "").trim();
+  const chapter = String(cur.chapter || "").trim();
+  editErr.value = "";
+  if (!evidence) {
+    editErr.value = "原句不能为空 —— 空着就保持未核对，不会冒充已核对。";
+    return;
+  }
+  if (chapter && !/^\d+$/.test(chapter)) {
+    editErr.value = "埋点章号必须是整数。";
+    return;
+  }
+  if (cur.planted == null && !chapter) {
+    editErr.value = "这条伏笔没有埋点章号：先填第几章，才能回正文核对原句。";
+    return;
+  }
+  editBusy.value = true;
+  try {
+    const r = await post("/foreshadow/evidence", {
+      id: cur.id,
+      evidence,
+      planted_chapter: chapter ? Number(chapter) : null,
+    });
+    if (r.status !== 200) {
+      editErr.value = "保存失败：" + (r.data.error || ("HTTP " + r.status));
+      return;
+    }
+    emit("say", r.data.message || ("已记下 " + cur.id + " 的埋点原句"));
+    editEvidence.value = null;
+    await load();
+  } finally {
+    editBusy.value = false;
+  }
+}
+
 onMounted(load);
 defineExpose({ load });
 </script>
 
 <template>
-  <div class="sep-dashed">
+  <div class="sep-dashed" data-cl="foreshadow">
     <div class="row-baseline mb-2">
       <b class="text-[color:var(--ink)]">伏笔清单</b>
       <span class="meta" v-if="data">
@@ -134,6 +195,33 @@ defineExpose({ load });
       <UiButton :disabled="busy" @click="load">刷新</UiButton>
     </div>
 
+    <div v-if="editEvidence"
+         class="mb-2 rounded-[var(--r-sm)] border border-[var(--border)] bg-[var(--field-inset)] px-3 py-2"
+         data-cl="evidence-editor">
+      <div class="meta">
+        给「{{ editEvidence.id }}」记埋点原句（正文里要逐字出现的句子）：
+        <span class="text-[color:var(--ink)]">{{ editEvidence.text }}</span>
+      </div>
+      <div class="mt-2 flex flex-wrap items-end gap-2">
+        <label class="flex flex-col gap-1 text-[length:var(--fs-cap)] text-[color:var(--muted)]">
+          埋点章号
+          <input v-model="editEvidence.chapter" data-cl="evidence-chapter" inputmode="numeric"
+                 class="h-[30px] w-[88px] rounded-[var(--r-sm)] border border-[var(--border)] bg-[var(--field)] px-2 text-[length:var(--fs-ui)] text-[color:var(--ink)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+                 placeholder="第几章" />
+        </label>
+        <label class="flex min-w-[260px] flex-1 flex-col gap-1 text-[length:var(--fs-cap)] text-[color:var(--muted)]">
+          原句
+          <input v-model="editEvidence.evidence" data-cl="evidence-text"
+                 class="h-[30px] w-full rounded-[var(--r-sm)] border border-[var(--border)] bg-[var(--field)] px-2 text-[length:var(--fs-ui)] text-[color:var(--ink)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+                 placeholder="从正文里复制原句" />
+        </label>
+        <UiButton variant="primary" data-cl="evidence-save" :disabled="editBusy" @click="saveEvidence">保存原句</UiButton>
+        <UiButton :disabled="editBusy" @click="cancelEvidence">取消</UiButton>
+      </div>
+      <div v-if="editErr" class="meta mt-1 text-[color:var(--ink-bad)]">{{ editErr }}</div>
+      <div class="meta mt-1">保存后，一致性检查会拿这句话回正文逐字核对；没记原句的条目不会被当成已核对。</div>
+    </div>
+
     <div v-if="err" class="meta text-[color:var(--bad)]">{{ err }}</div>
 
     <div v-else-if="data && !items.length" class="meta pb-0.5 pt-1">
@@ -142,7 +230,7 @@ defineExpose({ load });
     </div>
 
     <UiTable v-else-if="items.length" :columns="COLUMNS" :rows="items" row-key="id"
-             :row-class="rowCls">
+             :row-class="rowCls" data-cl="foreshadow-table">
       <template #cell-text="{ row }">
         <div class="leading-[1.5]">{{ row.text }}</div>
         <div class="meta mt-0.5">
@@ -152,7 +240,15 @@ defineExpose({ load });
           <span v-if="row.source === 'human'"> · 人工：{{ row.reason }}</span>
         </div>
       </template>
-      <template #cell-planted="{ row }">第 {{ row.planted }} 章</template>
+      <template #cell-planted="{ row }">
+        {{ row.planted == null ? "未定章" : ("第 " + row.planted + " 章") }}
+      </template>
+      <template #cell-evidence="{ row }">
+        <UiBadge :variant="row.evidence ? 'ok' : 'neutral'"
+                 :title="row.evidence ? ('原句：' + row.evidence) : '还没有记埋点原句：这条不会被原文核对'">
+          {{ row.evidence ? "已记原句" : "未记原句" }}
+        </UiBadge>
+      </template>
       <template #cell-status="{ row }">
         <UiBadge :variant="badgeOf(row.status).variant" :struck="!!badgeOf(row.status).struck">
           {{ badgeOf(row.status).text }}
@@ -169,6 +265,10 @@ defineExpose({ load });
                     @click="mark(row, 'abandoned')">已放弃</UiButton>
           <UiButton :disabled="busy || (row.status !== 'closed' && row.status !== 'abandoned')"
                     @click="mark(row, 'open')">重开</UiButton>
+          <UiButton :disabled="busy || editBusy" @click="openEvidence(row)"
+                    :title="row.evidence ? '改埋点原句（一致性检查会回正文逐字核对）' : '记下埋点原句，才能回正文逐字核对'">
+            {{ row.evidence ? "改原句" : "记原句" }}
+          </UiButton>
         </div>
       </template>
     </UiTable>

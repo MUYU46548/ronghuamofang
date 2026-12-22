@@ -1332,6 +1332,55 @@ class Handler(BaseHTTPRequestHandler):
                      "at": "2026-11-24 16:20", "stale": False, "idle": 4},
                 ],
             })
+        if p == "/consistency/report":
+            # 一致性检查（2026-12-22）：mock 只给最小真实形状，够面板渲染三条分支：
+            # 发现列表（错误/警告/提示）、出场分布（4 角色 × 12 章）、从未同章一对。
+            cols = [{"no": i, "title": "第%d章" % i} for i in range(1, 13)]
+            rows = []
+            for name, per in (
+                ("沈砚", {i: (i % 3) + 1 for i in range(1, 13)}),
+                ("主角甲", {i: 1 for i in range(1, 11)}),
+                ("主角乙", {i: 1 for i in range(2, 12)}),
+                ("程砧", {1: 2, 4: 1, 7: 3, 10: 1}),
+            ):
+                cells = [per.get(i, 0) for i in range(1, 13)]
+                rows.append({
+                    "name": name, "cells": cells, "total": sum(cells),
+                    "span": sum(1 for c in cells if c), "first": min(per),
+                    "last": max(per), "max": max(cells) or 1,
+                    "per_chapter": {str(k): v for k, v in per.items()},
+                })
+            return self._send(200, {
+                "ok": True, "generated_at": "2026-12-22T10:00:00", "chapter_count": 12,
+                "chapters": [{"no": c["no"], "file": "%02d.md" % c["no"],
+                              "layer": "raw", "title": c["title"]} for c in cols],
+                "lore": {"character_count": 4, "known_name_count": 4, "alias_count": 0},
+                "findings": [
+                    {"rule": "name-drift", "rule_label": "名字变体", "severity": "error",
+                     "chapter": 1, "title": "疑似名字变体：沈言",
+                     "message": "「沈言」出现 3 次，「沈砚」出现 30 次。与「沈砚」仅一字之差，疑为笔误，但设定集未登记。",
+                     "file": "01.md", "line": 4, "snippet": "沈言说：「我明天再来。」",
+                     "hint": "若两者本就是两个不同的人，补进设定集即可消除本条。"},
+                    {"rule": "repeated-sentence", "rule_label": "重复句", "severity": "warn",
+                     "chapter": 3, "title": "第 3 章有 2 处完全相同的句子",
+                     "message": "「窗外的雨落了一夜，院墙上的青苔全被打湿了。」出现 2 次，相隔 8 行。多半是改稿时旧的没删干净。",
+                     "file": "03.md", "line": 12, "snippet": "窗外的雨落了一夜，院墙上的青苔全被打湿了。",
+                     "hint": "若是有意复沓（如咒语、口号），可忽略；否则检查是否重复粘贴。"},
+                    {"rule": "character-dropout", "rule_label": "角色断线", "severity": "info",
+                     "chapter": 5, "title": "「程砧」在第 10 章之后再未出现",
+                     "message": "它出现过 4 章、共 7 次，最后 2 章彻底缺席（全书 12 章）。",
+                     "file": "10.md", "line": 1, "snippet": "",
+                     "hint": "阶段性角色正常退场可忽略；若是主要角色，检查是否漏写或忘了收线。"},
+                ],
+                "summary": {"total": 3, "error": 1, "warn": 1, "info": 1},
+                "matrix": {"cols": cols, "rows": rows},
+                "never_met": [["主角甲", "主角乙"]],
+                "foreshadow": {"stats": {"total": 4, "with_planted": 2, "no_planted": 2,
+                                         "evidence_checked": 1, "evidence_ok": 1,
+                                         "evidence_missing": 1, "paid": 0, "broken": 0}},
+                "notes": ["伏笔记录里有 1 条没有「埋点原句」，未做原文回验 —— 不从章大纲钩子猜原句。"],
+                "baseline_diff": None,
+            })
         if p == "/config/writing_presets":
             # 写作预设（2026-11-28）：两套好预设 + 一套解析失败的 + 当前生效值 + 两条历史。
             # current 必须有值 —— 面板顶部那排 chip 只在非空时渲染；
@@ -2682,6 +2731,16 @@ class Handler(BaseHTTPRequestHandler):
                 "trash_dir": "C:/mock/NovelForge/data/books/_trash/factory__20261007_090000",
                 "message": "已归档 2 个出厂样例文件到 "
                            "data/books/_trash/factory__20261007_090000（原相对路径保留，可手工捞回）"})
+        if p == "/consistency/baseline":
+            # 一致性检查：存对比起点（2026-12-22）。mock 只回确定性的落盘结果。
+            return self._send(200, {
+                "ok": True,
+                "saved": {"saved_at": "2026-12-22T10:05:00", "chapter_count": 12,
+                          "findings": 3},
+                "baseline_diff": {"baseline_at": "2026-12-22T10:05:00",
+                                  "baseline_chapters": 12, "added": [], "fixed": [],
+                                  "unchanged": 3},
+            })
         if p == "/costs/rates/import":
             # 定价批量导入：**复用真实解析器**（解析是纯函数、零状态），
             # mock 只负责补一个确定性的落盘语义，避免在这里复制一份解析判据。

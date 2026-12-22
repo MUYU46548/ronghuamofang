@@ -3481,6 +3481,9 @@ class Handler(BaseHTTPRequestHandler):
         elif p == "/story_state":
             # P3 一致性账本（零 token 只读）：?chapter=N 只看那一章。
             self._send(*_dom(dom_runtime.handle_story_state(self)))
+        elif p == "/consistency/report":
+            # 一致性检查（2026-12-22，零 token 只读）：现算，不落报告文件。
+            self._send(*_dom(dom_runtime.handle_consistency_report(self)))
         elif p == "/review/structure":
             # 结构指标（文学质量抽样提示，零 token 只读）：数据由 stage5 落盘。
             self._send(*_dom(dom_runtime.handle_review_structure(self)))
@@ -4724,6 +4727,12 @@ class Handler(BaseHTTPRequestHandler):
             elif p == "/foreshadow/status":
                 # 伏笔三态拍板（closed/abandoned 必须写理由）
                 self._send(*_dom(dom_runtime.handle_foreshadow_status(self, body)))
+            elif p == "/foreshadow/evidence":
+                # 记埋点原句（供一致性检查回正文逐字核对）
+                self._send(*_dom(dom_runtime.handle_foreshadow_evidence(self, body)))
+            elif p == "/consistency/baseline":
+                # 存对比起点（只写 data/state/consistency_baseline.json，旧文件先备份）
+                self._send(*_dom(dom_runtime.handle_consistency_baseline(self, body)))
             elif p == "/handoff/export":
                 # 交接稿导出（确定性拼装，零 token，只写 data/handoff/）
                 self._send(*_dom(dom_runtime.handle_handoff_export(self, body)))

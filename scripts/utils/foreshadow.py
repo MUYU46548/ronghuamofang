@@ -256,6 +256,24 @@ def collect(outline_dir=None, stale_after=None, latest_chapter=None,
             rec["source"] = "human"
             rec["reason"] = h.get("reason") or ""
             rec["at"] = h.get("at") or ""
+        # 可选锚点（2026-12-22，一致性检查）：人工/Agent 可以在人工记录里补
+        # “埋点原句”“埋点章号”“约定/已收章号”；没有就保持原状。
+        # plantedChapter 人工覆盖对两类条目都生效（整体清单补章号 / 章钩子改章号）。
+        if h.get("plantedChapter") not in (None, ""):
+            try:
+                _pc = int(h["plantedChapter"])
+                rec["planted"] = _pc
+                # 章号补上了，就得同时补 last —— 否则后面 stale/idle 仍是 None，
+                # render_markdown 的 "第 %d 章…闲置 %d 章" 会 TypeError（2026-12-22 实测）。
+                if rec.get("last") is None or rec["last"] < _pc:
+                    rec["last"] = _pc
+            except (TypeError, ValueError):
+                pass
+        if h.get("evidence"):
+            rec["evidence"] = str(h["evidence"]).strip()
+        for _k in ("dueChapter", "paidChapter"):
+            if h.get(_k) not in (None, ""):
+                rec[_k] = h[_k]
         items.append(rec)
 
     for no, hook, _body in chapters:
@@ -284,6 +302,19 @@ def collect(outline_dir=None, stale_after=None, latest_chapter=None,
             rec["source"] = "human"
             rec["reason"] = h.get("reason") or ""
             rec["at"] = h.get("at") or ""
+        if h.get("plantedChapter") not in (None, ""):
+            try:
+                _pc = int(h["plantedChapter"])
+                rec["planted"] = _pc
+                if rec.get("last") is None or rec["last"] < _pc:
+                    rec["last"] = _pc
+            except (TypeError, ValueError):
+                pass
+        if h.get("evidence"):
+            rec["evidence"] = str(h["evidence"]).strip()
+        for _k in ("dueChapter", "paidChapter"):
+            if h.get(_k) not in (None, ""):
+                rec[_k] = h[_k]
         items.append(rec)
 
     stale_after = int(stale_after or DEFAULT_STALE_AFTER)
@@ -340,13 +371,50 @@ def set_status(fid, status, reason="", **kw):
     if status in ("closed", "abandoned") and not str(reason or "").strip():
         return False, "标记“%s”必须写理由（否则以后没人知道为什么）" % status
     data = _load_status()
-    data[fid] = {
+    # 保留同一条人工记录上的其它字段（evidence / plantedChapter / dueChapter /
+    # paidChapter）—— 2026-12-22 起一致性检查会读它们；直接覆盖会把锚点抹掉。
+    entry = dict(data.get(fid) or {}) if isinstance(data.get(fid), dict) else {}
+    entry.update({
         "status": status,
         "reason": str(reason or "").strip(),
         "at": datetime.now().strftime("%Y-%m-%dT%H:%M:%S"),
-    }
+    })
+    data[fid] = entry
     _save_status(data)
     return True, "已标记 %s → %s" % (fid, status)
+
+
+def set_evidence(fid, evidence, planted_chapter=None, **kw):
+    """记下埋点原句（及可选埋点章号）—— 一致性检查用它回正文逐字核对。
+
+    与回收/放弃一样只写人工状态文件，不动章大纲/正文。原句不能为空：
+    空着就保持“未核对”，不能让它看起来像已核对过。
+    """
+    evidence = str(evidence or "").strip()
+    if not evidence:
+        return False, "原句不能为空 —— 空着就保持未核对，不会冒充已核对。"
+    if len(evidence) > 500:
+        return False, "原句太长了（最多 500 字），只填要回正文核对的那一句。"
+    item = get_item(fid, **kw)
+    if not item:
+        return False, "没有这条伏笔: %s（先刷新台账，可能是章大纲改了）" % fid
+    data = _load_status()
+    entry = dict(data.get(fid) or {}) if isinstance(data.get(fid), dict) else {}
+    if planted_chapter not in (None, ""):
+        try:
+            pc = int(planted_chapter)
+        except (TypeError, ValueError):
+            return False, "埋点章号必须是整数"
+        if pc <= 0:
+            return False, "埋点章号必须是从 1 开始的整数"
+        entry["plantedChapter"] = pc
+    elif item.get("planted") is None and entry.get("plantedChapter") in (None, ""):
+        return False, "这条伏笔没有埋点章号：先填第几章，才能回正文核对原句"
+    entry["evidence"] = evidence
+    entry["evidence_at"] = datetime.now().strftime("%Y-%m-%dT%H:%M:%S")
+    data[fid] = entry
+    _save_status(data)
+    return True, "已记下 %s 的埋点原句" % fid
 
 
 def render_markdown(data):
