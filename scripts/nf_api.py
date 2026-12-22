@@ -3118,6 +3118,9 @@ class Handler(BaseHTTPRequestHandler):
             # AI 说的"该改哪里"（C5/C14，2026-11-16）：本轮建议 + 锚点体检，只读。
             # 建议不会自己动手 —— 正文要作者点"采用"才换。
             self._send(*_dom(dom_thread.handle_discuss_actions(self)))
+        elif p == "/discuss/evidence-report":
+            # 讨论引文逐条核验（2026-12-22，只读）：不阻断/不丢弃，只给逐条 verified 状态。
+            self._send(*_dom(dom_thread.handle_discuss_evidence_report(self)))
         elif p == "/critique/map":
             # 批评账（2026-12-22）：四账合并的依据；读侧不设闸。
             self._send(*_dom(dom_critique.handle_critique_map(self)))
@@ -4754,6 +4757,9 @@ class Handler(BaseHTTPRequestHandler):
             elif p == "/foreshadow/evidence":
                 # 记埋点原句（供一致性检查回正文逐字核对）
                 self._send(*_dom(dom_runtime.handle_foreshadow_evidence(self, body)))
+            elif p == "/foreshadow/evidence/void":
+                # 作废已锚定的埋点原句（必须写原因；不改原引文与锚点）
+                self._send(*_dom(dom_runtime.handle_foreshadow_evidence_void(self, body)))
             elif p == "/consistency/baseline":
                 # 存对比起点（只写 data/state/consistency_baseline.json，旧文件先备份）
                 self._send(*_dom(dom_runtime.handle_consistency_baseline(self, body)))

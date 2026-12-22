@@ -622,6 +622,9 @@ def handle_story_state(h):
         chapter = (q.get("chapter") or [""])[0].strip()
         state = ss.load_state(api.ROOT)
         conflicts = state.get("conflicts") or []
+        reviewed = ss.annotate_review(api.ROOT, state)
+        pending_review = [e for e in (reviewed.get("events") or [])
+                          if e.get("needs_review") is True]
         if chapter:
             try:
                 n = int(chapter)
@@ -629,13 +632,19 @@ def handle_story_state(h):
                 return 400, {"ok": False, "error": "chapter 必须是整数"}
             mine = [c for c in conflicts if c.get("chapter") == n]
             return 200, {"ok": True, "chapter": n, "summary": ss.summarize(state),
-                         "conflicts": mine}
+                         "conflicts": mine,
+                         "needs_review": len([e for e in pending_review
+                                              if e.get("chapter") == n])}
         return 200, {
             "ok": True,
             "summary": ss.summarize(state),
             "events": len(state.get("events") or []),
             "updated_at": state.get("updated_at"),
             "conflicts": conflicts,
+            "needs_review": len(pending_review),
+            "needs_review_chapters": sorted({
+                e.get("chapter") for e in pending_review
+                if isinstance(e.get("chapter"), int)}),
         }
     except Exception as e:                                     # noqa: BLE001
         return 500, {"ok": False, "error": type(e).__name__ + ": " + str(e)[:200]}
@@ -955,6 +964,24 @@ def handle_foreshadow_evidence(h, body):
         return 500, {"ok": False, "error": type(e).__name__ + ": " + str(e)[:200]}
 
 
+def handle_foreshadow_evidence_void(h, body):
+    """作废已锚定的埋点原句：`POST /foreshadow/evidence/void {id, reason}`。
+
+    只写 `evidence_void`（原因 + 时间），不改 `evidence`/`evidence_anchor`。
+    """
+    try:
+        fs = _foreshadow_mod()
+        b = body or {}
+        ok, msg = fs.void_evidence(
+            b.get("id"), b.get("reason") or "",
+            stale_after=_foreshadow_stale_after(),
+            latest_chapter=_latest_chapter_no())
+        return (200 if ok else 400), ({"ok": True, "message": msg} if ok
+                                      else {"ok": False, "error": msg})
+    except Exception as e:                                  # noqa: BLE001
+        return 500, {"ok": False, "error": type(e).__name__ + ": " + str(e)[:200]}
+
+
 # ---------------------------------------------------------------- 交接稿（2026-10-20）
 def handle_handoff_export(h, body):
     """导出交接稿：`POST /handoff/export {chapter?}` → `data/handoff/第N章后.md`。
@@ -1036,6 +1063,7 @@ ROUTES = (
     ("GET", "/foreshadow", handle_foreshadow),
     ("POST", "/foreshadow/status", handle_foreshadow_status),
     ("POST", "/foreshadow/evidence", handle_foreshadow_evidence),
+    ("POST", "/foreshadow/evidence/void", handle_foreshadow_evidence_void),
     # 交接稿（2026-10-20，v0.10）
     ("GET", "/handoff/index", handle_handoff_index),
     ("POST", "/handoff/export", handle_handoff_export),

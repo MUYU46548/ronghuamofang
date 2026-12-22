@@ -30,6 +30,7 @@ import re
 from datetime import datetime
 from pathlib import Path
 
+from utils import evidence_anchor as ea
 from utils.file_io import read_text, write_text
 
 OUTLINE_DIR = Path("data/outline/chapters")
@@ -149,9 +150,32 @@ def _load_status(path=None):
         return {}
 
 
-def _save_status(data):
-    STATUS_PATH.parent.mkdir(parents=True, exist_ok=True)
-    STATUS_PATH.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+def _save_status(data, path=None):
+    p = Path(path) if path else STATUS_PATH
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+
+
+def _root_from_status(path=None):
+    p = Path(path) if path else Path(STATUS_PATH)
+    try:
+        rp = p.resolve()
+        if rp.parent.name == "state" and rp.parents[1].name == "data":
+            return rp.parents[2]
+    except (OSError, ValueError, IndexError):
+        pass
+    return Path.cwd()
+
+
+def _root_from_outline(outline_dir):
+    p = Path(outline_dir or OUTLINE_DIR)
+    try:
+        rp = p.resolve()
+        if rp.parent.name == "outline" and rp.parents[1].name == "data":
+            return rp.parents[2]
+    except (OSError, ValueError, IndexError):
+        pass
+    return Path.cwd()
 
 
 def _read_chapters(outline_dir):
@@ -270,7 +294,11 @@ def collect(outline_dir=None, stale_after=None, latest_chapter=None,
             except (TypeError, ValueError):
                 pass
         if h.get("evidence"):
-            rec["evidence"] = str(h["evidence"]).strip()
+            rec["evidence"] = str(h["evidence"])
+        if "evidence_anchor" in h:
+            rec["evidence_anchor"] = h["evidence_anchor"]
+        if "evidence_void" in h:
+            rec["evidence_void"] = h["evidence_void"]
         for _k in ("dueChapter", "paidChapter"):
             if h.get(_k) not in (None, ""):
                 rec[_k] = h[_k]
@@ -311,7 +339,11 @@ def collect(outline_dir=None, stale_after=None, latest_chapter=None,
             except (TypeError, ValueError):
                 pass
         if h.get("evidence"):
-            rec["evidence"] = str(h["evidence"]).strip()
+            rec["evidence"] = str(h["evidence"])
+        if "evidence_anchor" in h:
+            rec["evidence_anchor"] = h["evidence_anchor"]
+        if "evidence_void" in h:
+            rec["evidence_void"] = h["evidence_void"]
         for _k in ("dueChapter", "paidChapter"):
             if h.get(_k) not in (None, ""):
                 rec[_k] = h[_k]
@@ -330,6 +362,21 @@ def collect(outline_dir=None, stale_after=None, latest_chapter=None,
         r["stale"] = bool(r["status"] in ("open", "advanced")
                           and (latest - _last) > stale_after)
         r["idle"] = latest - _last
+
+    # 证据锚点（2026-12-22）：只读复核，不改记录。当前正文指纹变了就标“待复核”；
+    # 已作废的锚点不算待复核（作废不改动锚点/引文本身）。
+    root = _root_from_outline(outline_dir)
+    for r in items:
+        anchor = r.get("evidence_anchor")
+        if not isinstance(anchor, dict):
+            continue
+        if isinstance(r.get("evidence_void"), dict):
+            r["evidence_review"] = {"ok": True, "status": "voided",
+                                    "quote_ok": True, "needs_review": False,
+                                    "reason": "已作废（原因见 evidence_void）"}
+        else:
+            r["evidence_review"] = ea.verify_anchor(anchor, root)
+        r["needs_review"] = bool((r.get("evidence_review") or {}).get("needs_review"))
 
     summary = {
         "total": len(items),
@@ -385,21 +432,28 @@ def set_status(fid, status, reason="", **kw):
 
 
 def set_evidence(fid, evidence, planted_chapter=None, **kw):
-    """记下埋点原句（及可选埋点章号）—— 一致性检查用它回正文逐字核对。
+    """记下埋点原句并钉到具体正文版本（证据锚定，2026-12-22）。
 
-    与回收/放弃一样只写人工状态文件，不动章大纲/正文。原句不能为空：
-    空着就保持“未核对”，不能让它看起来像已核对过。
+    写前必须能在当前章正文里逐字找到引文（保留空白与换行；一个表情符号算一个
+    字符），并把版本号/修订号/偏移/指纹写进 `evidence_anchor`。
+    已锚定的记录**不可修改**：要更换只能先 `void_evidence()` 作废并写原因；
+    作废不会改动原引文与锚点。
     """
-    evidence = str(evidence or "").strip()
-    if not evidence:
+    raw = str(evidence or "")
+    if not raw.strip():
         return False, "原句不能为空 —— 空着就保持未核对，不会冒充已核对。"
-    if len(evidence) > 500:
-        return False, "原句太长了（最多 500 字），只填要回正文核对的那一句。"
+    if len(raw) > ea.MAX_QUOTE_CHARS:
+        return False, "原句太长了（最多 %d 字），只填要回正文核对的那一句。" % ea.MAX_QUOTE_CHARS
     item = get_item(fid, **kw)
     if not item:
         return False, "没有这条伏笔: %s（先刷新台账，可能是章大纲改了）" % fid
-    data = _load_status()
+    status_path = kw.get("status_path")
+    data = _load_status(status_path)
     entry = dict(data.get(fid) or {}) if isinstance(data.get(fid), dict) else {}
+    if entry.get("evidence_anchor"):
+        return False, ("这条伏笔的原句已经锚定且不可修改；要更换请先作废并填写原因"
+                       "（旧锚点与引文原样保留）。")
+    pc = None
     if planted_chapter not in (None, ""):
         try:
             pc = int(planted_chapter)
@@ -408,13 +462,54 @@ def set_evidence(fid, evidence, planted_chapter=None, **kw):
         if pc <= 0:
             return False, "埋点章号必须是从 1 开始的整数"
         entry["plantedChapter"] = pc
-    elif item.get("planted") is None and entry.get("plantedChapter") in (None, ""):
+    elif item.get("planted") is not None:
+        try:
+            pc = int(item["planted"])
+        except (TypeError, ValueError):
+            pc = None
+    elif entry.get("plantedChapter") not in (None, ""):
+        try:
+            pc = int(entry["plantedChapter"])
+        except (TypeError, ValueError):
+            pc = None
+    if pc is None:
         return False, "这条伏笔没有埋点章号：先填第几章，才能回正文核对原句"
-    entry["evidence"] = evidence
+    root = _root_from_status(status_path or STATUS_PATH)
+    try:
+        anchor = ea.make_anchor(root, pc, raw)
+    except ea.EvidenceError as e:
+        return False, str(e)
+    entry["evidence"] = raw
     entry["evidence_at"] = datetime.now().strftime("%Y-%m-%dT%H:%M:%S")
+    entry["evidence_anchor"] = anchor
     data[fid] = entry
-    _save_status(data)
-    return True, "已记下 %s 的埋点原句" % fid
+    _save_status(data, status_path)
+    return True, ("已记下 %s 的埋点原句并锚定到第 %d 章 v%d（偏移 %d）"
+                  % (fid, pc, anchor.get("version", 0), anchor.get("start", 0)))
+
+
+def void_evidence(fid, reason="", **kw):
+    """作废一条已锚定的埋点原句。必须写原因；不改动 evidence/evidence_anchor。"""
+    why = str(reason or "").strip()
+    if not why:
+        return False, "作废必须填写原因"
+    item = get_item(fid, **kw)
+    if not item:
+        return False, "没有这条伏笔: %s（先刷新台账，可能是章大纲改了）" % fid
+    status_path = kw.get("status_path")
+    data = _load_status(status_path)
+    entry = dict(data.get(fid) or {}) if isinstance(data.get(fid), dict) else {}
+    if not isinstance(entry.get("evidence_anchor"), dict):
+        return False, "这条伏笔没有已锚定的原句可作废"
+    if isinstance(entry.get("evidence_void"), dict):
+        return False, "这条原句已经作废过了，不重复改记录"
+    entry["evidence_void"] = {
+        "reason": why,
+        "at": datetime.now().strftime("%Y-%m-%dT%H:%M:%S"),
+    }
+    data[fid] = entry
+    _save_status(data, status_path)
+    return True, "已作废 %s 的原句锚点；原引文与锚点原样保留" % fid
 
 
 def render_markdown(data):

@@ -604,6 +604,27 @@ def handle_discuss_compress(h, body):
                             % "、".join(str(x) for x in res.get("archived") or [])}
 
 
+def handle_discuss_evidence_report(h):
+    """`GET /discuss/evidence-report?chapter=3&topic=...` —— 只读逐条引文核验报告。
+
+    不改讨论引文的硬规则（全失配仍整轮丢弃、不落盘）；只读 `.ai.json` 与当前正文。
+    """
+    import nf_api as api
+    from utils import evidence_verify_report as R
+    q = h._query()
+    raw = str((q.get("chapter") or [""])[0] or "").strip()
+    try:
+        chapter = ("book" if raw.lower() == "book" else int(raw)) if raw else None
+    except (TypeError, ValueError):
+        return 400, {"ok": False, "error": "chapter 必须是整数或 book"}
+    topic = str((q.get("topic") or [""])[0] or "").strip() or None
+    try:
+        rep = R.build(str(api.ROOT), chapter=chapter, topic=topic)
+        return 200, dict({"ok": True}, **rep)
+    except Exception as e:                                     # noqa: BLE001
+        return 500, {"ok": False, "error": type(e).__name__ + ": " + str(e)[:200]}
+
+
 ROUTES = (
     ("GET", "/discuss/list", handle_discuss_list),
     ("GET", "/discuss/read", handle_discuss_read),
@@ -611,6 +632,7 @@ ROUTES = (
     ("POST", "/discuss/say", handle_discuss_say),
     ("POST", "/discuss/ai_turn", handle_discuss_ai_turn),
     ("GET", "/discuss/actions", handle_discuss_actions),
+    ("GET", "/discuss/evidence-report", handle_discuss_evidence_report),
     ("POST", "/discuss/actions/apply", handle_discuss_action_apply),
     ("POST", "/discuss/actions/annotate", handle_discuss_action_annotate),
     ("POST", "/discuss/actions/dismiss", handle_discuss_action_dismiss),

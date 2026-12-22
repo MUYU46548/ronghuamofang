@@ -44,6 +44,7 @@ if str(_SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(_SCRIPTS_DIR))
 
 from utils.file_io import read_text, write_text                      # noqa: E402
+from utils import evidence_anchor as ea                              # noqa: E402
 from utils.style_analyzer import _split_sentences                     # noqa: E402
 
 STATE_REL = "data/state/story_state.json"
@@ -106,9 +107,36 @@ def _snippet(sentence, limit=70):
     return s[:limit] + ("…" if len(s) > limit else "")
 
 
+def _sentence_spans(text):
+    """[(句子, 起始字符下标)] —— 保留原文位置；找不到的句子跳过（不造假位置）。"""
+    out, cursor = [], 0
+    for s in _split_sentences(text):
+        i = text.find(s, cursor)
+        if i < 0:
+            i = text.find(s)
+        if i < 0:
+            continue
+        out.append((s, i))
+        cursor = i + len(s)
+    return out
+
+
+def _event_anchor(chapter_no, text, quote, start, anchor_base=None):
+    """逐条事件的证据锚点（2026-12-22）：start 按 Python 字符下标（emoji 算 1）。"""
+    base = anchor_base or {}
+    return {
+        "chapter_id": base.get("chapter_id") or ("ch%02d" % int(chapter_no)),
+        "version": base.get("version"),
+        "revision_id": base.get("revision_id"),
+        "start": int(start),
+        "quote": quote,
+        "content_hash": base.get("content_hash") or ea.sha256_text(text),
+    }
+
+
 # ---- 扫描一章 ------------------------------------------------------------
 
-def scan_chapter(chapter_no, text, characters, items):
+def scan_chapter(chapter_no, text, characters, items, anchor_base=None):
     """把一章扫成事件列表（纯确定性）。
 
     events 条目统一带 `chapter` / `type` / `evidence`，冲突判定只看 events。
@@ -119,8 +147,9 @@ def scan_chapter(chapter_no, text, characters, items):
     its = [i for i in (items or []) if i]
     ev = []
     acted = set()
+    spans = _sentence_spans(text)
 
-    for s in _split_sentences(text):
+    for s, st in spans:
         if not s.strip():
             continue
         for c in chars:
@@ -132,7 +161,8 @@ def scan_chapter(chapter_no, text, characters, items):
                 if (w in s and not _has_neg(s, w)
                         and not any(r in s for r in RECALL_MARKS)):
                     ev.append({"chapter": chapter_no, "type": "death", "who": c,
-                               "evidence": _snippet(s)})
+                               "evidence": _snippet(s),
+                               "anchor": _event_anchor(chapter_no, text, s, st, anchor_base)})
                     break
             # 持有 / 失去（物品）
             for it in its:
@@ -142,20 +172,23 @@ def scan_chapter(chapter_no, text, characters, items):
                 losing = any(w in s for w in LOSE_WORDS)
                 if losing and not holding:
                     ev.append({"chapter": chapter_no, "type": "lose_item",
-                               "who": c, "item": it, "evidence": _snippet(s)})
+                               "who": c, "item": it, "evidence": _snippet(s),
+                               "anchor": _event_anchor(chapter_no, text, s, st, anchor_base)})
                 elif holding:
                     ev.append({"chapter": chapter_no, "type": "hold_item",
-                               "who": c, "item": it, "evidence": _snippet(s)})
+                               "who": c, "item": it, "evidence": _snippet(s),
+                               "anchor": _event_anchor(chapter_no, text, s, st, anchor_base)})
             # 出场（用于"死后再现"判定；每人每章一条）
             if c not in acted and _is_actor(s, c):
                 acted.add(c)
                 ev.append({"chapter": chapter_no, "type": "act", "who": c,
-                           "evidence": _snippet(s)})
+                           "evidence": _snippet(s),
+                           "anchor": _event_anchor(chapter_no, text, s, st, anchor_base)})
 
     # 时间锚点：每章取**第一个**非回忆的绝对年份。
     # 同一章里出现多个年份（"1998 年……2018 年"）是正常写法，逐条记会误报倒退。
     year_seen = False
-    for s in _split_sentences(text):
+    for s, st in spans:
         if year_seen:
             break
         for m in YEAR_RE.finditer(s):
@@ -166,22 +199,23 @@ def scan_chapter(chapter_no, text, characters, items):
             if recall:
                 continue
             ev.append({"chapter": chapter_no, "type": "time", "year": y,
-                       "evidence": _snippet(s)})
+                       "evidence": _snippet(s),
+                       "anchor": _event_anchor(chapter_no, text, s, st, anchor_base)})
             year_seen = True
             break
 
     # 疑似错名：与已知名同长度、同首字、差 1 字，且紧跟"说/道/问/答"
-    ev.extend(_unknown_names(chapter_no, text, chars))
+    ev.extend(_unknown_names(chapter_no, text, chars, spans=spans, anchor_base=anchor_base))
     return ev
 
 
-def _unknown_names(chapter_no, text, chars):
+def _unknown_names(chapter_no, text, chars, spans=None, anchor_base=None):
     known = set(chars)
     by_head = {}
     for c in known:
         by_head.setdefault((c[0], len(c)), []).append(c)
     out, seen = [], set()
-    for s in _split_sentences(text):
+    for s, st in (spans if spans is not None else _sentence_spans(text)):
         m = re.search(r"([\u4e00-\u9fa5]{2,3})(?=\s*(?:说|道|问|答|喊))", s)
         if not m:
             continue
@@ -192,7 +226,8 @@ def _unknown_names(chapter_no, text, chars):
             if _edit1(cand, k):
                 seen.add(cand)
                 out.append({"chapter": chapter_no, "type": "unknown_name",
-                            "name": cand, "like": k, "evidence": _snippet(s)})
+                            "name": cand, "like": k, "evidence": _snippet(s),
+                            "anchor": _event_anchor(chapter_no, text, s, st, anchor_base)})
                 break
     return out
 
@@ -341,7 +376,9 @@ def update_chapter(root, chapter_no, text, setting_path=None):
     chars, items = load_entities(setting_path or Path(root) / SETTING_REL)
     state = load_state(root)
     keep = [e for e in state.get("events") or [] if e.get("chapter") != chapter_no]
-    keep.extend(scan_chapter(chapter_no, text, chars, items))
+    rev = ea.ensure_revision(root, chapter_no, text, layer="raw")
+    base = {k: rev[k] for k in ("chapter_id", "version", "revision_id", "content_hash")}
+    keep.extend(scan_chapter(chapter_no, text, chars, items, anchor_base=base))
     state["events"] = keep
     state = save_state(root, state)
     mine = [c for c in state["conflicts"] if c.get("chapter") == chapter_no]
@@ -358,9 +395,31 @@ def rebuild(root, setting_path=None, chapters_dir=None):
         m = re.search(r"(\d+)", p.stem)
         if not m:
             continue
-        events.extend(scan_chapter(int(m.group(1)), read_text(p), chars, items))
+        n = int(m.group(1))
+        text = read_text(p)
+        rev = ea.ensure_revision(root, n, text, layer="raw")
+        base = {k: rev[k] for k in ("chapter_id", "version", "revision_id", "content_hash")}
+        events.extend(scan_chapter(n, text, chars, items, anchor_base=base))
     state = {"version": 1, "events": events, "conflicts": []}
     return save_state(root, state)
+
+
+def annotate_review(root, state=None):
+    """只读：给事件副本补 `needs_review` / `anchor_status`，不写回、不改原记录。
+
+    正文改了之后，旧事件仍保留原引文与锚点；这里只指出“这条要复核”。
+    """
+    import copy
+    root = Path(root)
+    data = copy.deepcopy(state if state is not None else load_state(root))
+    for ev in data.get("events") or []:
+        anchor = ev.get("anchor")
+        if not isinstance(anchor, dict):
+            continue
+        rc = ea.verify_anchor(anchor, root)
+        ev["needs_review"] = bool(rc.get("needs_review"))
+        ev["anchor_status"] = rc.get("status")
+    return data
 
 
 def summarize(state):
