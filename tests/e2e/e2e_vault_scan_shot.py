@@ -68,7 +68,9 @@ def build_fixture_root():
     root = Path(tempfile.mkdtemp(prefix="nf_vscan_gui_"))
     (root / "config").mkdir()
     (root / "config" / "system.yaml").write_text(
-        "obsidian:\n  vault_path: ''\n  sandbox_dir: ''\n", encoding="utf-8")
+        "obsidian:\n  vault_path: ''\n  sandbox_dir: ''\n"
+        "  vault_dirs:\n    characters: 正典区\n    locations: 参考区\n"
+        "    concepts: 草稿区\n", encoding="utf-8")
     v = root / "夹具知识库"
     for d, n in (("正典区", 4), ("参考区", 3), ("草稿区", 2)):
         (v / d).mkdir(parents=True)
@@ -166,11 +168,17 @@ def main():
             page.wait_for_timeout(1200)
 
             body = page.inner_text("body")
-            check("面板标题渲染", "知识库扫描" in body)
+            check("面板标题渲染", "知识库（Obsidian 库" in body)
             check("列出库里的目录（界面数据来自用户库本身）",
                   all(n in body for n in ("正典区", "参考区", "草稿区")),
-                  "→ " + body[body.find("知识库扫描"):][:200])
-            check("显示篇数与进入检索的口径", "进入正典检索" in body)
+                  "→ " + body[body.find("知识库（Obsidian 库"):][:200])
+            check("显示篇数与进入检索的口径", "进入检索范围" in body)
+            check("有自定义排除文件夹名的输入框与添加按钮",
+                  "自定义要排除的文件夹名" in body and "添加排除" in body)
+            check("已有用户排除项显示成可移除的标签",
+                  page.locator(".vault-chip").count() == 1
+                  and "草稿区" in (page.locator(".vault-chip").first.inner_text() or ""),
+                  page.locator(".vault-chip").all_inner_texts())
 
             rows = page.query_selector_all(".vault-dir-row")
             check("目录行渲染（3 个子目录）", len(rows) == 3, "→ %d 行" % len(rows))
@@ -181,6 +189,20 @@ def main():
 
             page.screenshot(path=str(SHOT), full_page=True)
             print("  截图:", SHOT)
+
+            # 自定义文件夹名：添加 → 标签出现 → × 移除（不依赖顶层清单）
+            page.fill(".vault-custom-input", "临时草稿")
+            page.click("text=添加排除")
+            page.wait_for_timeout(200)
+            chips_text = " ".join(page.locator(".vault-chip").all_inner_texts())
+            check("自定义名加入排除清单并显示为标签", "临时草稿" in chips_text, chips_text)
+            chip = page.locator(".vault-chip:has-text('临时草稿')")
+            check("自定义标签带移除按钮", chip.locator(".vault-chip-x").count() == 1)
+            if chip.count():
+                chip.locator(".vault-chip-x").click()
+                page.wait_for_timeout(200)
+            check("× 移除后标签消失（尚未保存）",
+                  "临时草稿" not in " ".join(page.locator(".vault-chip").all_inner_texts()))
 
             # 勾掉“参考区”→ 保存 → 界面立刻反映（真链路，不是静态渲染）
             row = page.query_selector(".vault-dir-row:has-text('参考区')")
@@ -198,9 +220,9 @@ def main():
                 # inner_text 里 <b> 前后可能带换行，用正则而不是裸子串比对
                 import re as _re
                 check("进入检索的篇数随之减少（9 篇里 7 → 4）",
-                      bool(_re.search(r"4\s*篇进入正典检索", body2)),
-                      "→ " + (body2[body2.find("进入正典检索") - 30:][:80]
-                              if "进入正典检索" in body2 else "(没找到该口径行)"))
+                      bool(_re.search(r"4\s*篇进入检索范围", body2)),
+                      "→ " + (body2[body2.find("进入检索范围") - 30:][:80]
+                              if "进入检索范围" in body2 else "(没找到该口径行)"))
                 page.screenshot(path=str(OUT / "vault_scan_panel_after.png"), full_page=True)
 
             # 坏入参（路径穿越）后端必须 400 —— 界面只回显，不自己放行

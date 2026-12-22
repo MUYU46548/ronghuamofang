@@ -1,6 +1,6 @@
 {
   "file": "prompts/stage4_writing.md",
-  "static_head_bytes": 4427,
-  "static_head_sha256": "1c5fa1dc8d366b75512a2c278162daafcb9c1cc356c5c3531d877550db7020a0",
+  "static_head_bytes": 5128,
+  "static_head_sha256": "7e73452ebdeebb9451556f811146c49f4503c2de574df0b11e84e00d4e5d3d71",
   "note": "body 里第一处 \\n---\\n 之前的静态段。改了就更新这里，并在 docs/agents/prompt-prefix.md 记一笔为什么。"
 }

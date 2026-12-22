@@ -175,10 +175,11 @@ def _discussion_block(cfg, proj, n):
     抽成函数是为了可单测：约束有没有真的进任务文件，是这个构件唯一的实证。
     """
     try:
-        from utils import discussion
-        return discussion.render_for_prompt(n)
+        from utils import ledger_merge
+        book = ((proj or {}).get("book") or {}).get("name") or ""
+        return ledger_merge.build_block(".", n, book=book, max_chars=1200)
     except Exception as e:                                   # noqa: BLE001
-        print(f"[enhanced] ⚠ 第{n}章讨论结论注入失败（本章不带讨论约束）: "
+        print(f"[enhanced] ⚠ 第{n}章四账合并约束注入失败（本章不带约束块）: "
               f"{type(e).__name__}: {e}")
         return ""
 

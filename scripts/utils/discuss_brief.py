@@ -211,6 +211,22 @@ def build_chapter_brief(n, note="", root=".", project_root_label=""):
             "",
         ]
 
+    # 四账合并（2026-12-22，S1=B / S2=A）：讨论任务也别再让 Agent 重提已否项。
+    try:
+        from utils import ledger_merge as _lm
+        _constraints = _lm.build_block(
+            root, n, book=_lm.current_book_name(root), max_chars=1200)
+        if _constraints:
+            parts += [
+                "### 已有的写作约束与批评（四账合并，已去重）",
+                "",
+                _constraints,
+                "",
+            ]
+    except Exception as e:                                 # noqa: BLE001
+        print("[discuss_brief] WARN 四账合并块读取失败（本简报不带约束块）: "
+              "%s: %s" % (type(e).__name__, str(e)[:120]))
+
     brief = "\n".join(parts).rstrip() + "\n"
 
     # 整份保护：超上限就砍材料段（保留任务段与红线 —— 那是 Agent 必读）

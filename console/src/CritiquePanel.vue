@@ -1,0 +1,323 @@
+<script setup>
+/**
+ * 批评记录（2026-12-22，问卷 `critique-ledger-20261222` S1=B）
+ *
+ * 挂在“写作讨论”页里的弹层（与写前问询台同一挂载点思路，**不新增顶层页签**）。
+ * 只做三件作者动作：记问题 / 提写法 / 定现行或否掉；另给“否掉”带一句理由。
+ * 服务端用 GUI 双因子确认“作者本人点过”，外部 Agent 调这些端点会被 403。
+ *
+ * 数据契约：
+ *   GET  /critique/map      → {ok, book, issues[], health, stats, signature}
+ *   POST /critique/issue    → 记一条问题（GUI-only）
+ *   POST /critique/position → 给问题提写法（Agent 可调，服务端按来源写 by）
+ *   POST /critique/argument → 写反对理由（Agent 可调）
+ *   POST /critique/decide   → 定现行/否掉（GUI-only）
+ *   POST /critique/supersede→ 用新写法取代现行（GUI-only，双向链接）
+ */
+import { computed, reactive, ref, watch } from "vue";
+import UiButton from "./components/ui/UiButton.vue";
+import UiDialog from "./components/ui/UiDialog.vue";
+
+const props = defineProps({
+  api: { type: Function, required: true },
+  open: { type: Boolean, default: false },
+});
+const emit = defineEmits(["update:open", "say"]);
+
+const loading = ref(false);
+const busy = ref(false);
+const err = ref("");
+const issues = ref([]);
+const health = ref({ ok: true, problems: [] });
+const book = ref("");
+const newText = ref("");
+const newDepth = ref("structure");
+const newScope = ref("book");
+const newChapter = ref("");
+const newTerm = ref("");
+const newQuote = ref("");
+const reasons = reactive({});
+const drafts = reactive({});
+
+const issueCount = computed(() => issues.value.length);
+const openIssueCount = computed(() => issues.value.filter((i) => i.status !== "settled").length);
+const acceptedCount = computed(() => issues.value.reduce(
+  (n, i) => n + (i.positions || []).filter((p) => p.status === "accepted").length, 0));
+const problemCount = computed(() => (health.value.problems || []).length);
+
+function depthLabel(d) {
+  return { root: "根基", structure: "结构", surface: "表层" }[d] || d || "—";
+}
+function statusLabel(s) {
+  return {
+    open: "待定", accepted: "已定", rejected: "已否",
+    superseded: "已被取代", amended: "部分修订",
+  }[s] || s || "—";
+}
+function statusClass(s) {
+  if (s === "accepted") return "ok";
+  if (s === "rejected" || s === "superseded") return "warn";
+  return "";
+}
+function whereText(iss) {
+  const bits = [];
+  if (iss.chapter) bits.push("第 " + iss.chapter + " 章");
+  if (iss.term) bits.push("词：" + iss.term);
+  if (iss.quote) bits.push("原句：" + iss.quote);
+  return bits.join(" · ");
+}
+function currentOf(iss) {
+  return (iss.positions || []).find((p) => p.status === "accepted") || null;
+}
+
+async function reload() {
+  loading.value = true;
+  err.value = "";
+  try {
+    const r = await props.api("/critique/map");
+    const d = (r && r.data) || {};
+    if (!r || r.status !== 200 || !d.ok) {
+      err.value = (d && d.error) || ("读不到批评记录（HTTP " + (r ? r.status : "?") + "）");
+      return;
+    }
+    issues.value = d.issues || [];
+    health.value = d.health || { ok: true, problems: [] };
+    book.value = d.book || "";
+  } catch (e) {
+    err.value = "读不到批评记录：" + String((e && e.message) || e);
+  } finally {
+    loading.value = false;
+  }
+}
+
+async function call(path, body, okMsg) {
+  if (busy.value) return null;
+  busy.value = true;
+  err.value = "";
+  try {
+    const r = await props.api(path, "POST", body);
+    const d = (r && r.data) || {};
+    if (!r || r.status !== 200 || !d.ok) {
+      err.value = d.error || ("操作失败（HTTP " + (r ? r.status : "?") + "）");
+      return null;
+    }
+    if (okMsg) emit("say", okMsg);
+    await reload();
+    return d;
+  } catch (e) {
+    err.value = "操作失败：" + String((e && e.message) || e);
+    return null;
+  } finally {
+    busy.value = false;
+  }
+}
+
+async function recordIssue() {
+  const text = String(newText.value || "").trim();
+  if (!text) { err.value = "先写一句你不满意的地方"; return; }
+  const scope = newScope.value || "book";
+  const chapterRaw = String(newChapter.value || "").trim();
+  if (scope !== "book" && !chapterRaw) { err.value = "选了章/词级时要填章号"; return; }
+  if (scope === "term" && !String(newTerm.value || "").trim()) {
+    err.value = "选了词级时要填哪个词"; return;
+  }
+  const body = {
+    text, depth: newDepth.value || "surface", scope,
+    chapter: scope === "book" ? null : chapterRaw,
+    term: scope === "term" ? String(newTerm.value || "").trim() : "",
+    quote: String(newQuote.value || "").trim(),
+  };
+  const d = await call("/critique/issue", body, "已记下这个问题");
+  if (d) {
+    newText.value = "";
+    newQuote.value = "";
+  }
+}
+
+async function propose(iss) {
+  const text = String(drafts[iss.id] || "").trim();
+  if (!text) return;
+  const d = await call("/critique/position", { issue: iss.id, text }, "已提一个写法");
+  if (d) drafts[iss.id] = "";
+}
+
+async function setCurrent(iss, p) {
+  const cur = currentOf(iss);
+  if (cur && cur.id !== p.id) {
+    const d = await call("/critique/supersede", { old: cur.id, new: p.id },
+                         "已让新写法取代旧的");
+    if (!d) return;
+    // 取代只把旧写法作废，新写法仍是待定；再点一次“定为现行”
+    await call("/critique/decide", { position: p.id, status: "accepted" }, "已定为现行");
+    return;
+  }
+  await call("/critique/decide", { position: p.id, status: "accepted" }, "已定为现行");
+}
+
+async function reject(p) {
+  const reason = String(reasons[p.id] || "").trim();
+  if (!reason) { err.value = "否掉时请写一句理由（不写理由下次还会被重提）"; return; }
+  const a = await call("/critique/argument", {
+    position: p.id, text: reason, stance: "con",
+  }, "");
+  if (!a) return;
+  await call("/critique/decide", { position: p.id, status: "rejected", note: reason },
+             "已否掉并记下理由");
+  reasons[p.id] = "";
+}
+
+watch(() => props.open, (v) => {
+  if (v) {
+    err.value = "";
+    reload();
+  }
+});
+</script>
+
+<template>
+  <UiDialog :model-value="open" title="批评记录" width="840px"
+            @update:model-value="$emit('update:open', $event)">
+    <div class="cq-wrap" data-f="critique-dialog">
+      <div class="cq-top">
+        <span class="meta">记下你否定过的写法与理由。写作前会合并进提示词：已否的不要再提，已定的必须守住。</span>
+        <span v-if="book" class="pill">{{ book }}</span>
+      </div>
+      <div class="cq-stats">
+        <span class="pill">问题 {{ issueCount }}</span>
+        <span class="pill ok">已定 {{ acceptedCount }}</span>
+        <span class="pill warn">未结 {{ openIssueCount }}</span>
+        <span v-if="problemCount" class="pill warn" :title="JSON.stringify(health.problems)">账本结构问题 {{ problemCount }}</span>
+        <span style="flex: 1"></span>
+        <UiButton :disabled="loading || busy" @click="reload">刷新</UiButton>
+      </div>
+
+      <section class="cq-new">
+        <label class="cq-label">记一条新问题</label>
+        <textarea v-model="newText" class="cq-textarea" rows="2"
+                  placeholder="哪里不对？例如：这章结尾在替读者算账"></textarea>
+        <div class="cq-row">
+          <select v-model="newDepth" class="cq-input" aria-label="问题层级">
+            <option value="surface">表层：一个词 / 一句话</option>
+            <option value="structure">结构：这一章 / 这条线</option>
+            <option value="root">根基：整本书的前提</option>
+          </select>
+          <select v-model="newScope" class="cq-input" aria-label="作用范围">
+            <option value="book">整本书</option>
+            <option value="chapter">某一章</option>
+            <option value="term">某个词</option>
+          </select>
+          <input v-if="newScope !== 'book'" v-model="newChapter" class="cq-input cq-narrow"
+                 inputmode="numeric" placeholder="章号" aria-label="章号" />
+          <input v-if="newScope === 'term'" v-model="newTerm" class="cq-input cq-narrow"
+                 placeholder="哪个词" aria-label="词" />
+        </div>
+        <div class="cq-row">
+          <input v-if="newScope !== 'book'" v-model="newQuote" class="cq-input cq-grow"
+                 placeholder="原句（可选，用来钉住位置）" aria-label="原文原句" />
+          <UiButton variant="primary" :disabled="busy || !newText.trim()" @click="recordIssue"
+                    style="margin-left: auto">
+            记下这个问题
+          </UiButton>
+        </div>
+      </section>
+
+      <div v-if="err" class="cq-err" role="alert">⚠ {{ err }}</div>
+
+      <div class="cq-list">
+        <div v-if="loading && !issues.length" class="cq-empty">正在读批评记录…</div>
+        <div v-else-if="err && !issues.length" class="cq-empty bad">读不到批评记录：{{ err }}</div>
+        <div v-else-if="!issues.length" class="cq-empty">
+          还没有批评记录。先在上面记一条你不满意的地方。
+        </div>
+
+        <section v-for="iss in issues" :key="iss.id" class="cq-issue" :data-depth="iss.depth">
+          <header class="cq-issue-head">
+            <span class="pill">{{ depthLabel(iss.depth) }}</span>
+            <b class="cq-issue-text">{{ iss.text }}</b>
+            <span class="meta">{{ whereText(iss) }}</span>
+            <span class="pill" :class="iss.status === 'settled' ? 'ok' : ''">
+              {{ iss.status === "settled" ? "已结案" : "未结" }}
+            </span>
+          </header>
+
+          <div v-for="p in iss.positions || []" :key="p.id" class="cq-pos">
+            <div class="cq-pos-head">
+              <span class="pill" :class="statusClass(p.status)">{{ statusLabel(p.status) }}</span>
+              <span class="cq-pos-text">{{ p.text }}</span>
+              <span v-if="p.version > 1" class="meta">第 {{ p.version }} 版</span>
+            </div>
+            <div v-if="p.quote" class="meta cq-quote">原句：{{ p.quote }}</div>
+            <div v-if="(p.args || []).length" class="cq-args">
+              <span v-for="(a, ai) in p.args" :key="ai" class="cq-arg">
+                {{ a.stance === "pro" ? "支持" : "反对" }}：{{ a.text }}
+              </span>
+            </div>
+            <div v-if="p.status === 'open'" class="cq-actions">
+              <input v-model="reasons[p.id]" class="cq-input cq-reason"
+                     placeholder="否掉时写一句理由…" aria-label="否掉理由" />
+              <UiButton :disabled="busy" @click="setCurrent(iss, p)"
+                        :title="currentOf(iss) ? '新写法取代当前现行，再定为现行' : '定为现行'">
+                {{ currentOf(iss) ? "取代现行" : "定为现行" }}
+              </UiButton>
+              <UiButton variant="danger-ghost" :disabled="busy" @click="reject(p)">否掉</UiButton>
+            </div>
+          </div>
+
+          <div v-if="!iss.positions || !iss.positions.length" class="meta cq-empty-line">
+            还没有候选写法 —— 在下面提一个。
+          </div>
+          <div class="cq-propose">
+            <input v-model="drafts[iss.id]" class="cq-input"
+                   placeholder="给这个问题提一种具体写法…"
+                   :aria-label="'给“' + iss.text + '”提写法'"
+                   @keydown.enter.prevent="propose(iss)" />
+            <UiButton :disabled="busy || !String(drafts[iss.id] || '').trim()"
+                      @click="propose(iss)">提一个写法</UiButton>
+          </div>
+        </section>
+      </div>
+    </div>
+  </UiDialog>
+</template>
+
+<style>
+/* 与写作讨论页同一套主题变量；间距一律 4 的倍数，正文 >= 13px。 */
+.cq-wrap { display: flex; flex-direction: column; gap: 12px; max-height: 74vh; }
+.cq-top { display: flex; align-items: flex-start; gap: 8px; }
+.cq-top .meta { flex: 1; line-height: 1.5; }
+.cq-stats { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.cq-new { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--field-inset); }
+.cq-label { font-size: var(--fs-ui); font-weight: 600; color: var(--ink); }
+.cq-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.cq-textarea, .cq-input {
+  font: inherit; font-size: var(--fs-ui); color: var(--ink);
+  border: 1px solid var(--border); border-radius: var(--r-sm);
+  background: var(--field); padding: 8px;
+}
+.cq-textarea { width: 100%; resize: vertical; min-height: 56px; line-height: 1.5; }
+.cq-input { min-width: 0; padding: 6px 8px; }
+.cq-narrow { width: 96px; }
+.cq-grow { flex: 1; }
+.cq-textarea:focus, .cq-input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+.cq-err { padding: 8px 12px; border: 1px solid var(--bad); border-radius: var(--r-sm); color: var(--ink-bad); font-size: var(--fs-ui); line-height: 1.5; }
+.cq-list { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 12px; overflow: auto; padding-right: 4px; }
+.cq-empty { padding: 20px 12px; color: var(--muted); font-size: var(--fs-ui); line-height: 1.6; }
+.cq-empty.bad { color: var(--ink-bad); }
+.cq-empty-line { padding: 4px 0; }
+.cq-issue { border: 1px solid var(--border); border-left: 3px solid var(--border); border-radius: var(--r-sm); padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+.cq-issue[data-depth="root"] { border-left-color: var(--bad); }
+.cq-issue[data-depth="structure"] { border-left-color: var(--warn); }
+.cq-issue[data-depth="surface"] { border-left-color: var(--accent); }
+.cq-issue-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.cq-issue-text { font-size: var(--fs-ui); color: var(--ink); line-height: 1.5; }
+.cq-pos { display: flex; flex-direction: column; gap: 4px; padding-left: 12px; border-left: 1px solid var(--border); }
+.cq-pos-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.cq-pos-text { font-size: var(--fs-ui); color: var(--ink); line-height: 1.5; }
+.cq-quote { line-height: 1.5; }
+.cq-args { display: flex; flex-direction: column; gap: 4px; }
+.cq-arg { font-size: var(--fs-ui); color: var(--muted); line-height: 1.5; }
+.cq-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.cq-reason { flex: 1; min-width: 160px; }
+.cq-propose { display: flex; align-items: center; gap: 8px; }
+.cq-propose .cq-input { flex: 1; }
+</style>

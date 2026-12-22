@@ -73,7 +73,15 @@
       },
       {
         "from": "../prompts",
-        "to": "payload/prompts"
+        "to": "payload/prompts",
+        "filter": [
+          "**/*",
+          "!reference/对话优化咒语.md"
+        ]
+      },
+      {
+        "from": "../prompts/factory/reference/对话优化咒语.md",
+        "to": "payload/prompts/reference/对话优化咒语.md"
       },
       {
         "from": "../config",

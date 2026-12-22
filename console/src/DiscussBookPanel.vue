@@ -38,6 +38,7 @@ import { renderMarkdown } from "./md.js";
 import UiButton from "./components/ui/UiButton.vue";
 import DiscussOptions from "./components/DiscussOptions.vue";
 import BriefingPanel from "./BriefingPanel.vue";
+import CritiquePanel from "./CritiquePanel.vue";
 
 const props = defineProps({
   api: { type: Function, default: null },
@@ -430,6 +431,7 @@ const specOpen = ref(false);
    所以它挂在本页的头部动作区，别处（流水线 / 设置 / 项目页）一律不放。 */
 const briefingOpen = ref(false);
 function openBriefing() { briefingOpen.value = true; }
+const critiqueOpen = ref(false);
 
 function toggleDecide() {
   decideOpen.value = !decideOpen.value;
@@ -680,6 +682,10 @@ function switchTo(t) { openThread(t); }
                     title="三层 15 题，把“这本书是什么故事”先问清楚；可选项，不走也能写">
             写前问询台
           </UiButton>
+          <UiButton data-f="open-critique" @click="critiqueOpen = true"
+                    title="记下否定过的写法与理由；写作前会合并进提示词">
+            批评记录
+          </UiButton>
           <UiButton v-if="cur" :disabled="busy || !messages.length" @click="compress"
                     title="把老轮次压成摘要（只动模型视图，讨论原文不改）">压缩老轮次</UiButton>
           <UiButton v-if="cur" @click="toggleDecide"
@@ -893,6 +899,8 @@ function switchTo(t) { openThread(t); }
     <!-- 写前问询台（D-387：并进写作讨论页，不新增页签） -->
     <BriefingPanel :api="call" :open="briefingOpen" @update:open="briefingOpen = $event"
                    @say="say" @saved="() => { loadSpec(); }" />
+    <CritiquePanel :api="call" :open="critiqueOpen"
+                   @update:open="critiqueOpen = $event" @say="say" />
   </div>
 </template>
 

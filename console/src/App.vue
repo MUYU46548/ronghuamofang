@@ -4596,7 +4596,18 @@ async function resetTitleFormat() {
  *
  * exclude 是**完整列表语义**（勾选的全部 = 要排除的全部），后端整体替换写入。
  * 校验在后端（_validate_skip_dirs）—— 前端只回显错误，不自己写判据。 */
-const vaultScan = ref({ loading: false, busy: false, ok: true, msg: "", data: null, exclude: [] });
+const vaultScan = ref({ loading: false, busy: false, ok: true, msg: "", data: null,
+                        exclude: [], draft: "" });
+
+/* 用户自定义排除的文件夹名（不是随包默认四项、不是恒排除的沙盒目录）。
+ * 单一状态仍是 vaultScan.exclude：下面的勾选框与这里的名字标签读写同一个列表。 */
+const vaultCustomExcludes = computed(() => {
+  const d = vaultScan.value.data || {};
+  const defaults = d.default_skip_dirs || [];
+  const sandbox = d.sandbox_dir || "";
+  return (vaultScan.value.exclude || []).filter(
+    (n) => n && !defaults.includes(n) && n !== sandbox);
+});
 
 /* 库路径读写（2026-10-31）：此前只有“扫描面”，没有填路径的地方 ——
  * 第一次接库的人只能手改 config/system.yaml + system.local.yaml，
@@ -4890,9 +4901,10 @@ async function loadVaultScan() {
     const r = await api('/config/vault_scan', 'GET');
     if (r.status === 200 && r.data.ok) {
       vaultScan.value.data = r.data;
-      // 勾选态 = 当前**被排除**的目录；保存时把整个勾选列表提交（整体替换）
-      vaultScan.value.exclude = (r.data.top_dirs || [])
-        .filter((d) => d.excluded).map((d) => d.name);
+      // 勾选态 = 当前生效的完整排除集合（默认项 − 已放开项 ∪ 用户追加项
+      // ∪ 沙盒名）。不能只从 top_dirs 反推：那会把“嵌套目录被排除”误当成
+      // 整个顶层目录被排除，保存一次就扩大扫描排除面。
+      vaultScan.value.exclude = (r.data.skip_dirs || []).slice();
       vaultScan.value.ok = true;
       vaultScan.value.msg = "";
     } else {
@@ -4917,6 +4929,43 @@ function isVaultSandbox(name) {
   // 沙盒目录恒排除（系统唯一的可写位置）：后端也会拒，这里只是别让人白点
   const d = vaultScan.value.data;
   return !!(d && d.sandbox_dir && d.sandbox_dir === name);
+}
+
+/* 自定义排除：允许用户直接填库里任意层级的文件夹名（不必先出现在顶层清单里）。
+ * 判据与后端 _validate_skip_dirs 同口径；后端仍是权威，这里只做即时报错以免
+ * 用户把一个永远存不进去的名字攒在标签里。 */
+function addVaultCustomSkip() {
+  const name = String(vaultScan.value.draft || "").trim();
+  const d = vaultScan.value.data || {};
+  vaultScan.value.ok = true;
+  if (!name) { vaultScan.value.ok = false; vaultScan.value.msg = "先填一个要排除的文件夹名"; return; }
+  if (/[\\/]/.test(name) || name.includes("..")) {
+    vaultScan.value.ok = false;
+    vaultScan.value.msg = "只接受文件夹名（不要填路径或 ..）";
+    return;
+  }
+  if (name.length > 100) {
+    vaultScan.value.ok = false;
+    vaultScan.value.msg = "文件夹名过长（最多 100 字）";
+    return;
+  }
+  if (d.sandbox_dir && name === d.sandbox_dir) {
+    vaultScan.value.ok = false;
+    vaultScan.value.msg = "沙盒目录恒排除，不需要添加";
+    return;
+  }
+  if (vaultScan.value.exclude.includes(name)) {
+    vaultScan.value.ok = false;
+    vaultScan.value.msg = `“${name}”已在排除清单里`;
+    return;
+  }
+  vaultScan.value.exclude.push(name);
+  vaultScan.value.draft = "";
+  vaultScan.value.msg = `已加入排除清单：${name}（点“保存排除项”后生效）`;
+}
+
+function removeVaultCustomSkip(name) {
+  vaultScan.value.exclude = (vaultScan.value.exclude || []).filter((n) => n !== name);
 }
 
 /* C3（2026-11-20）：勾/取消勾一个目录。
@@ -4960,7 +5009,11 @@ async function saveVaultSkip() {
   }
   vaultScan.value.busy = true;
   try {
-    const body = { exclude: vaultScan.value.exclude };
+    // 沙盒名由后端恒排除，不写进用户追加项（写了也只是冗余，还会让
+    // system.local.yaml 里多一条用户设不了的“私人配置”）。
+    const body = {
+      exclude: (vaultScan.value.exclude || []).filter((n) => n !== d.sandbox_dir),
+    };
     if (unskip.length) {
       // 显式字段：服务端只认 unskip（不从 exclude 反推，免得老调用方被读成“全放开”）
       body.unskip = unskip;
@@ -4974,8 +5027,7 @@ async function saveVaultSkip() {
     if (vaultScan.value.ok && r.data.scan) {
       // 后端回传最新扫描面 —— 用户立刻看到改动效果，不用自己点刷新
       vaultScan.value.data = r.data.scan;
-      vaultScan.value.exclude = (r.data.scan.top_dirs || [])
-        .filter((x) => x.excluded).map((x) => x.name);
+      vaultScan.value.exclude = (r.data.scan.skip_dirs || []).slice();
     }
   } catch (e) {
     vaultScan.value.ok = false;
@@ -8930,9 +8982,12 @@ onUnmounted(() => {
       </div>
 
       <div class="meta" style="margin: 12px 0 8px;">
-        写作时会从<b>当前库 + 已启用的库</b>里检索你定稿的设定。下面列出<b>当前库</b>扫到的目录 ——
+        <b>你接入并启用的库就是你选择信任的数据源</b>：写作时会从<b>当前库 + 已启用的库</b>里
+        检索你定稿的设定。下面列出<b>当前库</b>扫到的目录 ——
         <b>勾掉的目录不进检索</b>（比如参考作品、草稿区）。目录名取自你的库本身，
         不需要改任何配置文件。每个库的排除项各自独立保存。
+        <br>只接入你信任的目录：未排除的笔记会被读取，并可能作为提示词发给模型服务；
+        API Key、密码、令牌等密钥和隐私信息不要放进读取路径。
       </div>
       <div v-if="vaultScan.loading" class="meta">读取中…</div>
       <div v-else-if="!vaultScan.data || !vaultScan.data.configured" class="meta">
@@ -8969,9 +9024,31 @@ onUnmounted(() => {
                   style="color: var(--warn)">· 已放开系统默认（提交时会再确认一次）</span>
             <span class="meta" v-else-if="isVaultDefaultSkipped(d.name)">· 系统默认排除</span>
             <span class="meta" v-else-if="d.excluded">· 你已排除</span>
+            <span class="meta" v-else-if="d.partial" style="color: var(--warn)">
+              · 含被排除的子目录<template v-if="(d.nested_skip || []).length">（{{ d.nested_skip.join('、') }}）</template>
+            </span>
           </label>
           <div v-if="!vaultScan.data.top_dirs || !vaultScan.data.top_dirs.length"
                class="meta">（库里没有子目录，只有根目录下的散页）</div>
+        </div>
+        <div class="vault-custom-box">
+          <div class="meta">
+            还可以自定义要排除的文件夹名（按名字匹配：库里<b>任意层级</b>的同名文件夹都会排除；
+            不需要先出现在上面的顶层清单里）。
+          </div>
+          <div class="vault-custom-row">
+            <input v-model="vaultScan.draft" class="vault-path-input vault-custom-input"
+                   placeholder="文件夹名（如：草稿）" @keyup.enter="addVaultCustomSkip" />
+            <UiButton :disabled="!vaultScan.draft.trim()" @click="addVaultCustomSkip">添加排除</UiButton>
+          </div>
+          <div v-if="vaultCustomExcludes.length" class="vault-custom-tags">
+            <span v-for="n in vaultCustomExcludes" :key="n" class="vault-chip">
+              {{ n }}
+              <button type="button" class="vault-chip-x"
+                      :aria-label="'移除排除：' + n" :title="'从排除清单移除 ' + n"
+                      @click="removeVaultCustomSkip(n)">×</button>
+            </span>
+          </div>
         </div>
         <div style="display: flex; gap: 8px; margin-top: 8px; align-items: center; flex-wrap: wrap;">
           <UiButton variant="primary"  :disabled="vaultScan.busy" @click="saveVaultSkip">保存排除项</UiButton>

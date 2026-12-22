@@ -132,13 +132,20 @@ def scan_vault_preview(vault_path=None):
     Returns:
         dict: {
             "vault_path": str | None, "configured": bool,
-            "top_dirs": [{"name", "files", "excluded"}...],  # 按文件数降序
+            "top_dirs": [{"name", "files", "excluded", "partial",
+                          "nested_skip"}...],  # 按文件数降序
             "root_files": int,        # 直接躺在 vault 根下的 .md
             "scanned": int,           # 未被排除的篇数（真进检索的）
             "total": int,             # 全部（含被排除）
             "skip_dirs": [...],       # 当前生效的完整跳过集合
             "user_skip_dirs": [...],  # 用户自己追加的（区别于随包默认项）
         }
+
+    `excluded` 只表示**这个顶层目录本身**在跳过集合里（整棵子树都不读）；
+    只是子目录被按名字排除时，顶层目录 `excluded=False` 且 `partial=True`，
+    `nested_skip` 列出命中的子目录名。旧实现把“任一子孙被排除”也算成顶层被排除，
+    界面据此保存会把整个顶层目录写进排除项 —— 用户只想排除一个嵌套文件夹，
+    结果整棵子树都从检索面消失。
     """
     from utils.setting_schema import _DEFAULT_SKIP_DIRS
     from utils.setting_schema import get_unskip_dirs, sandbox_dir_name
@@ -166,19 +173,29 @@ def scan_vault_preview(vault_path=None):
             rel = md.relative_to(vault)
         except ValueError:
             continue
+        parts = rel.parts
         total += 1
-        excluded = any(part in skip for part in rel.parts)
+        top_excluded = bool(parts) and parts[0] in skip
+        nested_skip = sorted({p for p in parts[1:] if p in skip})
+        excluded = top_excluded or bool(nested_skip)
         if not excluded:
             scanned += 1
-        if len(rel.parts) == 1:
+        if len(parts) == 1:
             root_files += 1
             continue
-        top = rel.parts[0]
-        d = counts.setdefault(top, {"files": 0, "excluded": excluded})
+        top = parts[0]
+        d = counts.setdefault(top, {"files": 0, "excluded": top_excluded,
+                                    "partial": False, "nested_skip": set()})
         d["files"] += 1
-        d["excluded"] = d["excluded"] or excluded   # 子路径被排除也算
+        if top_excluded:
+            d["excluded"] = True
+        elif nested_skip:
+            d["partial"] = True
+            d["nested_skip"].update(nested_skip)
 
-    top_dirs = [{"name": k, "files": v["files"], "excluded": v["excluded"]}
+    top_dirs = [{"name": k, "files": v["files"], "excluded": v["excluded"],
+                 "partial": (not v["excluded"]) and v["partial"],
+                 "nested_skip": sorted(v["nested_skip"])}
                 for k, v in sorted(counts.items(), key=lambda x: -x[1]["files"])]
 
     # C3（2026-11-20）：默认排除项里有些目录**不含 .md**（`.obsidian` / `.git`），
@@ -191,7 +208,8 @@ def scan_vault_preview(vault_path=None):
         try:
             if (vault / name).is_dir():
                 top_dirs.append({"name": name, "files": 0,
-                                 "excluded": name in skip, "no_md": True})
+                                 "excluded": name in skip, "no_md": True,
+                                 "partial": False, "nested_skip": []})
         except OSError:
             continue
 

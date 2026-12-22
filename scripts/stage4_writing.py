@@ -1122,17 +1122,25 @@ def build_chapter_task(cfg, proj, n, outline_path, setting_path, rolling_path, p
         print(f"[stage4] 叙事深化块组装失败（本章将无深化上下文）: "
               f"{type(e).__name__}: {e}")
         deepen_context = ""
-    # 讨论结论（2026-11-03 讨论构件）：作者拍板过的约束必须进任务文件 ——
-    # 这是"讨论真的落实到正文"的唯一机械保证。没有已定稿讨论时渲染成空串，
-    # 不占提示词；组装失败不阻断写作，但必须打印（静默丢弃 = 讨论白讨论）。
+    # 四账合并（2026-12-22，问卷 critique-ledger-20261222 S1=B / S2=A）：
+    # 讨论约束 + 批评账 + 驳回账合并去重；canon 只作去重参照（它仍在模板之后
+    # 单独追加，不在这个变量里重复一份）。失败不阻断写作，但必须打印。
     try:
-        from utils import discussion as _disc
-        discussion_block = _disc.render_for_prompt(n)
+        from utils import ledger_merge as _lm
+        try:
+            from utils import canon as _canon_merge
+            _canon_text = _canon_merge.render_for_prompt(n)
+        except Exception as _ce:                            # noqa: BLE001
+            _canon_text = ""
+            print(f"[stage4] ⚠ canon 去重参照读取失败（合并块照常生成）: "
+                  f"{type(_ce).__name__}: {_ce}")
+        discussion_block = _lm.build_block(
+            ".", n, book=book.get("name") or "", canon_text=_canon_text,
+            max_chars=1200)
         if discussion_block:
-            print("[stage4] 第%d章注入讨论结论（约束 %d 条）"
-                  % (n, sum(len(v) for v in _disc.load_constraints(n).values())))
+            print("[stage4] 第%d章注入四账合并约束（讨论/批评/驳回/canon 去重）" % n)
     except Exception as e:                              # noqa: BLE001
-        print(f"[stage4] ⚠ 讨论结论注入失败（本章将不带讨论约束）: "
+        print(f"[stage4] ⚠ 四账合并约束注入失败（本章将不带约束块）: "
               f"{type(e).__name__}: {e}")
         discussion_block = ""
 

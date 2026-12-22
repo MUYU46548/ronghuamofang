@@ -201,6 +201,7 @@ try:
     from nf_api_domains import segments as dom_segments    # noqa: E402 (丙4 分段审批读写)
     from nf_api_domains import discuss as dom_discuss      # noqa: E402 (讨论落地协议)
     from nf_api_domains import discuss_thread as dom_thread  # noqa: E402 (讨论件 2026-11-03)
+    from nf_api_domains import critique as dom_critique    # noqa: E402 (批评账 2026-12-22)
     from nf_api_domains import lookup_tools as dom_lookup     # noqa: E402 (资料工具 2026-11-03)
     from nf_api_domains import canon_qa as dom_canon_qa       # noqa: E402 (考据问答 2026-12-06)
     from nf_api_domains import rewrite_audit as dom_rw_audit  # noqa: E402 (改稿前后对比 2026-12-06)
@@ -237,6 +238,7 @@ except Exception as _dom_err:                            # noqa: BLE001
     dom_segments = None
     dom_discuss = None
     dom_thread = None
+    dom_critique = None
     dom_lookup = None
     dom_semrev = None
     dom_studio = None
@@ -3115,6 +3117,12 @@ class Handler(BaseHTTPRequestHandler):
             # AI 说的"该改哪里"（C5/C14，2026-11-16）：本轮建议 + 锚点体检，只读。
             # 建议不会自己动手 —— 正文要作者点"采用"才换。
             self._send(*_dom(dom_thread.handle_discuss_actions(self)))
+        elif p == "/critique/map":
+            # 批评账（2026-12-22）：四账合并的依据；读侧不设闸。
+            self._send(*_dom(dom_critique.handle_critique_map(self)))
+        elif p == "/critique/prompt":
+            # 四账合并注入块预览（只读）。
+            self._send(*_dom(dom_critique.handle_critique_prompt(self)))
         elif p == "/outline/discussion/draft":
             # 提案全文预览（批准前必须看 diff，否则又是盲签）。
             self._send(*_dom(dom_discuss.handle_discussion_draft(self)))
@@ -4197,6 +4205,21 @@ class Handler(BaseHTTPRequestHandler):
             elif p == "/discuss/decide":
                 # 作者拍板 → 约束进写作提示词（与审批同族，Agent 不可代拍）
                 self._send(*_dom(dom_thread.handle_discuss_decide(self, body)))
+            elif p == "/critique/issue":
+                # 作者记一条批评问题（GUI-only，外部 Agent 403）
+                self._send(*_dom(dom_critique.handle_critique_issue(self, body)))
+            elif p == "/critique/position":
+                # 提候选写法（Agent 可调，服务端按来源写 by）
+                self._send(*_dom(dom_critique.handle_critique_position(self, body)))
+            elif p == "/critique/argument":
+                # 写支持/反对（Agent 可调，服务端按来源写 by）
+                self._send(*_dom(dom_critique.handle_critique_argument(self, body)))
+            elif p == "/critique/decide":
+                # 作者定现行/否掉（GUI-only，外部 Agent 403）
+                self._send(*_dom(dom_critique.handle_critique_decide(self, body)))
+            elif p == "/critique/supersede":
+                # 作者让新写法取代旧的（GUI-only，双向链接）
+                self._send(*_dom(dom_critique.handle_critique_supersede(self, body)))
             elif p == "/outline/discussion/apply":
                 # 讨论提案（P0-1 落地协议）：agent 可调用 —— 只写提案文件到
                 # data/outline/drafts/ 并登记 pending，不碰章大纲。批准那一步

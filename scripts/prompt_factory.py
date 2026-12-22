@@ -55,6 +55,36 @@ NAME_RE = re.compile(r"^stage[1-7]_.*\.md$")
 #: 那是改既有约定 —— release-check 的判据会跟着变，得先拍板再动。
 EXTRA_NAMES = ("discuss_ai.md",)
 
+#: 咒语（2026-12-13）：作者工作区那份含他自己的世界观术语替换，随包出厂版必须剔除。
+#: 它在 reference/ 子目录、不在编辑器白名单里，故单独列举、单独生成，不进 NAME_RE。
+REFERENCE_REL = "reference/对话优化咒语.md"
+#: 只删这四条整行，其余逐字不动（作者原话“其他全一样”）。
+#: 命中数必须是 4 —— 措辞变了就报错，不许静默生成一份仍带私有规则的出厂版。
+_PRIVATE_RULES = (
+    "- 将“终端”改为“手机”",
+    "- 仅限描写机器人行动的句子中，将“滑行”改为“行走”",
+    "- 将“按熄”改为“关闭”",
+    "- 将“拼图”改为“进展”",
+)
+
+
+def clean_polish_rules(text):
+    """工作区咒语 → 出厂版：只剔除四条私有替换，其余逐字保留。
+
+    反证：命中不是 4 条就抛错。否则源码措辞一改，剔除悄悄失效，
+    出厂版又带上私有规则，而没有任何人发现（假保底）。
+    """
+    kept, removed = [], []
+    for line in (text or "").splitlines(keepends=True):
+        if line.rstrip("\r\n") in _PRIVATE_RULES:
+            removed.append(line.rstrip("\r\n"))
+        else:
+            kept.append(line)
+    if len(removed) != len(_PRIVATE_RULES):
+        raise ValueError("咒语私有替换命中 %d/%d 条 —— 措辞已变，出厂版生成中止"
+                         % (len(removed), len(_PRIVATE_RULES)))
+    return "".join(kept)
+
 
 def _managed(p: Path) -> bool:
     return bool(NAME_RE.match(p.name)) or p.name in EXTRA_NAMES
@@ -67,6 +97,13 @@ FACTORY_README = """# 出厂提示词副本（勿手改）
 - 界面上“还原出厂默认”读的就是这里；用户日常保存模板**不会**改动本目录。
 - 想改出厂默认：改 `prompts/stage*.md` → 跑 `--sync --yes` → 提交本目录的变更。
 - 直接手改本目录等于伪造出厂默认，会让“还原”变成“还原到你刚改坏的样子”。
+
+## 咒语的特例（2026-12-13）
+
+`reference/对话优化咒语.md` 的出厂版**不是**当前版的逐字副本：`--sync` 会自动
+剔除作者自用的四条世界观术语替换（“终端→手机”等），其余逐字一致。
+当前工作区那份仍带这四条，作者自己的世界观照常生效。
+比对时也按“当前版剔除私有替换”来比，避免把有意的差异误报成“改坏了”。
 """
 
 
@@ -117,6 +154,23 @@ def diff_report():
             out.append((name, "changed",
                         "当前 %d 行 / 出厂 %d 行，与出厂不一致（你可能改过）"
                         % (len(cl), len(fl))))
+
+    # 咒语：当前版含私有替换，出厂版不含 —— 比对的也是 clean 后的当前版，
+    # 否则每次都报“不一致”，把有意的差异当成改坏（假告警比没告警更糟）。
+    ref_cur, ref_fac = PROMPTS_DIR / REFERENCE_REL, FACTORY_DIR / REFERENCE_REL
+    if ref_cur.is_file() and ref_fac.is_file():
+        try:
+            ct_clean = clean_polish_rules(_read(ref_cur))
+            ft = _read(ref_fac)
+            out.append((REFERENCE_REL,
+                        "same" if ct_clean == ft else "changed",
+                        "" if ct_clean == ft else "出厂咒语 ≠ 剔除私有替换后的当前版"))
+        except ValueError as e:
+            out.append((REFERENCE_REL, "changed", str(e)))
+    elif ref_cur.is_file():
+        out.append((REFERENCE_REL, "missing_factory", "当前有、出厂副本没有 → 无法还原"))
+    elif ref_fac.is_file():
+        out.append((REFERENCE_REL, "orphan_factory", "出厂副本有、当前咒语已不存在"))
     return out
 
 
@@ -176,6 +230,12 @@ def cmd_sync(assume_yes=False):
     for name, kind, detail in todo:
         src = PROMPTS_DIR / name
         dst = FACTORY_DIR / name
+        if name == REFERENCE_REL:
+            # 咒语：剔除私有替换后写出（不是纯 copy2），并建 reference/ 子目录。
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            dst.write_text(clean_polish_rules(_read(src)), encoding="utf-8")
+            print("  写入 %-32s 剔除 4 条私有替换（其余逐字一致）" % name)
+            continue
         if src.is_file():
             shutil.copy2(src, dst)
             print("  写入 %-32s %s" % (name, detail or "新增出厂副本"))
