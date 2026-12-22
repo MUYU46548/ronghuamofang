@@ -982,6 +982,133 @@ def handle_foreshadow_evidence_void(h, body):
         return 500, {"ok": False, "error": type(e).__name__ + ": " + str(e)[:200]}
 
 
+# ---------------------------------------------------------------- 伏笔账本（卡 2，2026-12-22）
+def _foreshadow_ledger_mod():
+    from utils import foreshadow_ledger as fl
+    return fl
+
+
+def _foreshadow_ledger_root():
+    return Path(api.ROOT)
+
+
+def _ledger_record_or_none(fl, root, record_id):
+    try:
+        return fl.get_record(root, record_id)
+    except Exception:                                      # noqa: BLE001
+        return None
+
+
+def handle_foreshadow_ledger(h):
+    """只读伏笔账本：`GET /foreshadow/ledger`（?id= 取单条，?status= 过滤）。"""
+    from utils import foreshadow_ledger as fl
+    try:
+        root = _foreshadow_ledger_root()
+        q = h._query() if hasattr(h, "_query") else {}
+        rid = (q.get("id") or [""])[0]
+        status = (q.get("status") or [""])[0]
+        if rid:
+            rec = fl.get_record(root, rid)
+            if rec is None:
+                return 404, {"ok": False, "error": "没有这条伏笔：%s" % rid}
+            return 200, {"ok": True, "record": rec}
+        data = fl.list_ledger(root, status=status or None)
+        return 200, {"ok": True, **data}
+    except fl.LedgerError as e:
+        return 400, {"ok": False, "error": str(e)}
+    except Exception as e:                                  # noqa: BLE001
+        return 500, {"ok": False, "error": type(e).__name__ + ": " + str(e)[:200]}
+
+
+def handle_foreshadow_ledger_create(h, body):
+    """新建伏笔（初始已计划）：`POST /foreshadow/ledger/create`。"""
+    try:
+        fl = _foreshadow_ledger_mod()
+        b = body or {}
+        ok, res = fl.create_record(
+            _foreshadow_ledger_root(),
+            title=b.get("title"), content=b.get("content"),
+            target_effect=b.get("target_effect") or "",
+            planting_position=b.get("planting_position"),
+            resolution_position=b.get("resolution_position"),
+            record_id=b.get("id") or b.get("record_id"))
+        if not ok:
+            return 400, {"ok": False, "error": res}
+        return 200, {"ok": True, "record": res,
+                     "message": "已新建伏笔 %s（已计划）" % res.get("id")}
+    except Exception as e:                                  # noqa: BLE001
+        return 500, {"ok": False, "error": type(e).__name__ + ": " + str(e)[:200]}
+
+
+def handle_foreshadow_ledger_evidence(h, body):
+    """给伏笔记埋设/收回证据：`POST /foreshadow/ledger/evidence`。"""
+    try:
+        fl = _foreshadow_ledger_mod()
+        root = _foreshadow_ledger_root()
+        b = body or {}
+        ok, msg = fl.set_evidence(
+            root, b.get("id"), b.get("kind", b.get("evidence_kind")),
+            b.get("chapter"), b.get("quote"), start=b.get("start"),
+            layer=b.get("layer") or "")
+        if not ok:
+            return 400, {"ok": False, "error": msg}
+        return 200, {"ok": True, "message": msg,
+                     "record": _ledger_record_or_none(fl, root, b.get("id"))}
+    except Exception as e:                                  # noqa: BLE001
+        return 500, {"ok": False, "error": type(e).__name__ + ": " + str(e)[:200]}
+
+
+def handle_foreshadow_ledger_evidence_void(h, body):
+    """作废伏笔证据（必须写原因）：`POST /foreshadow/ledger/evidence/void`。"""
+    try:
+        fl = _foreshadow_ledger_mod()
+        root = _foreshadow_ledger_root()
+        b = body or {}
+        ok, msg = fl.void_evidence(root, b.get("id"),
+                                   b.get("kind", b.get("evidence_kind")),
+                                   b.get("reason") or "")
+        if not ok:
+            return 400, {"ok": False, "error": msg}
+        return 200, {"ok": True, "message": msg,
+                     "record": _ledger_record_or_none(fl, root, b.get("id"))}
+    except Exception as e:                                  # noqa: BLE001
+        return 500, {"ok": False, "error": type(e).__name__ + ": " + str(e)[:200]}
+
+
+def handle_foreshadow_ledger_status(h, body):
+    """按固定路线切换伏笔状态：`POST /foreshadow/ledger/status`。"""
+    try:
+        fl = _foreshadow_ledger_mod()
+        root = _foreshadow_ledger_root()
+        b = body or {}
+        ok, msg = fl.set_status(root, b.get("id"), b.get("status"))
+        if not ok:
+            return 400, {"ok": False, "error": msg}
+        return 200, {"ok": True, "message": msg,
+                     "record": _ledger_record_or_none(fl, root, b.get("id"))}
+    except Exception as e:                                  # noqa: BLE001
+        return 500, {"ok": False, "error": type(e).__name__ + ": " + str(e)[:200]}
+
+
+def handle_foreshadow_ledger_scope(h, body):
+    """标记/取消范围已写完：`POST /foreshadow/ledger/scope`。"""
+    try:
+        fl = _foreshadow_ledger_mod()
+        root = _foreshadow_ledger_root()
+        b = body or {}
+        ok, msg = fl.mark_scope_written(
+            root, b.get("scope"), b.get("scope_id") or b.get("id"),
+            bool(b.get("written", True)))
+        if not ok:
+            return 400, {"ok": False, "error": msg}
+        data = fl.list_ledger(root)
+        return 200, {"ok": True, "message": msg,
+                     "written_scopes": data.get("written_scopes", []),
+                     "overdue_ids": data.get("overdue_ids", [])}
+    except Exception as e:                                  # noqa: BLE001
+        return 500, {"ok": False, "error": type(e).__name__ + ": " + str(e)[:200]}
+
+
 # ---------------------------------------------------------------- 交接稿（2026-10-20）
 def handle_handoff_export(h, body):
     """导出交接稿：`POST /handoff/export {chapter?}` → `data/handoff/第N章后.md`。
@@ -1064,6 +1191,13 @@ ROUTES = (
     ("POST", "/foreshadow/status", handle_foreshadow_status),
     ("POST", "/foreshadow/evidence", handle_foreshadow_evidence),
     ("POST", "/foreshadow/evidence/void", handle_foreshadow_evidence_void),
+    # 伏笔账本（卡 2，2026-12-22）：状态机 + 锚定证据 + 超期清单
+    ("GET", "/foreshadow/ledger", handle_foreshadow_ledger),
+    ("POST", "/foreshadow/ledger/create", handle_foreshadow_ledger_create),
+    ("POST", "/foreshadow/ledger/evidence", handle_foreshadow_ledger_evidence),
+    ("POST", "/foreshadow/ledger/evidence/void", handle_foreshadow_ledger_evidence_void),
+    ("POST", "/foreshadow/ledger/status", handle_foreshadow_ledger_status),
+    ("POST", "/foreshadow/ledger/scope", handle_foreshadow_ledger_scope),
     # 交接稿（2026-10-20，v0.10）
     ("GET", "/handoff/index", handle_handoff_index),
     ("POST", "/handoff/export", handle_handoff_export),

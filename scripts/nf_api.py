@@ -3517,6 +3517,9 @@ class Handler(BaseHTTPRequestHandler):
         elif p == "/foreshadow":
             # 伏笔台账（2026-10-20，零 token 只读）：从章大纲“悬念钩子”抽取。
             self._send(*_dom(dom_runtime.handle_foreshadow(self)))
+        elif p == "/foreshadow/ledger":
+            # 伏笔账本（卡 2，2026-12-22）：手动账目 + 证据锚点 + 超期清单，只读。
+            self._send(*_dom(dom_runtime.handle_foreshadow_ledger(self)))
         elif p == "/decompose/consent":
             self._send(*_dom(dom_runtime.handle_decompose_consent(self)))
         elif p == "/decompose/snippets":
@@ -4760,6 +4763,21 @@ class Handler(BaseHTTPRequestHandler):
             elif p == "/foreshadow/evidence/void":
                 # 作废已锚定的埋点原句（必须写原因；不改原引文与锚点）
                 self._send(*_dom(dom_runtime.handle_foreshadow_evidence_void(self, body)))
+            elif p == "/foreshadow/ledger/create":
+                # 新建伏笔账目（初始已计划）
+                self._send(*_dom(dom_runtime.handle_foreshadow_ledger_create(self, body)))
+            elif p == "/foreshadow/ledger/evidence":
+                # 给伏笔记埋设/收回证据（先回正文逐字核对再写锚点）
+                self._send(*_dom(dom_runtime.handle_foreshadow_ledger_evidence(self, body)))
+            elif p == "/foreshadow/ledger/evidence/void":
+                # 作废伏笔证据（必须写原因；原锚点不改）
+                self._send(*_dom(dom_runtime.handle_foreshadow_ledger_evidence_void(self, body)))
+            elif p == "/foreshadow/ledger/status":
+                # 按固定路线切换伏笔状态
+                self._send(*_dom(dom_runtime.handle_foreshadow_ledger_status(self, body)))
+            elif p == "/foreshadow/ledger/scope":
+                # 标记/取消一个范围（卷/篇/场景）已写完，供超期清单判定
+                self._send(*_dom(dom_runtime.handle_foreshadow_ledger_scope(self, body)))
             elif p == "/consistency/baseline":
                 # 存对比起点（只写 data/state/consistency_baseline.json，旧文件先备份）
                 self._send(*_dom(dom_runtime.handle_consistency_baseline(self, body)))
