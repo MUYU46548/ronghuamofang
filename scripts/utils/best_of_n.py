@@ -42,6 +42,7 @@ if str(_SCRIPTS) not in sys.path:
 
 import batch_refine as br                                        # noqa: E402
 from utils.file_io import read_text, write_text                  # noqa: E402
+from utils import candidate_basis as cb                           # noqa: E402
 
 CAND_ROOT = "data/state/candidates"
 REPORT_REL = "data/state/candidates/index.json"
@@ -230,6 +231,23 @@ def run_best_of_n(cfg, proj, chapter: int, feedback: str, n: int = 3,
             return out_dry
 
         original = read_text(chap_path)
+        # 生成依据（2026-12-22）：记录的是这一轮实际读到的原稿与章纲。
+        # 只在候选结果里留指纹，不把原文再拷一份。
+        source_refs = []
+        chapter_ref = cb.file_ref(".", "chapter", "ch%02d" % chapter, chap_path)
+        if chapter_ref:
+            source_refs.append(chapter_ref)
+        outline_ref = cb.file_ref(
+            ".", "outline", "ch%02d" % chapter,
+            Path("data/outline") / ("%02d.md" % chapter))
+        if outline_ref:
+            source_refs.append(outline_ref)
+        gen_basis = cb.build_basis(
+            workflow="best_of_n",
+            step="generate",
+            inputs={"chapter": chapter, "n": n, "feedback": feedback},
+            sources=source_refs,
+        )
         cdir = _cand_dir(chapter)
         if cdir.exists():
             shutil.rmtree(cdir)          # 只清这一章的旧候选，别的章不动
@@ -309,6 +327,11 @@ def run_best_of_n(cfg, proj, chapter: int, feedback: str, n: int = 3,
         shutil.copy2(chap_path, backup)
         write_text(chap_path, winner["text"])
 
+        # 采用基线（2026-12-22）：自动择优已经把赢家写回正文，所以后续“改用另一版”
+        # 要复核的是“赢家落盘后的正文”，不是更早的原稿。作者后来手改过这一章，
+        # 或稿子换到另一层，就拿不到这条基线 -> 拒绝覆盖。
+        apply_basis = build_apply_basis(chapter, chap_path, winner_id, root=".")
+
         result = {
             "ok": True,
             "chapter": chapter,
@@ -318,6 +341,8 @@ def run_best_of_n(cfg, proj, chapter: int, feedback: str, n: int = 3,
             "target_words": _target_words(cfg),
             "chosen": winner_id,
             "chosen_score": rows[0]["score"],
+            "basis": gen_basis,
+            "apply_basis": apply_basis,
             # 结构证据的口径状态：缺哪些判据、有没有版本需要人工抽样（零 token）
             "structure_criteria_missing": (struct or {}).get("limits_missing") or [],
             # 判定依据预览的口径状态：能不能判、缺哪几条阈值、有没有章纲
@@ -335,6 +360,76 @@ def run_best_of_n(cfg, proj, chapter: int, feedback: str, n: int = 3,
         write_text(cdir / "result.json", json.dumps(result, ensure_ascii=False, indent=2))
         _update_index(chapter, result)
         return result
+
+
+def verify_apply_basis(chapter: int, target_path: str | Path,
+                       root: str | Path = ".") -> tuple[bool, str]:
+    """采用候选前复核“这份候选当时是按哪版正文得出的”。
+
+    只读：不备份、不写盘、不改 result.json。返回 (ok, message)。
+    """
+    rootp = Path(root).resolve()
+    cid = "ch%02d" % int(chapter)
+    result_p = rootp / CAND_ROOT / cid / "result.json"
+    if not result_p.exists():
+        return False, "第 %d 章没有候选结果，不能采用" % int(chapter)
+    try:
+        data = json.loads(result_p.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False, "候选结果读不出来，不能采用"
+    basis = data.get("apply_basis") if isinstance(data, dict) else None
+    if not isinstance(basis, dict):
+        return False, "这份候选没有采用基线（旧格式或来源不明），请重新生成候选后再选"
+    chapter_refs = [
+        ref for ref in (basis.get("source_refs") or [])
+        if isinstance(ref, dict)
+        and ref.get("resource_type") == "chapter"
+        and ref.get("id") == cid
+    ]
+    if not chapter_refs:
+        return False, "这份候选的采用基线缺少章正文指纹，请重新生成候选"
+
+    tp = Path(target_path)
+    if not tp.is_absolute():
+        tp = rootp / tp
+    tp = tp.resolve()
+    try:
+        rel = tp.relative_to(rootp).as_posix()
+    except ValueError:
+        return False, "候选的当前目标不在本项目里，不能采用"
+    if not tp.exists():
+        return False, "当前章正文不存在，不能采用"
+    try:
+        current = cb.source_ref(
+            resource_type="chapter", resource_id=cid,
+            path=rel, sha256=cb.sha256_text(tp.read_text(encoding="utf-8")))
+    except (OSError, UnicodeDecodeError) as exc:
+        return False, "当前章正文读不出来（%s），不能采用" % type(exc).__name__
+    verification = cb.verify_basis(basis, current_sources=[current])
+    if not verification["ok"]:
+        return False, (
+            "候选生成后正文已经变化（%s）。请重新生成候选；旧候选不能覆盖现在的稿。"
+            % (verification.get("summary") or "依据缺失"))
+    return True, ""
+
+
+def build_apply_basis(chapter: int, target_path: str | Path,
+                      candidate_id: str, root: str | Path = ".") -> Dict[str, Any]:
+    """写回某一版后，把“下一版采用的基线”固定为刚写回的正文。
+
+    这让作者还能在三份候选间切换，但只要随后手改了正文就会失配。
+    """
+    rootp = Path(root).resolve()
+    tp = Path(target_path)
+    if not tp.is_absolute():
+        tp = rootp / tp
+    ref = cb.file_ref(rootp, "chapter", "ch%02d" % int(chapter), tp)
+    return cb.build_basis(
+        workflow="best_of_n",
+        step="apply",
+        inputs={"candidate": str(candidate_id)},
+        sources=[ref] if ref else [],
+    )
 
 
 def _update_index(chapter: int, result: Dict[str, Any]) -> None:

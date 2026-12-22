@@ -822,6 +822,13 @@ def handle_chapters_candidates_apply(h, body):
         target = _chapter_path(n, _current_layer(n) or "raw")
         if not target.exists():
             return 404, {"ok": False, "error": "第 %d 章没有可覆盖的正文" % n}
+        # 依据封条（2026-12-22）：候选是按哪版正文得出的，用当前盘上正文重算。
+        # 失配 = 作者在这中间手改过、或稿子换了层 -> 拒绝覆盖，旧候选不能硬套。
+        from utils import best_of_n as bon
+        basis_ok, basis_msg = bon.verify_apply_basis(n, target, root=api.ROOT)
+        if not basis_ok:
+            return 409, {"ok": False, "code": "candidate_basis_stale",
+                         "n": n, "id": cid, "error": basis_msg}
         backup = _backup(n, target)
         target.write_text(text, encoding="utf-8")
         # 记一笔“作者最终选了哪版”，与自动择优的 chosen 分开记（人的选择覆盖机器选择）
@@ -830,6 +837,10 @@ def handle_chapters_candidates_apply(h, body):
             try:
                 meta = json.loads(meta_p.read_text(encoding="utf-8"))
                 meta["applied_by_author"] = cid
+                # 作者明确采用这一版后，基线推进到刚写回的正文；仍可在候选间切换，
+                # 但随后手改正文会再次失配（下一次采用 409）。
+                meta["apply_basis"] = bon.build_apply_basis(
+                    n, target, cid, root=api.ROOT)
                 meta_p.write_text(json.dumps(meta, ensure_ascii=False, indent=2),
                                   encoding="utf-8")
             except (OSError, ValueError):

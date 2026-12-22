@@ -98,6 +98,14 @@
       {
         "from": "../examples",
         "to": "payload/examples"
+      },
+      {
+        "from": "../LICENSE",
+        "to": "LICENSE"
+      },
+      {
+        "from": "../THIRD-PARTY.md",
+        "to": "THIRD-PARTY.md"
       }
     ],
     "win": {

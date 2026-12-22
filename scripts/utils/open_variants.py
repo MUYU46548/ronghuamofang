@@ -28,6 +28,7 @@ from datetime import datetime
 from pathlib import Path
 
 from utils import field_refine as fr
+from utils import candidate_basis as cb
 from utils.config_io import load_config_yaml
 from utils.file_io import read_text, write_text
 from utils.validator import parse_llm_json
@@ -164,11 +165,28 @@ def generate(proj, setting_path="data/setting/setting.json", note="",
         return False, ("以下方案没写 risk（代价），按纪律判失败：%s。"
                        "重试；连续失败说明模型在回避取舍" % "、".join(lacking)), None
 
+    # 依据封条（2026-12-22）：把“这几个方案是按哪版设定定出来的”写进候选。
+    # 作者选定前会重算；设定或项目配置之后改过，旧方案就不能再被采用。
+    basis_sources = []
+    sref = cb.file_ref(root, "setting", "setting.json", setting_path)
+    if sref:
+        basis_sources.append(sref)
+    pref = cb.file_ref(root, "project", "project.yaml", "config/project.yaml")
+    if pref:
+        basis_sources.append(pref)
+    basis = cb.build_basis(
+        workflow="open_variants",
+        step="generate",
+        inputs={"note": note, "variant_count": VARIANT_COUNT},
+        sources=basis_sources,
+    )
+
     payload = {
         "generated_at": datetime.now().isoformat(timespec="seconds"),
         "model": model,
         "cost_yuan": cost,
         "variants": clean,
+        "basis": basis,
     }
     # 候选 = idea（规划四态，2026-11-05 补齐卡片第 4 项）：
     # 三条走向在规划板上留痕；`pick` 选中的那条再转 selected。
@@ -218,6 +236,23 @@ def pick(variant_id, root="."):
             break
     if not chosen:
         return False, "没有 id=%s 的方案" % variant_id, None
+
+    # 依据复核（2026-12-22）：依据缺失（旧格式）或盘上资料已改变 → 不采用。
+    # 先验再写：plan_state 与 chosen 文件都不动，避免留下“已选定”的假状态。
+    current_sources = []
+    for rtype, rid, rel in (
+        ("setting", "setting.json", "data/setting/setting.json"),
+        ("project", "project.yaml", "config/project.yaml"),
+    ):
+        ref = cb.file_ref(root, rtype, rid, rel)
+        if ref:
+            current_sources.append(ref)
+    verification = cb.verify_basis(data.get("basis"), current_sources=current_sources)
+    if not verification["ok"]:
+        return False, (
+            "开局方案的依据已变化（%s）。请重新生成方案再选；旧方案没有被采用。"
+            % (verification.get("summary") or "依据缺失")
+        ), None
 
     # 选定 = selected（规划四态）。失败只告警：真正生效的是下面写的 chosen 文件，
     # 规划本只是留痕，不能因为留痕失败就把“作者选定”这一步判失败。

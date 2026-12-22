@@ -326,6 +326,84 @@ def case_judge_evidence():
           ev3.get("available") is True and bool(ev3.get("candidates")))
 
 
+def case_apply_basis_guard():
+    """[8] 采用候选前复核基线（2026-12-22）：正文改过/旧格式就拒收，且不写盘。"""
+    print("\n【8】采用基线：候选是按哪版正文得出的，变了就不能覆盖")
+    import utils.best_of_n as bon
+
+    tmp = _mk_project()
+    texts = [GOOD, BAD_WORDS]
+    origin = bon.br.run_single_refine
+
+    def fake_refine(cfg, proj, chapter, feedback, client=None, task_dir=None,
+                    dry_run=False):
+        p = bon.br.pick_chapter_path(chapter)
+        p.write_text(texts.pop(0), encoding="utf-8")
+        return True, "ok", p
+
+    bon.br.run_single_refine = fake_refine
+    try:
+        res = bon.run_best_of_n({}, {}, 1, "改一下", n=2, root=tmp)
+    finally:
+        bon.br.run_single_refine = origin
+
+    chap = tmp / "data" / "chapters" / "refined" / "01.md"
+    check("择优成功", res.get("ok") is True, res.get("message"))
+    check("赢家是分高的 cand1", res.get("chosen") == "cand1", res.get("chosen"))
+    check("result.json 同时记了生成依据与采用基线",
+          bool(res.get("basis")) and bool(res.get("apply_basis")))
+    ok0, msg0 = bon.verify_apply_basis(1, chap, root=tmp)
+    check("刚生成时采用基线通过", ok0 is True, msg0)
+
+    from nf_api_domains import chapters as dom_ch
+    from nf_api_domains import project as dom_project
+    import nf_api
+
+    class H:
+        headers = {}
+
+    old_root = nf_api.ROOT
+    old_gui = dom_project._gui_only
+    nf_api.ROOT = tmp
+    dom_project._gui_only = lambda h, what: None
+    try:
+        # 正文还没被手改：可以改用另一版（cand2）
+        code0, payload0 = dom_ch.handle_chapters_candidates_apply(
+            H(), {"n": 1, "id": "cand2"})
+        check("正文未变时可改用另一版", code0 == 200 and payload0.get("ok"),
+              (code0, payload0))
+        before = chap.read_text(encoding="utf-8")
+        check("采用另一版后正文确实是 cand2", before == BAD_WORDS)
+        # 作者明确采用后，基线推进到 cand2：还在候选间切换是允许的
+        code1, payload1 = dom_ch.handle_chapters_candidates_apply(
+            H(), {"n": 1, "id": "cand1"})
+        check("仍可在三份候选间切换（基线已推进）",
+              code1 == 200 and payload1.get("ok"), (code1, payload1))
+        check("切换后正文是 cand1", chap.read_text(encoding="utf-8") == GOOD)
+        # 但作者随后手改正文：旧候选不能再覆盖
+        chap.write_text(GOOD + "\n作者手改", encoding="utf-8")
+        before_bad = chap.read_text(encoding="utf-8")
+        code2, payload2 = dom_ch.handle_chapters_candidates_apply(
+            H(), {"n": 1, "id": "cand2"})
+        check("作者手改后旧候选被拒（409）",
+              code2 == 409 and payload2.get("code") == "candidate_basis_stale",
+              (code2, payload2))
+        check("拒收时正文一个字没动",
+              chap.read_text(encoding="utf-8") == before_bad)
+    finally:
+        nf_api.ROOT = old_root
+        dom_project._gui_only = old_gui
+
+    # 旧格式没有采用基线：同样拒收，不拿“缺依据”当通过
+    result_p = tmp / "data" / "state" / "candidates" / "ch01" / "result.json"
+    raw = json.loads(result_p.read_text(encoding="utf-8"))
+    raw.pop("apply_basis", None)
+    result_p.write_text(json.dumps(raw, ensure_ascii=False, indent=2),
+                        encoding="utf-8")
+    ok2, msg2 = bon.verify_apply_basis(1, chap, root=tmp)
+    check("没有采用基线的旧候选 -> 拒收", ok2 is False and "基线" in msg2, msg2)
+
+
 def main():
     case_scoring_and_reasons()
     case_missing_data_is_neutral()
@@ -334,6 +412,7 @@ def main():
     case_apply_is_gui_only()
     case_structure_evidence()
     case_judge_evidence()
+    case_apply_basis_guard()
     print("\n" + "=" * 60)
     print("  通过 %d / 失败 %d" % (len(PASS), len(FAIL)))
     for f in FAIL:

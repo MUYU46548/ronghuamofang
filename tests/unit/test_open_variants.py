@@ -94,6 +94,12 @@ def main():
               [v["title"] for v in payload["variants"]])
         check("落盘", (tmp / "data" / "outline" / "open_variants.json").exists())
         check("load_variants 可读回", len(OV.load_variants(str(tmp))["variants"]) == 3)
+        basis = OV.load_variants(str(tmp)).get("basis") or {}
+        check("候选带依据封条（记录设定文件指纹）",
+              basis.get("schema") == 1
+              and any(r.get("resource_type") == "setting"
+                      for r in (basis.get("source_refs") or [])),
+              basis)
 
         # ---- 3. 三类失败 ----
         print("\n[3] 失败路径")
@@ -127,6 +133,33 @@ def main():
         check("load_chosen 返回正文", "第一人称自白" in OV.load_chosen(str(tmp)))
         check("clear_chosen 删除", OV.clear_chosen(str(tmp)) is True)
         check("clear 后为空", OV.load_chosen(str(tmp)) == "")
+
+        # ---- 4b. 依据封条 ----
+        print("\n[4b] 依据封条：资料变了/旧格式不能选")
+        setting_p = tmp / "data" / "setting" / "setting.json"
+        setting_saved = setting_p.read_text(encoding="utf-8")
+        setting_p.write_text(setting_saved.replace("周砚清", "周砚清（改）"),
+                             encoding="utf-8")
+        ok_bad, msg_bad, _ = OV.pick(1, root=str(tmp))
+        check("设定变了 -> pick 拒收旧方案",
+              not ok_bad and "依据已变化" in msg_bad, msg_bad)
+        check("拒收时没有留下 chosen 文件",
+              not (tmp / "data" / "outline" / "open_variant_chosen.md").exists())
+        setting_p.write_text(setting_saved, encoding="utf-8")
+
+        variants_p = tmp / "data" / "outline" / "open_variants.json"
+        saved_json = variants_p.read_text(encoding="utf-8")
+        raw = json.loads(saved_json)
+        raw.pop("basis", None)
+        variants_p.write_text(json.dumps(raw, ensure_ascii=False, indent=2),
+                              encoding="utf-8")
+        ok_old, msg_old, _ = OV.pick(1, root=str(tmp))
+        check("旧格式没有依据封条 -> pick 拒收",
+              not ok_old and "依据封条" in msg_old, msg_old)
+        variants_p.write_text(saved_json, encoding="utf-8")
+        ok_restore, msg_restore, _ = OV.pick(1, root=str(tmp))
+        check("资料恢复后可选定", ok_restore, msg_restore)
+        OV.clear_chosen(str(tmp))
 
         # ---- 5. GET 端点 ----
         print("\n[5] GET /outline/variants")
