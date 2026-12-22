@@ -54,6 +54,7 @@ import PlotGraph from "./PlotGraph.vue";
 import PlotBoard from "./PlotBoard.vue";
 import TruncatedPanel from "./TruncatedPanel.vue";
 import ForeshadowPanel from "./ForeshadowPanel.vue";
+import ChapterRecordsPanel from "./ChapterRecordsPanel.vue";
 import HandoffPanel from "./HandoffPanel.vue";
 import CompassPanel from "./CompassPanel.vue";
 import WritingPresetsPanel from "./WritingPresetsPanel.vue";
@@ -7524,6 +7525,8 @@ onUnmounted(() => {
       <TruncatedPanel @say="say" />
       <!-- 伏笔台账（2026-10-20）：从章大纲“悬念钩子”抽取，零额外 token -->
       <ForeshadowPanel @say="say" />
+      <!-- 章后记录（2026-12-22，12-13 报告卡 3）：作者确认的事件 / 章报告 / 状态变化 -->
+      <ChapterRecordsPanel :chapters="chapters" :initial-chapter="deskChapter" @say="say" />
       <!-- 交接稿（2026-10-20，v0.10）：换模型/换会话的可携带形态 -->
       <HandoffPanel @say="say" />
       </template>

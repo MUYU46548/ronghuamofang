@@ -247,6 +247,14 @@ FORBIDDEN_IN_AGENT_MODE = frozenset({
     # 与 /config/token_limit 完全同族（都是"别让 Agent 动自己的花销"）。
     # 读侧 GET /config/agent_spend 不拦（Agent 该知道还剩多少次）。
     "/config/agent_spend",
+    # 章后记录（2026-12-22，12-13 报告卡 3）：事件 / 章报告 / 状态变化是
+    # 作者读完后确认的账，不是模型能代签的产物；外部 Agent 能一条 POST 写入
+    # 就等于让模型的猜测直接成为系统输入。端点自身另要求 GUI 双因子；
+    # 读侧 GET /chapter_records 与 GET /chapter_records/entities 不拦。
+    "/chapter_records/events",
+    "/chapter_records/reports",
+    "/chapter_records/state-changes",
+    "/chapter_records/void",
 })
 
 # 人工来源的标记值（HTTP 头 / 环境变量通用）

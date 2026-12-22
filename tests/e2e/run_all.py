@@ -295,6 +295,14 @@ SUITES = {
         "browser": True,
         "env": {},
     },
+    # 2026-12-22：章后记录（自带 fixture 工作区 + nf_api + 静态站，不依赖四件套）。
+    "chapter-records": {
+        "script": "e2e_chapter_records.py",
+        "desc": "章后记录面板（事件 / 章报告版本链 / 状态变化 / 待复核 / 作废 / 界面保存 / 截图）",
+        "stack": False,
+        "browser": True,
+        "env": {},
+    },
 }
 
 # 默认端口：与各脚本历史默认值一致，便于对照旧文档

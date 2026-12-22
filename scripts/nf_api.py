@@ -202,6 +202,7 @@ try:
     from nf_api_domains import discuss as dom_discuss      # noqa: E402 (讨论落地协议)
     from nf_api_domains import discuss_thread as dom_thread  # noqa: E402 (讨论件 2026-11-03)
     from nf_api_domains import critique as dom_critique    # noqa: E402 (批评账 2026-12-22)
+    from nf_api_domains import chapter_records as dom_chapter_records  # noqa: E402 (章后记录 2026-12-22)
     from nf_api_domains import lookup_tools as dom_lookup     # noqa: E402 (资料工具 2026-11-03)
     from nf_api_domains import canon_qa as dom_canon_qa       # noqa: E402 (考据问答 2026-12-06)
     from nf_api_domains import rewrite_audit as dom_rw_audit  # noqa: E402 (改稿前后对比 2026-12-06)
@@ -3520,6 +3521,12 @@ class Handler(BaseHTTPRequestHandler):
         elif p == "/foreshadow/ledger":
             # 伏笔账本（卡 2，2026-12-22）：手动账目 + 证据锚点 + 超期清单，只读。
             self._send(*_dom(dom_runtime.handle_foreshadow_ledger(self)))
+        elif p == "/chapter_records":
+            # 章后记录（卡 3，2026-12-22）：有记录的章汇总，或 ?chapter=N 取单章明细。
+            self._send(*_dom(dom_chapter_records.handle_chapter_records(self)))
+        elif p == "/chapter_records/entities":
+            # 实体编号注册表（相关实体下拉/校验的唯一来源），只读。
+            self._send(*_dom(dom_chapter_records.handle_chapter_records_entities(self)))
         elif p == "/decompose/consent":
             self._send(*_dom(dom_runtime.handle_decompose_consent(self)))
         elif p == "/decompose/snippets":
@@ -4778,6 +4785,18 @@ class Handler(BaseHTTPRequestHandler):
             elif p == "/foreshadow/ledger/scope":
                 # 标记/取消一个范围（卷/篇/场景）已写完，供超期清单判定
                 self._send(*_dom(dom_runtime.handle_foreshadow_ledger_scope(self, body)))
+            elif p == "/chapter_records/events":
+                # 作者确认后保存章后事件（证据锚点 + 相关实体编号）
+                self._send(*_dom(dom_chapter_records.handle_chapter_records_event(self, body)))
+            elif p == "/chapter_records/reports":
+                # 作者确认后保存章报告（版本号/上一版编号服务端生成）
+                self._send(*_dom(dom_chapter_records.handle_chapter_records_report(self, body)))
+            elif p == "/chapter_records/state-changes":
+                # 作者确认后保存状态变化（心理 / 物品归属 / 人物关系）
+                self._send(*_dom(dom_chapter_records.handle_chapter_records_state_change(self, body)))
+            elif p == "/chapter_records/void":
+                # 作废一条章后记录（必须写原因，不改原记录）
+                self._send(*_dom(dom_chapter_records.handle_chapter_records_void(self, body)))
             elif p == "/consistency/baseline":
                 # 存对比起点（只写 data/state/consistency_baseline.json，旧文件先备份）
                 self._send(*_dom(dom_runtime.handle_consistency_baseline(self, body)))
