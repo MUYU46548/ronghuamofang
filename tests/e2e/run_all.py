@@ -319,6 +319,14 @@ SUITES = {
         "browser": True,
         "env": {},
     },
+    # 2026-12-22：关系图卡 8（复用既有关系编辑器夹具：d3-force / 曲线直线 / 双向箭头 / 位置持久化）。
+    "relation-card8": {
+        "script": "e2e_relation_card8.py",
+        "desc": "关系图卡 8（复用 RoleGraph / 8 类关系 / 曲线直线 / 双向箭头 / 位置持久化 / 隐藏不动位）",
+        "stack": False,
+        "browser": True,
+        "env": {},
+    },
 }
 
 # 默认端口：与各脚本历史默认值一致，便于对照旧文档

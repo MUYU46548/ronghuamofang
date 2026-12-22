@@ -74,6 +74,63 @@ let inflightSave = null;
 // ---------- P3 新状态 ----------
 const curChapter = ref(null);           // null = 全部
 const showLabels = ref(true);
+// 连线样式 / 双向箭头（2026-12-22，12-13 报告卡 8）：显示偏好，默认保持旧行为
+const linkStyle = ref(localStorage.getItem("mofang_rg_link_style") === "straight"
+  ? "straight" : "curve");
+const arrowBoth = ref(localStorage.getItem("mofang_rg_arrow_both") === "1");
+// 节点位置按世界观（书名）持久化：重开关系图不乱；隐藏关系不改其他节点位置
+const posKey = computed(() => "mofang_rg_positions::"
+  + (String(props.bookTitle || "").trim() || "__default__"));
+
+function loadSavedPositions() {
+  const out = new Map();
+  try {
+    const raw = JSON.parse(localStorage.getItem(posKey.value) || "{}");
+    for (const [k, v] of Object.entries(raw || {})) {
+      if (Array.isArray(v) && v.length === 2
+          && Number.isFinite(Number(v[0])) && Number.isFinite(Number(v[1]))) {
+        out.set(k, { x: Number(v[0]), y: Number(v[1]) });
+      }
+    }
+  } catch { /* 坏缓存当作没有 */ }
+  return out;
+}
+
+function savePositions() {
+  if (!sim) return;
+  try {
+    const out = {};
+    for (const n of sim.nodes()) {
+      if (Number.isFinite(n.x) && Number.isFinite(n.y)) {
+        out[n.key] = [Math.round(n.x * 10) / 10, Math.round(n.y * 10) / 10];
+      }
+    }
+    localStorage.setItem(posKey.value, JSON.stringify(out));
+  } catch { /* 存不下不影响当前图 */ }
+}
+
+function toggleLinkStyle() {
+  linkStyle.value = linkStyle.value === "straight" ? "curve" : "straight";
+  try { localStorage.setItem("mofang_rg_link_style", linkStyle.value); } catch { /* 忽略 */ }
+  paintFrame();
+}
+
+function arrowAttrs() {
+  const url = (d) => `url(#rg-arw-${relationTypeOf(d.type).key})`;
+  return {
+    end: (d) => (d.dir === "one" || arrowBoth.value ? url(d) : null),
+    start: (d) => (arrowBoth.value && d.dir !== "one" ? url(d) : null),
+  };
+}
+
+function toggleArrowBoth() {
+  arrowBoth.value = !arrowBoth.value;
+  try { localStorage.setItem("mofang_rg_arrow_both", arrowBoth.value ? "1" : "0"); } catch { /* 忽略 */ }
+  if (linkSel) {
+    const a = arrowAttrs();
+    linkSel.attr("marker-end", (d) => a.end(d)).attr("marker-start", (d) => a.start(d));
+  }
+}
 const searchQ = ref("");
 const searchFocused = ref(false);
 const searchInput = ref(null);
@@ -1320,6 +1377,10 @@ function linkPath(d) {
   const cx = (x1 + x2) / 2 + nx * off;
   const cy = (y1 + y2) / 2 + ny * off;
   d._cx = cx; d._cy = cy;
+  if (linkStyle.value === "straight") {
+    return "M " + (x1 + nx * off) + " " + (y1 + ny * off)
+      + " L " + (x2 + nx * off) + " " + (y2 + ny * off);
+  }
   return "M " + x1 + " " + y1 + " Q " + cx + " " + cy + " " + x2 + " " + y2;
 }
 
@@ -1465,6 +1526,7 @@ function build(opts = {}) {
   }
   const oldZoom = (keepView && zoomBeh) ? zoomTransform(host) : null;
   if (sim) { sim.stop(); sim = null; }
+  const savedPositions = loadSavedPositions();
 
   const data = graph.value;
   const w = Math.max(560, wrap.value?.clientWidth || 900);
@@ -1485,6 +1547,10 @@ function build(opts = {}) {
     const nn = { ...n, r: rScale(n.total) * shrink };
     const p = oldPositions.get(n.key);
     if (p) { nn.x = p.x; nn.y = p.y; nn.fx = p.fx; nn.fy = p.fy; }
+    else {
+      const sp = savedPositions.get(n.key);
+      if (sp) { nn.x = sp.x; nn.y = sp.y; nn.fx = sp.x; nn.fy = sp.y; }
+    }
     return nn;
   });
   linkCopy = data.links.map((l) => ({ ...l }));
@@ -1528,6 +1594,7 @@ function build(opts = {}) {
   svg.on("dblclick.zoom", null);
   if (oldZoom) svg.call(zoomBeh.transform, oldZoom);
 
+  const arrowA = arrowAttrs();
   linkSel = gLinks
     .selectAll("path.rg-link")
     .data(linkCopy)
@@ -1542,8 +1609,8 @@ function build(opts = {}) {
     .attr("stroke-linecap", "round")
     .attr("opacity", 0.55)
     .attr("stroke-dasharray", (d) => (typeof d.strength === "number" && d.strength < 0 ? "5 4" : null))
-    .attr("marker-end", (d) => (d.dir === "one"
-      ? `url(#rg-arw-${relationTypeOf(d.type).key})` : null))
+    .attr("marker-end", (d) => arrowA.end(d))
+    .attr("marker-start", (d) => arrowA.start(d))
     .style("pointer-events", "none");
 
   linkSel.append("title").text((d) => linkTitle(d));
@@ -1625,6 +1692,7 @@ function build(opts = {}) {
     })
     .on("end", (ev, d) => {
       if (!ev.active) sim.alphaTarget(0);
+      savePositions();
     });
   nodeSel.call(dragBeh);
 
@@ -1653,7 +1721,11 @@ function build(opts = {}) {
     .force("y", forceY(h / 2).strength(0.095))
     .alphaDecay(0.035)
     .on("tick", paintFrame)
-    .on("end", () => { if (!teardown && !userInteracted) fitToContent(); });
+    .on("end", () => {
+      if (teardown) return;
+      savePositions();
+      if (!userInteracted) fitToContent();
+    });
 
   sim.stop();
   if (settle) {
@@ -1663,6 +1735,7 @@ function build(opts = {}) {
     sim.tick();
   }
   paintFrame();
+  savePositions();
   if (!keepView) fitToContent();
   applyHighlight();
 }
@@ -1845,6 +1918,14 @@ const levelLegend = [
       <button class="mini rg-label-toggle" :class="{ on: showLabels }" type="button"
               :aria-pressed="showLabels" @click="showLabels = !showLabels"
               title="显示 / 隐藏关系线旁的名称">关系名</button>
+      <button class="mini rg-link-style" :class="{ on: linkStyle === 'straight' }" type="button"
+              data-cl="rg-link-style" :aria-pressed="linkStyle === 'straight'"
+              @click="toggleLinkStyle" title="关系线在曲线与直线之间切换">
+        {{ linkStyle === "straight" ? "连线：直线" : "连线：曲线" }}
+      </button>
+      <button class="mini rg-arrow-both" :class="{ on: arrowBoth }" type="button"
+              data-cl="rg-arrow-both" :aria-pressed="arrowBoth"
+              @click="toggleArrowBoth" title="对称关系两端都画箭头">双向箭头</button>
       <span class="rg-export-group">
         <button class="mini rg-export-svg" type="button" @click="exportSvg" title="导出当前关系图为 SVG">SVG</button>
         <button class="mini rg-export-png" type="button" @click="exportPng" title="导出当前关系图为 PNG">PNG</button>
