@@ -133,7 +133,8 @@ def _world_kind(entry: Any, bucket: str = "") -> str:
 
 
 def _add(entities: List[Dict[str, Any]], seen: Dict[str, str],
-         errors: List[str], kind: str, name: str, raw_id: str = "") -> None:
+         errors: List[str], kind: str, name: str, raw_id: str = "",
+         raw: Any = None, raw_map: Optional[Dict[str, Any]] = None) -> None:
     name = str(name or "").strip()
     if not name:
         return
@@ -152,13 +153,20 @@ def _add(entities: List[Dict[str, Any]], seen: Dict[str, str],
         "kind_label": KIND_LABELS.get(kind, kind),
         "name": name,
     })
+    if raw_map is not None:
+        raw_map[eid] = raw
 
 
-def load_registry(root: str | Path = ".") -> Dict[str, Any]:
-    """只读枚举当前实体。返回 {exists, entities, errors, counts, sources}。"""
+def load_registry(root: str | Path = ".", include_raw: bool = False) -> Dict[str, Any]:
+    """只读枚举当前实体。返回 {exists, entities, errors, counts, sources}。
+
+    ``include_raw=True`` 时另给 ``raw_by_id``（仅供上下文组装等内部消费者拿原始资料；
+    公开的 /chapter_records/entities 不传这个开关，避免把内部字段一起暴露）。
+    """
     rootp = Path(root)
     sp = setting_path(rootp)
     entities: List[Dict[str, Any]] = []
+    raw_map: Optional[Dict[str, Any]] = {} if include_raw else None
     seen: Dict[str, str] = {}
     errors: List[str] = []
     sources: List[str] = []
@@ -175,7 +183,8 @@ def load_registry(root: str | Path = ".") -> Dict[str, Any]:
             errors.append("设定集读不出来（%s）；没有猜实体" % str(e)[:120])
             data = {}
         for entry in (data.get("characters") or []) if isinstance(data.get("characters"), list) else []:
-            _add(entities, seen, errors, "character", _entry_name(entry), _entry_raw_id(entry))
+            _add(entities, seen, errors, "character", _entry_name(entry),
+                 _entry_raw_id(entry), raw=entry, raw_map=raw_map)
 
         world = data.get("world")
         if isinstance(world, dict):
@@ -189,16 +198,18 @@ def load_registry(root: str | Path = ".") -> Dict[str, Any]:
                 if not isinstance(items, list):
                     continue
                 for entry in items:
-                    _add(entities, seen, errors, kind, _entry_name(entry), _entry_raw_id(entry))
+                    _add(entities, seen, errors, kind, _entry_name(entry),
+                         _entry_raw_id(entry), raw=entry, raw_map=raw_map)
         elif isinstance(world, list):
             for entry in world:
                 _add(entities, seen, errors, _world_kind(entry), _entry_name(entry),
-                     _entry_raw_id(entry))
+                     _entry_raw_id(entry), raw=entry, raw_map=raw_map)
         for key in ("rules",):
             items = data.get(key)
             if isinstance(items, list):
                 for entry in items:
-                    _add(entities, seen, errors, "rule", _entry_name(entry), _entry_raw_id(entry))
+                    _add(entities, seen, errors, "rule", _entry_name(entry),
+                         _entry_raw_id(entry), raw=entry, raw_map=raw_map)
 
     rp = rootp / WORLD_RULES_REL
     if rp.is_file():
@@ -214,7 +225,8 @@ def load_registry(root: str | Path = ".") -> Dict[str, Any]:
                     name = _entry_name(entry)
                     if name:
                         n += 1
-                        _add(entities, seen, errors, "rule", name, _entry_raw_id(entry))
+                        _add(entities, seen, errors, "rule", name,
+                             _entry_raw_id(entry), raw=entry, raw_map=raw_map)
                 if n:
                     sources.append(WORLD_RULES_REL)
         except Exception as e:                                 # noqa: BLE001
@@ -224,13 +236,16 @@ def load_registry(root: str | Path = ".") -> Dict[str, Any]:
     counts: Dict[str, int] = {}
     for e in entities:
         counts[e["kind"]] = counts.get(e["kind"], 0) + 1
-    return {
+    out = {
         "exists": exists or bool(entities),
         "entities": entities,
         "errors": errors,
         "counts": counts,
         "sources": sources,
     }
+    if include_raw:
+        out["raw_by_id"] = raw_map or {}
+    return out
 
 
 def valid_ids(root: str | Path = ".") -> Dict[str, Dict[str, Any]]:
