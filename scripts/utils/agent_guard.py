@@ -261,6 +261,12 @@ FORBIDDEN_IN_AGENT_MODE = frozenset({
     "/world_rule_cards/draft",
     "/world_rule_cards/confirm",
     "/world_rule_cards/discard",
+    # 分层状态卡（2026-12-23，12-13 报告卡 5 接线）：规划卡 / 分卷状态卡 / 章段映射
+    # 是作者对“这一段写什么状态”的确认，外部 Agent 不能替作者写入；端点自身另要求
+    # GUI 双因子。读侧 GET /layered_cards 不拦。
+    "/layered_cards/planning",
+    "/layered_cards/entity_state",
+    "/layered_cards/chapter_scope",
 })
 
 # 人工来源的标记值（HTTP 头 / 环境变量通用）

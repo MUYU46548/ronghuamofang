@@ -57,6 +57,7 @@ import ForeshadowPanel from "./ForeshadowPanel.vue";
 import ChapterRecordsPanel from "./ChapterRecordsPanel.vue";
 import VolumeHealthPanel from "./VolumeHealthPanel.vue";
 import WorldRuleCardsPanel from "./WorldRuleCardsPanel.vue";
+import LayeredCardsPanel from "./LayeredCardsPanel.vue";
 import HandoffPanel from "./HandoffPanel.vue";
 import CompassPanel from "./CompassPanel.vue";
 import WritingPresetsPanel from "./WritingPresetsPanel.vue";
@@ -7533,6 +7534,8 @@ onUnmounted(() => {
       <VolumeHealthPanel />
       <!-- 世界规则卡（2026-12-22，12-13 报告卡 7）：草稿待作者确认，确认后才进写作上下文 -->
       <WorldRuleCardsPanel @say="say" />
+      <!-- 分层状态卡（2026-12-23，第十二批接线）：规划卡 / 分卷状态卡 / 章段映射 -->
+      <LayeredCardsPanel :chapters="chapters" @say="say" />
       <!-- 交接稿（2026-10-20，v0.10）：换模型/换会话的可携带形态 -->
       <HandoffPanel @say="say" />
       </template>

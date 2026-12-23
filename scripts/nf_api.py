@@ -205,6 +205,7 @@ try:
     from nf_api_domains import chapter_records as dom_chapter_records  # noqa: E402 (章后记录 2026-12-22)
     from nf_api_domains import volume_health as dom_volume_health  # noqa: E402 (开卷前体检 2026-12-22)
     from nf_api_domains import rule_cards as dom_rule_cards  # noqa: E402 (世界规则卡 2026-12-22)
+    from nf_api_domains import layered_cards as dom_layered_cards  # noqa: E402 (分层状态卡 2026-12-23)
     from nf_api_domains import lookup_tools as dom_lookup     # noqa: E402 (资料工具 2026-11-03)
     from nf_api_domains import canon_qa as dom_canon_qa       # noqa: E402 (考据问答 2026-12-06)
     from nf_api_domains import rewrite_audit as dom_rw_audit  # noqa: E402 (改稿前后对比 2026-12-06)
@@ -3535,6 +3536,9 @@ class Handler(BaseHTTPRequestHandler):
         elif p == "/world_rule_cards":
             # 世界规则卡（卡 7，2026-12-22）：只读；确认前的草稿不进写作上下文。
             self._send(*_dom(dom_rule_cards.handle_world_rule_cards(self)))
+        elif p == "/layered_cards":
+            # 分层状态卡（卡 5，2026-12-23 接线）：只读；规划卡/分卷状态卡/章段映射。
+            self._send(*_dom(dom_layered_cards.handle_layered_cards(self)))
         elif p == "/decompose/consent":
             self._send(*_dom(dom_runtime.handle_decompose_consent(self)))
         elif p == "/decompose/snippets":
@@ -4814,6 +4818,15 @@ class Handler(BaseHTTPRequestHandler):
             elif p == "/world_rule_cards/discard":
                 # 放弃一条规则草稿
                 self._send(*_dom(dom_rule_cards.handle_world_rule_cards_discard(self, body)))
+            elif p == "/layered_cards/planning":
+                # 作者确认后保存卷/篇/场景规划卡
+                self._send(*_dom(dom_layered_cards.handle_layered_cards_planning(self, body)))
+            elif p == "/layered_cards/entity_state":
+                # 作者确认后保存角色/势力分卷状态卡
+                self._send(*_dom(dom_layered_cards.handle_layered_cards_entity_state(self, body)))
+            elif p == "/layered_cards/chapter_scope":
+                # 作者确认后设置某章的当前段（卷/篇/场景 + 参与实体）
+                self._send(*_dom(dom_layered_cards.handle_layered_cards_chapter_scope(self, body)))
             elif p == "/consistency/baseline":
                 # 存对比起点（只写 data/state/consistency_baseline.json，旧文件先备份）
                 self._send(*_dom(dom_runtime.handle_consistency_baseline(self, body)))

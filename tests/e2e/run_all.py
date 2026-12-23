@@ -319,6 +319,14 @@ SUITES = {
         "browser": True,
         "env": {},
     },
+    # 2026-12-23：分层状态卡（自带 fixture 工作区 + nf_api + 静态站，不依赖四件套）。
+    "layered-cards": {
+        "script": "e2e_layered_cards.py",
+        "desc": "分层状态卡面板（卷→篇→场景规划卡 / 分卷状态卡 / 章段映射 / 刷新保留 / 截图）",
+        "stack": False,
+        "browser": True,
+        "env": {},
+    },
     # 2026-12-22：关系图卡 8（复用既有关系编辑器夹具：d3-force / 曲线直线 / 双向箭头 / 位置持久化）。
     "relation-card8": {
         "script": "e2e_relation_card8.py",
