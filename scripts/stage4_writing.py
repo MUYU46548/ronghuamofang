@@ -912,6 +912,52 @@ def _write_setting_excerpt(n, setting_path, character_cards, world_context):
     return out.resolve(), raw_len, len(text)
 
 
+def _writing_context_block(n):
+    """白名单写作上下文（12-13 报告卡 5 组装器）——只补旧注入块没有的段。
+
+    2026-12-23 接线：stage4 现在会把 `utils.writing_context.build_context()`
+    组装的**规划卡 / 分卷状态卡 / 故事事实 / 已确认世界规则卡 / 伏笔账本**送进
+    任务书，并把“实际送入模型的内容清单”写到
+    `data/state/context/chNN_manifest.json`。
+
+    为什么传 `include_profiles=False, include_preceding=False`：
+    - 实体档案与地点/势力/物品条目已由既有 `character_cards` / `world_context` 注入；
+    - 上一章正文已由 `prev_tail` 注入；
+    同一份料喂两遍就是白烧输入 token，这里只补旧块没有的段（规划/分卷状态/事实/
+    已确认规则卡/伏笔账本）。整段替换旧上下文注入是另一项接线决策，本轮不改。
+
+    任何读取失败都不阻断写作：打印原因后返回空串，旧块照常生成。
+    """
+    try:
+        from utils import writing_context as _wc
+        res = _wc.build_context(
+            ".", n, include_profiles=False, include_preceding=False)
+    except Exception as e:                                      # noqa: BLE001
+        print("[stage4] ⚠ 写作上下文白名单组装失败（本章退回旧上下文块）: "
+              "%s: %s" % (type(e).__name__, str(e)[:160]))
+        return "", None, []
+    block = str(res.get("block") or "")
+    manifest = res.get("manifest") or {}
+    notes = list(res.get("notes") or [])
+    manifest_rel = CONTEXT_DIR / ("ch%02d_manifest.json" % n)
+    try:
+        if manifest:
+            payload = dict(manifest)
+            if notes:
+                payload["notes"] = notes
+            write_text(manifest_rel,
+                       json.dumps(payload, ensure_ascii=False, indent=2) + "\n")
+    except Exception as e:                                      # noqa: BLE001
+        print("[stage4] ⚠ 写作上下文清单落盘失败（任务书仍带白名单块）: "
+              "%s: %s" % (type(e).__name__, str(e)[:160]))
+    if block:
+        fields = manifest.get("fields") or []
+        print("[stage4] 第%d章白名单上下文：%d 字段 / %d 字（规划卡/分卷状态/事实/"
+              "已确认规则/伏笔账本）→ %s"
+              % (n, len(fields), len(block), manifest_rel.as_posix()))
+    return block, manifest, notes
+
+
 def build_chapter_task(cfg, proj, n, outline_path, setting_path, rolling_path, prev_tail):
     target = cfg.get("chapter", {}).get("target_words", [4000, 7200])
     tail_section = "\n\n".join(prev_tail) if prev_tail else "（无上一章，本章为开篇）"
@@ -1144,6 +1190,9 @@ def build_chapter_task(cfg, proj, n, outline_path, setting_path, rolling_path, p
               f"{type(e).__name__}: {e}")
         discussion_block = ""
 
+    # 写作上下文白名单（2026-12-23 接线，卡 5）：只补旧块没有的段；失败不阻断。
+    writing_context_block, _wc_manifest, _wc_notes = _writing_context_block(n)
+
     _, body = load_template("stage4_writing.md", {
         "n": n,
         "discussion_block": discussion_block,
@@ -1168,7 +1217,10 @@ def build_chapter_task(cfg, proj, n, outline_path, setting_path, rolling_path, p
         # 为什么不新开一个模板占位：改 `prompts/stage4_writing.md` 的 body 要过
         # 前缀缓存那道纪律（见 docs/agents/prompt-prefix.md），而这里加一段
         # 不影响 system 前缀 —— 拼进已有变量是零风险的做法。
-        "writing_rules": (_world_rules_block()
+        # 白名单块排在旧规则块之前：规划卡/分卷状态/事实/已确认规则卡/伏笔账本
+        # 属于“本章要写的事”，先读；旧规则块（违禁词表）照常保留。
+        "writing_rules": (writing_context_block
+                          + _world_rules_block()
                           + _writing_rules_block()
                           + _facts_block()
                           + _writing_skills_block("write")

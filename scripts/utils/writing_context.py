@@ -6,7 +6,8 @@
 - 当前段的规划卡（卷 / 篇 / 场景）：`premise`、`major_conflict`、
   `key_turning_points`、`start_state`、`end_state`，篇/场景另有 `continuity_notes`；
 - 参与本段的实体资料：白名单化的实体档案（见 `ENTITY_PROFILE_FIELDS`）+
-  该实体在**当前卷**的分卷状态卡，只取状态卡字段；
+  该实体在**当前卷**的分卷状态卡，只取状态卡字段；调用方已有实体档案块时
+  可传 `include_profiles=False`，只带分卷状态卡（实体名/类别仍随状态卡输出并记入清单）；
 - 这些参与实体在**本章之前**的事实（来自 `story_state` 的死亡 / 失去物品 / 持有物品，
   按实体名筛选；`unknown_name` / `act` / `time` 不进）；
 - 当前卷未收回的伏笔 + 所有超期伏笔，只取 `title` / `content`；
@@ -41,8 +42,11 @@ manifest 的 `item_id` 只是清单的内部定位，不进 `block`。
   foreshadow_ledger / 章节正文，全部只读）；
 - 参与实体优先取参数/`chapter_scopes.participants`；都没有时从本章大纲按实体名匹配
   （只认 character/location/faction/item，不猜规则/概念）；
-- 本模块本身还不替换 stage4 的任务书；它是可供后续写作/界面直接消费的白名单存档。
-  当前段的卷/篇/场景可在 `layered_cards.chapter_scopes` 里显式指定，或由调用参数传入。
+- 本模块是可供写作/界面直接消费的白名单组装器（stage4 已在任务书里消费它的
+  段，见 `stage4_writing._writing_context_block`）；当前段的卷/篇/场景可在
+  `layered_cards.chapter_scopes` 里显式指定，或由调用参数传入。
+  stage4 传 `include_profiles=False, include_preceding=False`：实体档案与上一章
+  衔接由既有 `character_cards` / `world_context` / `prev_tail` 提供，避免同一份料喂两遍。
 """
 from __future__ import annotations
 
@@ -575,8 +579,14 @@ def _render_block(result: Dict[str, Any]) -> str:
 
 def build_context(root: str | Path = ".", chapter: Any = None, *,
                   volume: Any = None, part: Any = None, scene: Any = None,
-                  participants: Any = None, include_preceding: bool = True) -> Dict[str, Any]:
-    """按白名单组装一个章段的写作上下文 + 实际送出清单。只读、零模型。"""
+                  participants: Any = None, include_preceding: bool = True,
+                  include_profiles: bool = True) -> Dict[str, Any]:
+    """按白名单组装一个章段的写作上下文 + 实际送出清单。只读、零模型。
+
+    `include_profiles=False`（2026-12-23 接线）：不输出实体档案字段，只输出
+    参与实体的分卷状态卡（没有状态卡的实体整个不出现）；状态卡标题需要的
+    `name` / `type` 仍记在 `entity.profile` 清单行里，清单与块保持一一对应。
+    """
     n = _parse_chapter(chapter)
     rootp = Path(root)
     cards = lc.load_cards(rootp)
@@ -641,15 +651,27 @@ def build_context(root: str | Path = ".", chapter: Any = None, *,
             continue
         raw = raw_by_id.get(pid)
         profile = _profile_from_entry(ent, raw)
-        p_ctx = _put_filtered(profile, "entity.profile", ENTITY_PROFILE_FIELDS, pid, rows)
-        ent_ctx: Dict[str, Any] = {"profile": p_ctx}
         card = vol_map.get(pid) if isinstance(vol_map, dict) else None
-        if isinstance(card, dict):
-            vs = _put_filtered(card, "entity.volume_state",
-                               tuple(lc.STATE_CARD_FIELDS), pid, rows)
+        if include_profiles:
+            p_ctx = _put_filtered(profile, "entity.profile",
+                                  ENTITY_PROFILE_FIELDS, pid, rows)
+            ent_ctx: Dict[str, Any] = {"profile": p_ctx}
+            if isinstance(card, dict):
+                vs = _put_filtered(card, "entity.volume_state",
+                                   tuple(lc.STATE_CARD_FIELDS), pid, rows)
+                if vs:
+                    ent_ctx["volume_state"] = vs
+            entities_ctx.append(ent_ctx)
+        else:
+            vs = (_put_filtered(card, "entity.volume_state",
+                                tuple(lc.STATE_CARD_FIELDS), pid, rows)
+                  if isinstance(card, dict) else {})
             if vs:
-                ent_ctx["volume_state"] = vs
-        entities_ctx.append(ent_ctx)
+                # 只带状态卡时，块里仍需要实体名/类别作标题；它们是白名单字段，
+                # 一并记进清单，避免“实际送了但清单没有”。
+                p_ctx = _put_filtered(profile, "entity.profile",
+                                      ("name", "type"), pid, rows)
+                entities_ctx.append({"profile": p_ctx, "volume_state": vs})
 
     facts = _facts_for(rootp, n, plist, reg_by_id)
     for i, f in enumerate(facts):
@@ -710,6 +732,10 @@ def build_context(root: str | Path = ".", chapter: Any = None, *,
         "chapter": n,
         "scope": scope,
         "participants": plist,
+        "options": {
+            "include_profiles": bool(include_profiles),
+            "include_preceding": bool(include_preceding),
+        },
         "whitelist": {k: list(v) for k, v in WHITELIST.items()},
         "fields": rows,
         "violations": violations,
