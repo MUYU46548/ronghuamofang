@@ -5741,6 +5741,18 @@ const chapterView = ref(localStorage.getItem(CHAPTER_VIEW_KEY) || "desk");
 // 2026-11-08：从某一章直接进审阅台（此前只能从章节页右上角那个小按钮进，
 // 用户反馈“根本找不到”）。这里带上章号，打开后中栏就是这一章。
 const deskChapter = ref(1);
+const chapterRecordsRef = ref(null);
+
+// 章后检查 → 章后记录：只带草稿（prefill），不保存、不自动入账。
+function carryToChapterRecords(payload) {
+  const rr = chapterRecordsRef.value;
+  if (!rr || typeof rr.prefill !== "function") {
+    say("找不到“章后记录”面板：请先在章节列表里往下滚到“章后记录”。");
+    return;
+  }
+  rr.prefill(payload || {});
+  say("已带到章后记录草稿；核对后再点“确认并保存”");
+}
 function openDesk(chapter) {
   deskChapter.value = Number(chapter) || 1;
   switchTab("chapters");
@@ -7551,7 +7563,8 @@ onUnmounted(() => {
       <!-- 伏笔账本（2026-12-23，12-13 报告卡 2）：证据锚定 / 状态切换 / 作废 / 超期 -->
       <ForeshadowLedgerPanel @say="say" />
       <!-- 章后记录（2026-12-22，12-13 报告卡 3）：作者确认的事件 / 章报告 / 状态变化 -->
-      <ChapterRecordsPanel :chapters="chapters" :initial-chapter="deskChapter" @say="say" />
+      <ChapterRecordsPanel ref="chapterRecordsRef" :chapters="chapters"
+                           :initial-chapter="deskChapter" @say="say" />
       <!-- 开卷前体检（2026-12-22，12-13 报告卡 6）：只读；只列出有问题的参与实体 -->
       <VolumeHealthPanel />
       <!-- 世界规则卡（2026-12-22，12-13 报告卡 7）：草稿待作者确认，确认后才进写作上下文 -->
@@ -7559,7 +7572,7 @@ onUnmounted(() => {
       <!-- 分层状态卡（2026-12-23，第十二批接线）：规划卡 / 分卷状态卡 / 章段映射 -->
       <LayeredCardsPanel :chapters="chapters" @say="say" />
       <!-- 章后检查（2026-12-23，第十三批接线）：固定版本四类只读检查；结果只供阅读 -->
-      <ChapterCheckPanel :chapters="chapters" @say="say" />
+      <ChapterCheckPanel :chapters="chapters" @say="say" @carry="carryToChapterRecords" />
       <!-- 交接稿（2026-10-20，v0.10）：换模型/换会话的可携带形态 -->
       <HandoffPanel @say="say" />
       </template>

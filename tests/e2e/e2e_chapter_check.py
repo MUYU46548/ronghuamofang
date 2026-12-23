@@ -325,9 +325,29 @@ def main():
                   rtext.count("这一类没有疑点") == 2, rtext[-300:])
             check("假模型没有返回心理状态建议（结果不虚构）",
                   page.locator('[data-cl="cc-suggestion"]').count() == 0)
-            check("结果区写明只读、不入账",
-                  "是否入账请到“章后记录”里另行记录" in rtext)
+            check("结果区写明只读、要点确认才入账",
+                  "只读" in rtext and "确认并保存" in rtext and "才入账" in rtext)
             panel.screenshot(path=str(OUT / "after_panel_result_1280.png"))
+
+            print("\n[2b] 带去章后记录：只填草稿、不自动保存")
+            check("每条疑点都有“带去章后记录”按钮",
+                  page.locator('[data-cl="cc-carry-finding"]').count() == findings.count(),
+                  page.locator('[data-cl="cc-carry-finding"]').count())
+            page.locator('[data-cl="cc-carry-finding"]').first.click()
+            page.wait_for_selector('[data-cl="cr-draft-hint"]', timeout=10000)
+            page.wait_for_timeout(300)
+            hint = page.locator('[data-cl="cr-draft-hint"]').inner_text()
+            issues_val = page.locator('[data-cl="cr-report-issues"]').input_value()
+            quote_val = page.locator('[data-cl="cr-report-quote"]').input_value()
+            check("带来后出现草稿提示，写明还没有入账",
+                  "草稿" in hint and "还没有入账" in hint, hint)
+            check("章报告草稿预填了疑点说明与原文引文",
+                  len(issues_val.strip()) > 0 and "第一章" in quote_val,
+                  (issues_val[:80], quote_val[:80]))
+            check("只填表单、没有自动保存新记录",
+                  page.locator('[data-cl="cr-record"]').count() == 0)
+            page.locator('[data-cl="chapter-records"]').screenshot(
+                path=str(OUT / "after_records_draft_1280.png"))
 
             print("\n[3] 只读：状态/正文/设定原字节不变")
             after = {rel: _hash(tmp / rel) for rel in watched}

@@ -14,7 +14,7 @@ import { postJSON } from "./guiApi.js";
 const props = defineProps({
   chapters: { type: Array, default: () => [] },
 });
-const emit = defineEmits(["say"]);
+const emit = defineEmits(["say", "carry"]);
 
 const TYPES = [
   { key: "world_rules", label: "世界规则",
@@ -96,6 +96,30 @@ function recordLabel(kind, rec) {
   }
   return ch + " · " + (rec.item_name || rec.item_id || "物品") + "："
     + (rec.from_owner_name || "无主") + " → " + (rec.to_owner_name || "无主");
+}
+
+// 只把结果带到章后记录草稿：不保存、不调接口、不自动入账（作者要自己点确认保存）。
+function carryFinding(f) {
+  if (!result.value) return;
+  emit("carry", {
+    type: "report",
+    chapter: result.value.chapter || chapter.value,
+    issue: String((f && f.message) || "").trim(),
+    quote: String((f && f.quote) || ""),
+  });
+}
+
+function carrySuggestion() {
+  if (!result.value || !suggestion.value) return;
+  emit("carry", {
+    type: "state_change",
+    kind: "mental",
+    chapter: result.value.chapter || chapter.value,
+    subject_id: suggestion.value.character_id || "",
+    from: "",
+    to: suggestion.value.state || "",
+    quote: String(suggestion.value.quote || ""),
+  });
 }
 
 function resetSelectionAndResult() {
@@ -363,6 +387,11 @@ defineExpose({ loadOptions });
             <div class="meta mt-1" :title="f.quote || ''">
               引文（位置 {{ f.start }}）：{{ f.quote }}
             </div>
+            <div class="mt-2">
+              <UiButton data-cl="cc-carry-finding" :disabled="running"
+                        title="把这条疑点带到章后记录的“章报告 · 遗留问题”草稿里；不会自动保存，要你在章后记录里确认"
+                        @click="carryFinding(f)">带去章后记录</UiButton>
+            </div>
           </div>
         </div>
         <div v-else class="meta">这一类没有疑点。</div>
@@ -378,10 +407,16 @@ defineExpose({ loadOptions });
         <div class="meta mt-1" :title="suggestion.quote || ''">
           引文（位置 {{ suggestion.start }}）：{{ suggestion.quote }}
         </div>
+        <div class="mt-2">
+          <UiButton data-cl="cc-carry-suggestion" :disabled="running"
+                    title="带到章后记录的“状态变化”草稿里（人物已选好，新状态和引文已填）；不会自动保存"
+                    @click="carrySuggestion()">带去记状态变化</UiButton>
+        </div>
       </div>
 
       <div class="meta mt-2">
-        只读：没有修改正文、设定或章后记录；是否入账请到“章后记录”里另行记录。
+        只读：没有修改正文、设定或章后记录。点疑点旁的“带去章后记录”只会填好章后记录的草稿，
+        仍要你核对并点“确认并保存”才入账。
       </div>
     </div>
 

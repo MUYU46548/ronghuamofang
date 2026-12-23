@@ -8,7 +8,7 @@
  * 本面板只做“作者确认后保存”的入口：没有模型调用、没有候选生成、没有直接改文件的路径。
  * 保存后记录只读；要撤销只能在记录上作废并写原因（原记录保留）。
  */
-import { computed, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onMounted, ref, watch } from "vue";
 import UiBadge from "./components/ui/UiBadge.vue";
 import UiButton from "./components/ui/UiButton.vue";
 import UiField from "./components/ui/UiField.vue";
@@ -62,6 +62,9 @@ const voidTarget = ref(null);
 const voidReason = ref("");
 const voidErr = ref("");
 const voidBusy = ref(false);
+const rootEl = ref(null);
+const draftNotice = ref("");
+let pendingDraft = null;
 
 const chapterNos = computed(() => {
   const out = [];
@@ -162,6 +165,7 @@ function resetForm() {
   reportForm.value = blankReport();
   changeForm.value = blankChange();
   formErr.value = "";
+  draftNotice.value = "";
 }
 function openForm() {
   resetForm();
@@ -173,14 +177,59 @@ function closeForm() {
   if (saving.value) return;
   formOpen.value = false;
   formErr.value = "";
+  draftNotice.value = "";
 }
 function selectTab(key) {
   if (tab.value === key) return;
   tab.value = key;
   formOpen.value = false;
   formErr.value = "";
+  draftNotice.value = "";
   voidTarget.value = null;
   voidErr.value = "";
+}
+
+function applyDraft(d) {
+  resetForm();
+  const ch = Number(d && d.chapter) || chapter.value;
+  if (d && d.type === "state_change") {
+    tab.value = "state_changes";
+    const f = blankChange();
+    f.kind = d.kind || "mental";
+    f.subject_id = d.subject_id || "";
+    f.object_id = d.object_id || "";
+    f.from = d.from || "";
+    f.to = d.to || "";
+    f.quote = d.quote || "";
+    changeForm.value = f;
+    draftNotice.value = "已从章后检查带入草稿（第 " + ch + " 章 · 状态变化）：确认无误后再点“确认并保存”，现在还没有入账。";
+  } else {
+    tab.value = "reports";
+    const f = blankReport();
+    f.issues = String((d && d.issue) || "").trim();
+    f.quote = String((d && d.quote) || "");
+    reportForm.value = f;
+    draftNotice.value = "已从章后检查带入草稿（第 " + ch + " 章 · 章报告）：补上小结、确认无误后再点“确认并保存”，现在还没有入账。";
+  }
+  formOpen.value = true;
+  voidTarget.value = null;
+  voidErr.value = "";
+  nextTick(() => {
+    if (rootEl.value && rootEl.value.scrollIntoView) {
+      rootEl.value.scrollIntoView({ block: "start", behavior: "smooth" });
+    }
+  });
+}
+
+/** 由章后检查面板触发：只填草稿，不调用保存接口。 */
+function prefill(payload) {
+  const ch = Number(payload && payload.chapter) || chapter.value;
+  if (chapter.value !== ch) {
+    pendingDraft = payload;
+    chapter.value = ch;
+    return;
+  }
+  applyDraft(payload);
 }
 function resetChangeRefs() {
   changeForm.value.subject_id = "";
@@ -351,12 +400,18 @@ async function confirmVoid() {
   }
 }
 
-watch(chapter, () => {
+watch(chapter, async () => {
   formOpen.value = false;
   formErr.value = "";
+  draftNotice.value = "";
   voidTarget.value = null;
   voidErr.value = "";
-  loadRecords();
+  await loadRecords();
+  if (pendingDraft) {
+    const d = pendingDraft;
+    pendingDraft = null;
+    applyDraft(d);
+  }
 });
 watch(chapterNos, (list) => {
   if (list.length && !list.includes(chapter.value)) chapter.value = list[0];
@@ -365,11 +420,11 @@ watch(chapterNos, (list) => {
 onMounted(async () => {
   await Promise.all([loadEntities(), loadRecords()]);
 });
-defineExpose({ refresh });
+defineExpose({ refresh, prefill });
 </script>
 
 <template>
-  <div class="sep-dashed" data-cl="chapter-records">
+  <div ref="rootEl" class="sep-dashed" data-cl="chapter-records">
     <div class="mb-2 flex flex-wrap items-center gap-2">
       <b class="text-[color:var(--ink)]">章后记录</b>
       <span v-if="data" class="meta">
@@ -429,6 +484,8 @@ defineExpose({ refresh });
          class="mb-3 rounded-[var(--r-sm)] border border-[var(--border)] bg-[var(--field-inset)] px-3 py-2"
          data-cl="cr-form">
       <div class="meta mb-2">正在记：{{ tabLabel }} · 第 {{ chapter }} 章</div>
+      <div v-if="draftNotice" class="meta mb-2 border-l-2 border-[var(--warn)] bg-[var(--field-dim)] px-2 py-1"
+           data-cl="cr-draft-hint">{{ draftNotice }}</div>
       <div v-if="entitiesLoaded && !entities.length" class="meta mb-2">
         读不到实体编号：当前设定集里没有可关联的条目；状态变化没法保存，请先去“设定”页补条目。
       </div>
