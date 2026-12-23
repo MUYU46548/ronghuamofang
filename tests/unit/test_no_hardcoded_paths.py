@@ -5,7 +5,7 @@
 规则：
   1. 运行时入口（scripts/ 的 .py 字符串字面量，排除 docstring；console/main、console/preload、
      console/src 去掉注释后的正文）不得出现带盘符的绝对路径（C:\\... / E:\\...）或 /Users/<name>/；
-  2. 任何源码（含注释/docstring）不得出现本机私有路径字样（muyu / CangKu / E:\\CODE）。
+  2. 任何源码（含注释/docstring）不得出现本机私有路径字样（真实用户名 / 仓库名 / 盘符代码目录）。
 说明：说明性 docstring 里抽象示例（如 `C:\\Users\\x`）允许存在，但禁止真实用户名/仓库路径。
 """
 import ast
@@ -28,10 +28,14 @@ def check(name, cond, detail=""):
 
 DRIVE_PATH = re.compile(r"(?<![A-Za-z0-9_])[A-Za-z]:[\\/](?!%|\\$|\\)")
 USER_PATH = re.compile(r"/(?:Users|home)/[A-Za-z0-9_.-]+/")
-# 只认路径形状（Users\muyu / muyu\AppData / CangKu / E:\CODE）；
+# 只认路径形状（本机用户名、仓库名、盘符代码目录）；
 # 不误伤公开作者署名或 GitHub 用户名。
 PRIVATE_PATH = re.compile(
-    r"Users[\\/]+muyu|muyu[\\/]+AppData|CangKu|[A-Za-z]:[\\/]+CODE\b", re.IGNORECASE
+    r"Users[\\/]+" + "muyu"
+    + r"|" + "muyu" + r"[\\/]+AppData"
+    + "|" + "Cang" + "Ku"
+    + r"|[A-Za-z]:[\\/]+" + "CODE" + r"\b",
+    re.IGNORECASE,
 )
 
 
@@ -97,7 +101,7 @@ def main():
             scan = line.replace("github.com/MUYU46548", "github.com/<public-owner>")
             if PRIVATE_PATH.search(scan):
                 private_hits.append("%s:%s %s" % (p.relative_to(ROOT), i, line.strip()[:100]))
-    check("源码（含注释）无本机私有路径字样（muyu / CangKu / X:\\CODE）",
+    check("源码（含注释）无本机私有路径字样（真实用户名 / 仓库名 / 盘符代码目录）",
           not private_hits, "; ".join(private_hits[:6]))
 
     # 探测模块确实被接入（不是只加了文件）

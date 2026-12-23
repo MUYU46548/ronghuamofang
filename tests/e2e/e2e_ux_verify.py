@@ -124,6 +124,17 @@ window.mofangAPI = window.mofangAPI || {
     yamlSnippet: "mcp_servers:\\n  novelforge:\\n    command: C:\\\\fake\\\\repo\\\\.venv\\\\Scripts\\\\python.exe\\n    args:\\n      - C:\\\\fake\\\\repo\\\\scripts\\\\nf_mcp_stdio_bridge.py\\n    enabled: true",
     jsonSnippet: "{\\n  \\"mcpServers\\": {\\n    \\"novelforge\\": {\\n      \\"command\\": \\"C:\\\\\\\\fake\\\\\\\\repo\\\\\\\\.venv\\\\\\\\Scripts\\\\\\\\python.exe\\",\\n      \\"args\\": [\\n        \\"C:\\\\\\\\fake\\\\\\\\repo\\\\\\\\scripts\\\\\\\\nf_mcp_stdio_bridge.py\\"\\n      ]\\n    }\\n  }\\n}",
     mcpListening: false,
+    targets: {
+      hermes: { id: "hermes", name: "Hermes", detected: true,
+        configPath: "C:\\\\fake\\\\AppData\\\\Local\\\\hermes\\\\config.yaml",
+        checked: ["C:\\\\fake\\\\AppData\\\\Local\\\\hermes\\\\config.yaml"] },
+      claude: { id: "claude", name: "Claude Code", detected: true,
+        configPath: "C:\\\\fake\\\\.claude.json",
+        checked: ["C:\\\\fake\\\\.claude.json"] },
+      cline: { id: "cline", name: "Cline", detected: false, configPath: "",
+        checked: ["C:\\\\fake\\\\AppData\\\\Roaming\\\\Code\\\\User\\\\globalStorage\\\\cline.vscode-cline\\\\cline_mcp_settings.json",
+                  "C:\\\\fake\\\\AppData\\\\Roaming\\\\Code - Insiders\\\\User\\\\globalStorage\\\\cline.vscode-cline\\\\cline_mcp_settings.json"] },
+    },
   }),
   agentOpenConfig: async () => ({ ok: true, path: "C:\\\\fake\\\\hermes\\\\config.yaml", existed: true }),
   // ---- 诊断与调试（debug:* IPC 的等价假实现）----
@@ -1279,6 +1290,13 @@ def test_about_project(browser, mock_proc=None):
         page.wait_for_timeout(250)
         check("\u300c接入其他 Agent\u300d配置块渲染", page.locator(".ac-block").count() == 1,
               page.locator(".ac-block").count())
+        blk_txt = page.locator(".ac-block").inner_text()
+        check("配置探测显示已找到的 Hermes / Claude 路径",
+              "hermes" in blk_txt and ".claude.json" in blk_txt,
+              blk_txt[:200].replace("\n", " | "))
+        check("配置探测对找不到的一家明说未检测到",
+              "未检测到（已查 2 处" in blk_txt,
+              blk_txt[:200].replace("\n", " | "))
         acode = page.locator(".ac-code")
         check("默认展示 Hermes YAML 配置段（含 mcp_servers 与垫片路径）",
               "mcp_servers" in acode.inner_text()
@@ -1337,6 +1355,12 @@ def test_about_project(browser, mock_proc=None):
               bool(bb) and bb["x"] >= 0 and bb["x"] + bb["width"] <= 1440 + 2
               and bb["y"] >= -2 and bb["y"] + bb["height"] <= 940 + 2,
               bb)
+        page.locator(".ac-selfinstall button", has_text="Cline").click()
+        page.wait_for_timeout(250)
+        si_val3 = si_ta.input_value()
+        check("自装指令对未检测到的 Cline 明说未检测到（不用预期路径冒充）",
+              "未检测到" in si_val3 and "cline_mcp_settings.json" not in si_val3,
+              si_val3[:160].replace("\n", " | "))
         check("页面无水平溢出（scrollWidth ≤ clientWidth+2）",
               page.evaluate("() => document.documentElement.scrollWidth"
                             " <= document.documentElement.clientWidth + 2"))
