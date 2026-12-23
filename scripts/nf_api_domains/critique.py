@@ -123,6 +123,43 @@ def handle_critique_map_html(h):
         return 500, {"ok": False, "error": type(e).__name__ + ": " + str(e)[:200]}
 
 
+def handle_critique_anchors(h):
+    """GET /critique/anchors —— 只读复查原句锚点是否还在正文里（路线 C）。
+
+    不在生成/写作的同步路径里跑：面板打开或作者点“复查原句”时现查。
+    """
+    try:
+        from utils import critique_map as CM
+        books = api.ROOT / "data" / "books"
+        res = CM.verify_anchors(str(api.ROOT), books_dir=str(books))
+        # 注意：verify_anchors 的 `ok` 是“命中条数”，不能拿来当布尔；
+        # HTTP 壳用 `ok=True` 表示接口成功，命中条数改名 `ok_count`。
+        out = {"ok": True}
+        for k, v in res.items():
+            out["ok_count" if k == "ok" else k] = v
+        return 200, out
+    except Exception as e:                                      # noqa: BLE001
+        return 500, {"ok": False, "error": type(e).__name__ + ": " + str(e)[:200]}
+
+
+def handle_critique_requote(h, body):
+    """POST /critique/requote —— 作者换一条写法的原文锚点（GUI-only）。"""
+    guard = _gui(h, "换批评的原文锚点")
+    if guard:
+        return guard
+    from utils import critique_map as CM
+    body = body if isinstance(body, dict) else {}
+    try:
+        ev = CM.requote(str(api.ROOT), str(body.get("position") or ""),
+                        str(body.get("quote") or ""),
+                        _chapter_value(body.get("chapter")), by="author")
+        return 200, {"ok": True, "id": ev["id"]}
+    except ValueError as e:
+        return 400, {"ok": False, "error": str(e)}
+    except Exception as e:                                      # noqa: BLE001
+        return 500, {"ok": False, "error": type(e).__name__ + ": " + str(e)[:200]}
+
+
 def handle_critique_issue(h, body):
     """POST /critique/issue —— 作者记一条问题（GUI-only）。"""
     guard = _gui(h, "记批评问题")
@@ -235,7 +272,9 @@ def handle_critique_supersede(h, body):
 ROUTES = (
     ("GET", "/critique/map", handle_critique_map),
     ("GET", "/critique/map_html", handle_critique_map_html),
+    ("GET", "/critique/anchors", handle_critique_anchors),
     ("GET", "/critique/prompt", handle_critique_prompt),
+    ("POST", "/critique/requote", handle_critique_requote),
     ("POST", "/critique/issue", handle_critique_issue),
     ("POST", "/critique/position", handle_critique_position),
     ("POST", "/critique/argument", handle_critique_argument),

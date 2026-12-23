@@ -212,6 +212,35 @@ def main():
               "A 方案：结尾只留物象" in (d.get("text") or ""),
               (d.get("text") or "")[:160])
 
+        # ---- 路线 C：原句锚点复验 + 换原句（只读复查、GUI-only 写） ----
+        ch_dir = tmp / "data" / "chapters" / "raw"
+        ch_dir.mkdir(parents=True, exist_ok=True)
+        (ch_dir / "01.md").write_text("改稿后还留在正文里的一句话。\n", encoding="utf-8")
+        code, d = req("POST", "/critique/position",
+                      {"issue": iid, "text": "C 方案：锚点会漂",
+                       "quote": "旧稿里被删掉的一句", "chapter": 1})
+        check("提带原句锚点的写法 → 200", code == 200 and d.get("id"), (code, d))
+        pid3 = d.get("id") or ""
+        code, d = req("GET", "/critique/anchors")
+        rows = d.get("rows") or []
+        miss = [r for r in rows if r.get("state") == "missing"]
+        check("GET /critique/anchors 只读复查并报原句找不到",
+              code == 200 and d.get("ok") is True
+              and any(r.get("position") == pid3 for r in miss),
+              (code, d.get("checked"), [r.get("position") for r in miss]))
+        code, d = req("POST", "/critique/requote",
+                      {"position": pid3, "quote": "改稿后还留在正文里的一句话。"})
+        check("外部 Agent 换原句 → 403", code == 403, (code, d.get("error")))
+        code, d = req("POST", "/critique/requote",
+                      {"position": pid3, "quote": "改稿后还留在正文里的一句话。", "chapter": 1},
+                      gui=True)
+        check("GUI 换原句 → 200", code == 200, (code, d))
+        code, d = req("GET", "/critique/anchors")
+        rows2 = d.get("rows") or []
+        r3 = next((r for r in rows2 if r.get("position") == pid3), {})
+        check("换原句后复查命中 ok",
+              code == 200 and r3.get("state") == "ok", (code, r3.get("state")))
+
         before_map_n = len(raw_events(tmp))
         code, d = req("GET", "/critique/map_html")
         check("GET /critique/map_html 只读地图快照",

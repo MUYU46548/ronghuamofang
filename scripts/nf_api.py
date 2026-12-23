@@ -3133,6 +3133,9 @@ class Handler(BaseHTTPRequestHandler):
         elif p == "/critique/map_html":
             # 批评地图只读快照（2026-12-23）：把 IBIS 三层摊成自包含 HTML。
             self._send(*_dom(dom_critique.handle_critique_map_html(self)))
+        elif p == "/critique/anchors":
+            # 原句锚点复验（路线 C，只读）：面板手动触发，不进写作同步路径。
+            self._send(*_dom(dom_critique.handle_critique_anchors(self)))
         elif p == "/critique/prompt":
             # 四账合并注入块预览（只读）。
             self._send(*_dom(dom_critique.handle_critique_prompt(self)))
@@ -4254,6 +4257,9 @@ class Handler(BaseHTTPRequestHandler):
             elif p == "/critique/supersede":
                 # 作者让新写法取代旧的（GUI-only，双向链接）
                 self._send(*_dom(dom_critique.handle_critique_supersede(self, body)))
+            elif p == "/critique/requote":
+                # 作者给写法换原文锚点（GUI-only）
+                self._send(*_dom(dom_critique.handle_critique_requote(self, body)))
             elif p == "/outline/discussion/apply":
                 # 讨论提案（P0-1 落地协议）：agent 可调用 —— 只写提案文件到
                 # data/outline/drafts/ 并登记 pending，不碰章大纲。批准那一步

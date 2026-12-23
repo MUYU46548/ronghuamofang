@@ -51,7 +51,21 @@ const argStances = reactive({});
 const mapOpen = ref(false);
 const mapHtml = ref("");
 const mapBusy = ref(false);
+const anchorRows = ref([]);
+const anchorBusy = ref(false);
+const anchorErr = ref("");
+const anchorLoaded = ref(false);
+const requoteDrafts = reactive({});
+const requoteChapters = reactive({});
 
+const anchorByPos = computed(() => {
+  const m = {};
+  for (const r of anchorRows.value) if (r && r.position) m[r.position] = r;
+  return m;
+});
+const missingAnchors = computed(
+  () => anchorRows.value.filter((r) => r && r.state === "missing"));
+const missingCount = computed(() => missingAnchors.value.length);
 const issueCount = computed(() => issues.value.length);
 const openIssueCount = computed(() => issues.value.filter((i) => i.status !== "settled").length);
 const acceptedCount = computed(() => issues.value.reduce(
@@ -82,6 +96,41 @@ function whereText(iss) {
 function currentOf(iss) {
   return (iss.positions || []).find((p) => p.status === "accepted") || null;
 }
+function anchorMissing(p) {
+  const r = anchorByPos.value[p.id];
+  return !!(r && r.state === "missing");
+}
+
+async function loadAnchors() {
+  if (anchorBusy.value) return;
+  anchorBusy.value = true;
+  anchorErr.value = "";
+  try {
+    const r = await props.api("/critique/anchors");
+    const d = (r && r.data) || {};
+    if (!r || r.status !== 200 || !d.ok) {
+      anchorErr.value = d.error || ("原句复查没跑起来（HTTP " + (r ? r.status : "?") + "）");
+      anchorRows.value = [];
+      return;
+    }
+    anchorRows.value = d.rows || [];
+    anchorLoaded.value = true;
+  } catch (e) {
+    anchorErr.value = "原句复查没跑起来：" + String((e && e.message) || e);
+  } finally {
+    anchorBusy.value = false;
+  }
+}
+
+async function requote(p) {
+  const quote = String(requoteDrafts[p.id] || "").trim();
+  if (!quote) { err.value = "把改稿后还在文里的新原句贴进来再保存"; return; }
+  const chRaw = String(requoteChapters[p.id] ?? "").trim();
+  const body = { position: p.id, quote };
+  if (chRaw) body.chapter = chRaw;
+  const d = await call("/critique/requote", body, "已换原句");
+  if (d) requoteDrafts[p.id] = "";
+}
 
 async function reload() {
   loading.value = true;
@@ -101,6 +150,8 @@ async function reload() {
         if (!argStances[p.id]) argStances[p.id] = "pro";
       }
     }
+    // 原句复验单独起一轮，不挡列表先出来；不进写作同步路径。
+    loadAnchors();
   } catch (e) {
     err.value = "读不到批评记录：" + String((e && e.message) || e);
   } finally {
@@ -241,6 +292,11 @@ watch(() => props.open, (v) => {
     err.value = "";
     mapOpen.value = false;
     mapHtml.value = "";
+    anchorRows.value = [];
+    anchorErr.value = "";
+    anchorLoaded.value = false;
+    for (const k of Object.keys(requoteDrafts)) delete requoteDrafts[k];
+    for (const k of Object.keys(requoteChapters)) delete requoteChapters[k];
     reload();
   }
 });
@@ -260,10 +316,18 @@ watch(() => props.open, (v) => {
         <span class="pill ok">已定 {{ acceptedCount }}</span>
         <span class="pill warn">未结 {{ openIssueCount }}</span>
         <span v-if="problemCount" class="pill warn" :title="JSON.stringify(health.problems)">账本结构问题 {{ problemCount }}</span>
+        <span v-if="missingCount" class="pill warn" data-f="critique-anchor-missing"
+              :title="missingAnchors.map((r) => r.text).join('；')">原句找不到 {{ missingCount }}</span>
+        <span v-if="anchorErr" class="pill warn" :title="anchorErr">原句还没复查成</span>
         <span style="flex: 1"></span>
+        <UiButton :disabled="anchorBusy || loading || busy" data-f="critique-anchor-recheck"
+                  @click="loadAnchors">{{ anchorBusy ? "复查中…" : "复查原句" }}</UiButton>
         <UiButton :disabled="loading || busy || mapBusy" data-f="critique-map-btn"
                   @click="openMap">看批评地图</UiButton>
         <UiButton :disabled="loading || busy" @click="reload">刷新</UiButton>
+      </div>
+      <div v-if="anchorErr" class="cq-err" role="alert" data-f="critique-anchor-err">
+        原句复查没有跑起来：{{ anchorErr }}。这不是“都没问题”。
       </div>
 
       <section class="cq-new">
@@ -339,8 +403,21 @@ watch(() => props.open, (v) => {
               <span class="pill" :class="statusClass(p.status)">{{ statusLabel(p.status) }}</span>
               <span class="cq-pos-text">{{ p.text }}</span>
               <span v-if="p.version > 1" class="meta">第 {{ p.version }} 版</span>
+              <span v-if="anchorMissing(p)" class="pill warn" data-f="critique-anchor-missing-row"
+                    title="正文改过或这句原文已经不在文里了，换一句还在文里的原句">原句找不到</span>
             </div>
             <div v-if="p.quote" class="meta cq-quote">原句：{{ p.quote }}</div>
+            <div v-if="anchorMissing(p)" class="cq-requote" data-f="critique-requote-row">
+              <input v-model="requoteChapters[p.id]" class="cq-input cq-narrow"
+                     inputmode="numeric" :placeholder="p.chapter ? '章号 ' + p.chapter : '章号'"
+                     :aria-label="'换原句的章号：' + p.text" />
+              <input v-model="requoteDrafts[p.id]" class="cq-input cq-grow"
+                     placeholder="贴一句改稿后还在文里的新原句…"
+                     :aria-label="'换原句的新原句：' + p.text"
+                     @keydown.enter.prevent="requote(p)" />
+              <UiButton :disabled="busy || anchorBusy || !String(requoteDrafts[p.id] || '').trim()"
+                        @click="requote(p)">换原句</UiButton>
+            </div>
             <div v-if="(p.args || []).length" class="cq-args">
               <span v-for="(a, ai) in p.args" :key="ai" class="cq-arg">
                 {{ a.stance === "pro" ? "支持" : "反对" }}：{{ a.text }}
@@ -431,6 +508,8 @@ watch(() => props.open, (v) => {
 .cq-args { display: flex; flex-direction: column; gap: 4px; }
 .cq-arg { font-size: var(--fs-ui); color: var(--muted); line-height: 1.5; }
 .cq-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.cq-requote { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.cq-requote .cq-input { min-width: 0; }
 .cq-reason { flex: 1; min-width: 160px; }
 .cq-propose { display: flex; align-items: center; gap: 8px; }
 .cq-propose .cq-input { flex: 1; }

@@ -81,6 +81,12 @@ def ledger_fixture():
          "scope": "chapter", "by": "ai", "supersedes": [],
          "anchor": {"book": BOOK, "chapter": 1, "term": "",
                     "quote": "", "para_hash": ""}, "at": "2026-12-22T12:00:03"},
+        {"id": "n-20261222-120005-ffffff", "type": "position",
+         "text": "旧稿里的原句会漂", "issue": i1, "status": "open",
+         "scope": "chapter", "by": "ai", "supersedes": [],
+         "anchor": {"book": BOOK, "chapter": 1, "term": "",
+                    "quote": "旧稿里已经删掉的一句", "para_hash": ""},
+         "at": "2026-12-22T12:00:05"},
         {"id": i2, "type": "issue", "text": "整本书的前提站不站得住",
          "depth": "root", "parent": "", "scope": "book", "status": "open",
          "by": "author", "anchor": {"book": BOOK, "chapter": None, "term": "",
@@ -112,6 +118,7 @@ def build_workspace():
         "plot_fragments": [], "timeline": [],
     }, ensure_ascii=False, indent=2))
     write(ws, "data/critique/nodes.jsonl", ledger_fixture())
+    write(ws, "data/chapters/raw/01.md", "改稿后还留在正文里的一句话。\n")
     write(ws, "data/rejects/dislikes.jsonl", json.dumps({
         "id": "d-20261222-120000-ffffff", "kind": "suggestion",
         "claim": "不要在结尾解释主题", "reason": "像作文", "chapter": 1,
@@ -249,6 +256,30 @@ def main(argv=None):
             check("弹层标题/说明不含黑话、说清会进提示词",
                   "写作前" in dialog.inner_text() and "已否的不要再提" in dialog.inner_text())
             shot(page, "after_dialog")
+
+            print("\n=== B0. 原句复验 + 换原句（真实 GUI） ===")
+            dialog.locator('[data-f="critique-anchor-missing"]').wait_for(timeout=15000)
+            drift_pos = dialog.locator(".cq-pos", has_text="旧稿里的原句会漂").first
+            drift_pos.locator('[data-f="critique-anchor-missing-row"]').wait_for(timeout=15000)
+            check("正文里找不到原句时标出来",
+                  drift_pos.locator('[data-f="critique-anchor-missing-row"]').count() == 1)
+            shot(page, "after_anchor_missing")
+            drift_pos.locator('input[placeholder^="贴一句改稿后"]').fill(
+                "改稿后还留在正文里的一句话。")
+            drift_pos.get_by_role("button", name="换原句").click()
+            drift_pos.locator('[data-f="critique-anchor-missing-row"]').wait_for(
+                state="detached", timeout=15000)
+            m_anchor = wait_map(api, lambda m: any(
+                p.get("text") == "旧稿里的原句会漂"
+                and p.get("quote") == "改稿后还留在正文里的一句话。"
+                for i in (m.get("issues") or []) for p in (i.get("positions") or [])))
+            check("换原句后账本换成新原句、标记消失",
+                  drift_pos.locator('[data-f="critique-anchor-missing-row"]').count() == 0
+                  and any(p.get("quote") == "改稿后还留在正文里的一句话。"
+                          for i in (m_anchor.get("issues") or [])
+                          for p in (i.get("positions") or [])
+                          if p.get("text") == "旧稿里的原句会漂"))
+            shot(page, "after_anchor_requoted")
 
             print("\n=== A0. 默认一句话 → 展开三层（真实 GUI） ===")
             dialog.get_by_role("button", name="展开三层（可选）").click()
