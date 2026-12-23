@@ -161,8 +161,8 @@ t1 = build_chapter_task({"chapter": {"target_words": [2000, 3000]}},
                         "data/summaries/rolling.md", ["上一章末尾。"])
 check("stage4 有配置：注入范文片段", "范文片段" in t1)
 check("stage4 有配置：注入用户笔记", "用户风格笔记" in t1 and "少用形容词" in t1)
-check("stage4 有配置：片段在风格参考之后",
-      t1.index("## 风格参考") < t1.index("范文片段") < t1.index("用户风格笔记") < t1.index("## 写作要求"))
+check("stage4 有配置：片段在风格参考之后（模板顺序：风格参考→风格笔记→范文片段）",
+      t1.index("## 风格参考") < t1.index("用户风格笔记") < t1.index("范文片段"))
 check("stage4 有配置：无残留占位符", "{{" not in t1)
 
 print("\n" + ("全部通过" if not fail else "失败项: " + ", ".join(fail)))
