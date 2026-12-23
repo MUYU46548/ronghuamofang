@@ -42,13 +42,29 @@ _STATUS_TEXT = {
     "superseded": "已被取代", "amended": "部分修订", "settled": "已结案",
 }
 
+_DARK_CSS = """
+:root{--bg:#1e1e21;--card:#2a2a2e;--ink:#e8e6e3;--mute:#a9a9b0;--line:#3a3a40;
+--ok:#6fcf97;--no:#a0a0a8;--old:#8a8a92;--open:#7fb2e5;--amend:#e0b85c}
+.note{background:#3a3324;color:#e6dcc0}
+.bar{background:#2a2a2e}
+.pos{background:#26262a}
+.badge{background:#2a2a2e}
+.arg{color:#d8d6d2}
+.arg.pro .mark{background:#233a2c;color:#6fcf97}
+.arg.con .mark{background:#3a2424;color:#e08a8a}
+.badge.st-ok{border-color:#2f5a42}
+.badge.st-old{border-color:#44444a}
+.badge.st-open{border-color:#35506b}
+.badge.st-amend{border-color:#5a4a2a}
+"""
+
 
 def _e(text, n=0):
     s = html.escape(str(text or ""))
     return s if not n or len(s) <= n else s[:n] + "…"
 
 
-def build_html(root=".", title="批评地图"):
+def build_html(root=".", title="批评地图", dark=False):
     rows = CM.tree(root)
     rows.sort(key=lambda x: (_DEPTH_ORDER.get(x.get("depth"), 9), x.get("at") or ""))
     ev = CM.evidence(root)
@@ -106,7 +122,7 @@ def build_html(root=".", title="批评地图"):
         % (_STATUS_CLASS.get(k, ""), _STATUS_TEXT.get(k, k), n)
         for k, n in _count_by_status(rows).items())
 
-    return """<!DOCTYPE html>
+    html_out = """<!DOCTYPE html>
 <html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>%s</title>
@@ -171,6 +187,9 @@ footer{padding:0 24px 30px;color:var(--mute);font-size:12px}
         bars or '<span class="bar">暂无数据</span>',
         "".join(blocks) or '<p class="sub">账是空的：还没有任何 issue。</p>',
     )
+    if dark:
+        html_out = html_out.replace("</style></head>", _DARK_CSS + "</style></head>")
+    return html_out
 
 
 def _count_by_status(rows):

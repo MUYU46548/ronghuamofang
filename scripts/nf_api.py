@@ -3130,6 +3130,9 @@ class Handler(BaseHTTPRequestHandler):
         elif p == "/critique/map":
             # 批评账（2026-12-22）：四账合并的依据；读侧不设闸。
             self._send(*_dom(dom_critique.handle_critique_map(self)))
+        elif p == "/critique/map_html":
+            # 批评地图只读快照（2026-12-23）：把 IBIS 三层摊成自包含 HTML。
+            self._send(*_dom(dom_critique.handle_critique_map_html(self)))
         elif p == "/critique/prompt":
             # 四账合并注入块预览（只读）。
             self._send(*_dom(dom_critique.handle_critique_prompt(self)))

@@ -13,6 +13,10 @@
  *   POST /critique/argument → 写反对理由（Agent 可调）
  *   POST /critique/decide   → 定现行/否掉（GUI-only）
  *   POST /critique/supersede→ 用新写法取代现行（GUI-only，双向链接）
+ *   GET  /critique/map_html → 只读批评地图快照（自包含 HTML）
+ *
+ * 2026-12-23 三问落地：默认一句话，可展开三层（候选写法 + 理由）；
+ * 每条写法下面可补支持/反对理由；旧 7 条不迁移；节点连线图等模型稳定后再做。
  */
 import { computed, reactive, ref, watch } from "vue";
 import UiButton from "./components/ui/UiButton.vue";
@@ -36,8 +40,17 @@ const newScope = ref("book");
 const newChapter = ref("");
 const newTerm = ref("");
 const newQuote = ref("");
+const expandThree = ref(false);
+const newPosition = ref("");
+const newArgStance = ref("pro");
+const newArgText = ref("");
 const reasons = reactive({});
 const drafts = reactive({});
+const argDrafts = reactive({});
+const argStances = reactive({});
+const mapOpen = ref(false);
+const mapHtml = ref("");
+const mapBusy = ref(false);
 
 const issueCount = computed(() => issues.value.length);
 const openIssueCount = computed(() => issues.value.filter((i) => i.status !== "settled").length);
@@ -83,6 +96,11 @@ async function reload() {
     issues.value = d.issues || [];
     health.value = d.health || { ok: true, problems: [] };
     book.value = d.book || "";
+    for (const iss of issues.value) {
+      for (const p of iss.positions || []) {
+        if (!argStances[p.id]) argStances[p.id] = "pro";
+      }
+    }
   } catch (e) {
     err.value = "读不到批评记录：" + String((e && e.message) || e);
   } finally {
@@ -128,9 +146,30 @@ async function recordIssue() {
     quote: String(newQuote.value || "").trim(),
   };
   const d = await call("/critique/issue", body, "已记下这个问题");
-  if (d) {
-    newText.value = "";
-    newQuote.value = "";
+  if (!d) return;
+  newText.value = "";
+  newQuote.value = "";
+
+  // 默认只记一句话；展开三层时把候选写法与理由一并落下。
+  const posText = String(newPosition.value || "").trim();
+  if (!posText) {
+    expandThree.value = false;
+    return;
+  }
+  const p = await call("/critique/position", { issue: d.id, text: posText }, "");
+  if (!p) return;
+  newPosition.value = "";
+  const argText = String(newArgText.value || "").trim();
+  if (!argText) {
+    expandThree.value = false;
+    return;
+  }
+  const a = await call("/critique/argument", {
+    position: p.id, text: argText, stance: newArgStance.value || "pro",
+  }, "已记下问题、写法与理由");
+  if (a) {
+    newArgText.value = "";
+    expandThree.value = false;
   }
 }
 
@@ -166,9 +205,42 @@ async function reject(p) {
   reasons[p.id] = "";
 }
 
+async function addArgument(p) {
+  const text = String(argDrafts[p.id] || "").trim();
+  if (!text) return;
+  const d = await call("/critique/argument", {
+    position: p.id, text, stance: argStances[p.id] || "pro",
+  }, "已记下理由");
+  if (d) argDrafts[p.id] = "";
+}
+
+async function openMap() {
+  if (mapBusy.value) return;
+  mapBusy.value = true;
+  err.value = "";
+  try {
+    const dark = typeof localStorage !== "undefined"
+      && localStorage.getItem("mofang_theme") === "dark";
+    const r = await props.api("/critique/map_html" + (dark ? "?dark=1" : ""));
+    const d = (r && r.data) || {};
+    if (!r || r.status !== 200 || !d.ok || !d.html) {
+      err.value = d.error || ("读不到批评地图（HTTP " + (r ? r.status : "?") + "）");
+      return;
+    }
+    mapHtml.value = d.html;
+    mapOpen.value = true;
+  } catch (e) {
+    err.value = "读不到批评地图：" + String((e && e.message) || e);
+  } finally {
+    mapBusy.value = false;
+  }
+}
+
 watch(() => props.open, (v) => {
   if (v) {
     err.value = "";
+    mapOpen.value = false;
+    mapHtml.value = "";
     reload();
   }
 });
@@ -182,12 +254,15 @@ watch(() => props.open, (v) => {
         <span class="meta">记下你否定过的写法与理由。写作前会合并进提示词：已否的不要再提，已定的必须守住。</span>
         <span v-if="book" class="pill">{{ book }}</span>
       </div>
+      <template v-if="!mapOpen">
       <div class="cq-stats">
         <span class="pill">问题 {{ issueCount }}</span>
         <span class="pill ok">已定 {{ acceptedCount }}</span>
         <span class="pill warn">未结 {{ openIssueCount }}</span>
         <span v-if="problemCount" class="pill warn" :title="JSON.stringify(health.problems)">账本结构问题 {{ problemCount }}</span>
         <span style="flex: 1"></span>
+        <UiButton :disabled="loading || busy || mapBusy" data-f="critique-map-btn"
+                  @click="openMap">看批评地图</UiButton>
         <UiButton :disabled="loading || busy" @click="reload">刷新</UiButton>
       </div>
 
@@ -214,8 +289,27 @@ watch(() => props.open, (v) => {
         <div class="cq-row">
           <input v-if="newScope !== 'book'" v-model="newQuote" class="cq-input cq-grow"
                  placeholder="原句（可选，用来钉住位置）" aria-label="原文原句" />
-          <UiButton variant="primary" :disabled="busy || !newText.trim()" @click="recordIssue"
-                    style="margin-left: auto">
+          <button type="button" class="cq-linkbtn" data-f="critique-expand-btn"
+                  :aria-expanded="expandThree ? 'true' : 'false'"
+                  @click="expandThree = !expandThree">
+            {{ expandThree ? "收起三层" : "展开三层（可选）" }}
+          </button>
+        </div>
+        <div v-if="expandThree" class="cq-expand" data-f="critique-expand">
+          <input v-model="newPosition" class="cq-input"
+                 placeholder="候选写法（可选）：例如只留一个具体物象" aria-label="候选写法" />
+          <div class="cq-row">
+            <select v-model="newArgStance" class="cq-input cq-narrow" aria-label="理由方向">
+              <option value="pro">支持</option>
+              <option value="con">反对</option>
+            </select>
+            <input v-model="newArgText" class="cq-input cq-grow"
+                   placeholder="理由（可选）" aria-label="理由" />
+          </div>
+          <div class="meta">三层都可留空；只写一句话就是默认记法。</div>
+        </div>
+        <div class="cq-row" style="justify-content: flex-end">
+          <UiButton variant="primary" :disabled="busy || !newText.trim()" @click="recordIssue">
             记下这个问题
           </UiButton>
         </div>
@@ -261,6 +355,17 @@ watch(() => props.open, (v) => {
               </UiButton>
               <UiButton variant="danger-ghost" :disabled="busy" @click="reject(p)">否掉</UiButton>
             </div>
+            <div class="cq-addarg">
+              <select v-model="argStances[p.id]" class="cq-input cq-narrow" aria-label="理由方向">
+                <option value="pro">支持</option>
+                <option value="con">反对</option>
+              </select>
+              <input v-model="argDrafts[p.id]" class="cq-input cq-grow"
+                     placeholder="给这条写法记一条理由…" aria-label="理由"
+                     @keydown.enter.prevent="addArgument(p)" />
+              <UiButton :disabled="busy || !String(argDrafts[p.id] || '').trim()"
+                        @click="addArgument(p)">记理由</UiButton>
+            </div>
           </div>
 
           <div v-if="!iss.positions || !iss.positions.length" class="meta cq-empty-line">
@@ -276,6 +381,15 @@ watch(() => props.open, (v) => {
           </div>
         </section>
       </div>
+      </template>
+      <template v-else>
+        <div class="cq-mapbar">
+          <UiButton @click="mapOpen = false">返回列表</UiButton>
+          <span class="meta">只读快照：只把记下来的问题、写法、理由摊开，不结案、不改状态。</span>
+        </div>
+        <iframe class="cq-map-frame" :srcdoc="mapHtml" data-f="critique-map-frame"
+                title="批评地图"></iframe>
+      </template>
     </div>
   </UiDialog>
 </template>
@@ -320,4 +434,17 @@ watch(() => props.open, (v) => {
 .cq-reason { flex: 1; min-width: 160px; }
 .cq-propose { display: flex; align-items: center; gap: 8px; }
 .cq-propose .cq-input { flex: 1; }
+.cq-linkbtn {
+  min-height: 32px; padding: 4px 10px; border: 1px solid var(--border);
+  border-radius: var(--r-sm); background: var(--field); color: var(--ink);
+  font: inherit; font-size: var(--fs-ui); cursor: pointer;
+}
+.cq-linkbtn:hover { background: var(--field-hover); }
+.cq-linkbtn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.cq-expand { display: flex; flex-direction: column; gap: 8px; padding-top: 4px; }
+.cq-addarg { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.cq-addarg .cq-input { min-width: 0; }
+.cq-mapbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.cq-mapbar .meta { flex: 1; line-height: 1.5; }
+.cq-map-frame { width: 100%; height: 60vh; border: 1px solid var(--border); border-radius: var(--r-sm); background: #fff; }
 </style>

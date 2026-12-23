@@ -220,8 +220,16 @@ def main(argv=None):
             open_discuss(page)
             if before_only:
                 shot(page, "before_discuss")
-                check("改前截图已生成（写作讨论页）",
-                      (SHOT_DIR / "before_discuss.png").is_file())
+                btn = page.locator('[data-f="open-critique"]')
+                if btn.count():
+                    btn.first.click()
+                    d = page.locator('[data-f="critique-dialog"]')
+                    d.wait_for(timeout=15000)
+                    d.get_by_text("结尾该怎么收", exact=False).first.wait_for(timeout=15000)
+                    shot(page, "before_dialog")
+                check("改前截图已生成（写作讨论页 / 批评记录）",
+                      (SHOT_DIR / "before_discuss.png").is_file()
+                      and (SHOT_DIR / "before_dialog.png").is_file())
                 print("\n== 改前截图模式：%d 通过 / %d 失败 ==" % (len(PASS), len(FAIL)))
                 return 0 if not FAIL else 1
 
@@ -241,6 +249,55 @@ def main(argv=None):
             check("弹层标题/说明不含黑话、说清会进提示词",
                   "写作前" in dialog.inner_text() and "已否的不要再提" in dialog.inner_text())
             shot(page, "after_dialog")
+
+            print("\n=== A0. 默认一句话 → 展开三层（真实 GUI） ===")
+            dialog.get_by_role("button", name="展开三层（可选）").click()
+            dialog.locator('[data-f="critique-expand"]').wait_for(timeout=5000)
+            check("展开三层后出现候选写法与理由输入",
+                  dialog.locator('input[placeholder^="候选写法"]').count() == 1
+                  and dialog.locator('[data-f="critique-expand"] select').count() == 1)
+            shot(page, "after_expand")
+            dialog.locator("textarea").fill("结尾要不要把主题说透")
+            dialog.locator('input[placeholder^="候选写法"]').fill("结尾不解释主题，只留一个动作")
+            dialog.locator('[data-f="critique-expand"] select').select_option("pro")
+            dialog.locator('input[placeholder="理由（可选）"]').fill("解释会把余味说没")
+            dialog.get_by_role("button", name="记下这个问题").click()
+            m0 = wait_map(api, lambda m: any(
+                i.get("text") == "结尾要不要把主题说透"
+                and any(p.get("text") == "结尾不解释主题，只留一个动作"
+                        and any(a.get("stance") == "pro" and "余味" in a.get("text", "")
+                                for a in (p.get("args") or []))
+                        for p in (i.get("positions") or []))
+                for i in (m.get("issues") or [])))
+            issue0 = next((i for i in (m0.get("issues") or [])
+                           if i.get("text") == "结尾要不要把主题说透"), {})
+            pos0 = next((p for p in (issue0.get("positions") or [])
+                         if p.get("text") == "结尾不解释主题，只留一个动作"), {})
+            check("展开三层一次落下 issue/position/argument",
+                  issue0.get("by") == "author" and pos0.get("status") == "open"
+                  and any(a.get("stance") == "pro" and "余味" in a.get("text", "")
+                          for a in (pos0.get("args") or [])),
+                  (issue0.get("by"), pos0.get("status"), pos0.get("args")))
+            dialog.locator('[data-f="critique-expand"]').wait_for(
+                state="detached", timeout=5000)
+            check("展开三层后表单收起，默认仍是一句话",
+                  dialog.locator('[data-f="critique-expand"]').count() == 0)
+            new_issue = dialog.locator(".cq-issue", has_text="结尾要不要把主题说透").first
+            new_pos = new_issue.locator(".cq-pos", has_text="结尾不解释主题，只留一个动作").first
+            new_pos.locator(".cq-addarg select").select_option("con")
+            new_pos.locator(".cq-addarg input").fill("动作太少读者可能看不懂")
+            new_pos.get_by_role("button", name="记理由").click()
+            m0b = wait_map(api, lambda m: any(
+                p.get("text") == "结尾不解释主题，只留一个动作"
+                and len(p.get("args") or []) >= 2
+                and any(a.get("stance") == "con" and "看不懂" in a.get("text", "")
+                        for a in (p.get("args") or []))
+                for i in (m.get("issues") or []) for p in (i.get("positions") or [])))
+            check("给已有写法补一条反对理由",
+                  any(len(p.get("args") or []) >= 2
+                      for i in (m0b.get("issues") or []) for p in (i.get("positions") or [])
+                      if p.get("text") == "结尾不解释主题，只留一个动作"))
+            shot(page, "after_three_layers")
 
             print("\n=== A. 记录问题 → 提写法 → 否掉（真实 GUI） ===")
             dialog.locator("textarea").fill("主角每次选择都要有代价")
@@ -332,6 +389,18 @@ def main(argv=None):
                   (m5.get("health") or {}).get("problems"))
             shot(page, "after_actions")
 
+            print("\n=== B2. 批评地图只读快照 ===")
+            dialog.locator('[data-f="critique-map-btn"]').click()
+            dialog.locator('[data-f="critique-map-frame"]').wait_for(timeout=15000)
+            map_text = page.frame_locator('[data-f="critique-map-frame"]').locator("body").inner_text()
+            check("批评地图打开并含账本内容",
+                  "批评地图" in map_text and "结尾该怎么收" in map_text)
+            shot(page, "after_map")
+            dialog.get_by_role("button", name="返回列表").click()
+            dialog.locator(".cq-issue").first.wait_for(timeout=10000)
+            check("地图可返回列表",
+                  dialog.locator('[data-f="critique-map-frame"]').count() == 0)
+
             print("\n=== C. 守卫：无来自 /critique 的失败请求 / console 错误 ===")
             check("没有来自 /critique 的失败请求",
                   not [b for b in bad if "/critique" in b], bad[:10])
@@ -353,6 +422,14 @@ def main(argv=None):
             check("暗色主题下弹层仍渲染、按钮可点",
                   "记下这个问题" in dialog.inner_text()
                   and dialog.get_by_role("button", name="记下这个问题").count() == 1)
+            dialog.locator('[data-f="critique-map-btn"]').click()
+            dialog.locator('[data-f="critique-map-frame"]').wait_for(timeout=15000)
+            dark_map_text = page.frame_locator(
+                '[data-f="critique-map-frame"]').locator("body").inner_text()
+            check("暗色主题下批评地图可打开并含账本内容",
+                  "批评地图" in dark_map_text and "结尾该怎么收" in dark_map_text)
+            shot(page, "after_dark_map")
+            dialog.get_by_role("button", name="返回列表").click()
             browser.close()
 
             print("\n== 通过 %d / 失败 %d ==" % (len(PASS), len(FAIL)))

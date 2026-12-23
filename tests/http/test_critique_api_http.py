@@ -211,6 +211,18 @@ def main():
         check("prompt 预览包含被否的写法",
               "A 方案：结尾只留物象" in (d.get("text") or ""),
               (d.get("text") or "")[:160])
+
+        before_map_n = len(raw_events(tmp))
+        code, d = req("GET", "/critique/map_html")
+        check("GET /critique/map_html 只读地图快照",
+              code == 200 and d.get("ok") is True
+              and isinstance(d.get("html"), str)
+              and "<html" in (d.get("html") or "")
+              and "结局到底该怎么收" in (d.get("html") or ""),
+              (code, (d.get("html") or "")[:120]))
+        check("地图快照不改账（事件数不变）",
+              len(raw_events(tmp)) == before_map_n,
+              (before_map_n, len(raw_events(tmp))))
     finally:
         try:
             proc.terminate()

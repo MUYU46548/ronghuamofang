@@ -108,6 +108,21 @@ def handle_critique_prompt(h):
         return 500, {"ok": False, "error": type(e).__name__ + ": " + str(e)[:200]}
 
 
+def handle_critique_map_html(h):
+    """GET /critique/map_html —— 只读批评地图快照（自包含 HTML）。
+
+    地图是给作者看的只读视图，不产生状态事件，也不替代上面的列表。
+    """
+    try:
+        from utils import critique_map_viz as VIZ
+        from urllib.parse import parse_qs, urlparse
+        q = parse_qs(urlparse(getattr(h, "path", "") or "").query)
+        dark = (q.get("dark") or ["0"])[0] in ("1", "true", "yes")
+        return 200, {"ok": True, "html": VIZ.build_html(str(api.ROOT), dark=dark)}
+    except Exception as e:                                      # noqa: BLE001
+        return 500, {"ok": False, "error": type(e).__name__ + ": " + str(e)[:200]}
+
+
 def handle_critique_issue(h, body):
     """POST /critique/issue —— 作者记一条问题（GUI-only）。"""
     guard = _gui(h, "记批评问题")
@@ -219,6 +234,7 @@ def handle_critique_supersede(h, body):
 
 ROUTES = (
     ("GET", "/critique/map", handle_critique_map),
+    ("GET", "/critique/map_html", handle_critique_map_html),
     ("GET", "/critique/prompt", handle_critique_prompt),
     ("POST", "/critique/issue", handle_critique_issue),
     ("POST", "/critique/position", handle_critique_position),
