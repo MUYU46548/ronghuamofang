@@ -94,6 +94,11 @@ def main():
                     route.fulfill(status=status, content_type="application/json",
                                   body=json.dumps(data, ensure_ascii=False))
                     return
+                if request.method == "POST" and path == "/setting/graph_positions":
+                    status, data = state.handle_post_positions(request.post_data_json or {})
+                    route.fulfill(status=status, content_type="application/json",
+                                  body=json.dumps(data, ensure_ascii=False))
+                    return
                 data = state.get(path)
                 if data is None:
                     route.continue_()
@@ -103,7 +108,8 @@ def main():
 
             ctx.route(re.compile(
                 r".*/(state|health|license|config/project|setting/current|"
-                r"setting/appearances|setting/versions|setting/relation_overrides)$"),
+                r"setting/appearances|setting/versions|setting/relation_overrides|"
+                r"setting/graph_positions)$"),
                 handle)
 
             page.goto(base_url + "/")
@@ -183,6 +189,20 @@ def main():
             pos_after = positions(page)
             eq, why = same_positions(pos_before, pos_after, tol=1.5)
             check("刷新重开关系图：节点位置与刷新前一致", eq, why)
+            check("节点位置已写进项目数据（假后端收到 POST）",
+                  state.graph_position_posts >= 1
+                  and any(state.graph_positions.values()),
+                  (state.graph_position_posts, list(state.graph_positions)))
+            # 模拟换机器 / 清缓存：只清 localStorage，仍能从项目数据恢复
+            page.evaluate("""() => Object.keys(localStorage)
+              .filter(k => k.startsWith('mofang_rg_positions::'))
+              .forEach(k => localStorage.removeItem(k))""")
+            page.reload()
+            open_relation(page)
+            page.wait_for_timeout(600)
+            pos_from_server = positions(page)
+            eq3, why3 = same_positions(pos_before, pos_from_server, tol=1.5)
+            check("清掉 localStorage 后仍从项目数据恢复节点位置", eq3, why3)
 
             print("\n[E] 隐藏一条关系：其他节点位置不变")
             pos_hide0 = positions(page)

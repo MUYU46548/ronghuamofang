@@ -84,6 +84,8 @@ class ApiState:
         self.mtime = None
         self.posts = 0
         self.conflicts = []
+        self.graph_positions = {}
+        self.graph_position_posts = 0
 
     def handle_post(self, body):
         expected = body.get("expected_mtime")
@@ -96,6 +98,15 @@ class ApiState:
         self.mtime = float(time.time()) + self.posts * 0.01
         self.overrides = body.get("overrides") or {"version": 1, "kind": "relation-overrides", "links": []}
         return 200, {"ok": True, "mtime": self.mtime}
+
+    def handle_post_positions(self, body):
+        book = str((body or {}).get("book") or "")
+        pos = (body or {}).get("positions") or {}
+        if not book:
+            return 400, {"ok": False, "error": "book 必填"}
+        self.graph_positions[book] = pos
+        self.graph_position_posts += 1
+        return 200, {"ok": True, "book": book, "count": len(pos)}
 
     def get(self, path):
         if path == "/state":
@@ -117,6 +128,8 @@ class ApiState:
                     "live": {"exists": False, "counts": {}}, "note": ""}
         if path == "/setting/relation_overrides":
             return {"ok": True, "mtime": self.mtime, "overrides": self.overrides}
+        if path == "/setting/graph_positions":
+            return {"ok": True, "books": self.graph_positions}
         return None
 
 

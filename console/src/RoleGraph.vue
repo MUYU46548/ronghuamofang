@@ -78,22 +78,107 @@ const showLabels = ref(true);
 const linkStyle = ref(localStorage.getItem("mofang_rg_link_style") === "straight"
   ? "straight" : "curve");
 const arrowBoth = ref(localStorage.getItem("mofang_rg_arrow_both") === "1");
-// 节点位置按世界观（书名）持久化：重开关系图不乱；隐藏关系不改其他节点位置
-const posKey = computed(() => "mofang_rg_positions::"
-  + (String(props.bookTitle || "").trim() || "__default__"));
+// 节点位置按世界观（书名）持久化：重开关系图不乱；隐藏关系不改其他节点位置。
+// 2026-12-23：项目数据 `data/setting/graphPositions.json` 是真源（跨机器/清缓存仍在），
+// localStorage 仍写一份作离线缓存；旧数据首次读到空服务器时自动迁一次。
+const posBookName = () => String(props.bookTitle || "").trim() || "__default__";
+const posKey = computed(() => "mofang_rg_positions::" + posBookName());
+const positionsByBook = ref({});
+let posLoaded = false;
+let posSaveTimer = null;
+let posInflight = null;
+const lastPosSaved = {};
+
+function normalizePosObj(raw) {
+  const out = {};
+  if (!raw || typeof raw !== "object") return out;
+  for (const [k, v] of Object.entries(raw)) {
+    let x;
+    let y;
+    if (Array.isArray(v) && v.length === 2) {
+      x = Number(v[0]); y = Number(v[1]);
+    } else if (v && typeof v === "object") {
+      x = Number(v.x); y = Number(v.y);
+    } else {
+      continue;
+    }
+    if (Number.isFinite(x) && Number.isFinite(y)) {
+      out[k] = [Math.round(x * 10) / 10, Math.round(y * 10) / 10];
+    }
+  }
+  return out;
+}
+
+function readLocalPositions() {
+  try {
+    return normalizePosObj(JSON.parse(localStorage.getItem(posKey.value) || "{}"));
+  } catch {
+    return {};
+  }
+}
 
 function loadSavedPositions() {
+  const book = posBookName();
+  const server = positionsByBook.value[book];
+  const obj = (server && Object.keys(server).length) ? server : readLocalPositions();
   const out = new Map();
+  for (const [k, v] of Object.entries(obj || {})) {
+    out.set(k, { x: Number(v[0]), y: Number(v[1]) });
+  }
+  return out;
+}
+
+async function postPositions(book, obj) {
+  if (!props.api) return false;
+  const s = JSON.stringify(obj);
+  if (lastPosSaved[book] === s) return true;
   try {
-    const raw = JSON.parse(localStorage.getItem(posKey.value) || "{}");
-    for (const [k, v] of Object.entries(raw || {})) {
-      if (Array.isArray(v) && v.length === 2
-          && Number.isFinite(Number(v[0])) && Number.isFinite(Number(v[1]))) {
-        out.set(k, { x: Number(v[0]), y: Number(v[1]) });
+    const r = await props.api("/setting/graph_positions", "POST", { book, positions: obj });
+    if (r && r.status === 200 && r.data && r.data.ok !== false) {
+      lastPosSaved[book] = s;
+      return true;
+    }
+  } catch { /* 存不上不影响当前图，本地缓存还在 */ }
+  return false;
+}
+
+async function loadPositions() {
+  const book = posBookName();
+  const local = readLocalPositions();
+  if (!props.api) { posLoaded = true; return; }
+  try {
+    const r = await props.api("/setting/graph_positions");
+    const d = (r && r.data) || {};
+    if (r && r.status === 200 && d.ok) {
+      const books = (d.books && typeof d.books === "object") ? d.books : {};
+      const srv = normalizePosObj(books[book]);
+      if (Object.keys(srv).length) {
+        positionsByBook.value = { ...positionsByBook.value, [book]: srv };
+        lastPosSaved[book] = JSON.stringify(srv);
+      } else if (Object.keys(local).length) {
+        // 旧版只存 localStorage：首次读到空服务器时迁上去（失败则继续用本地缓存）
+        positionsByBook.value = { ...positionsByBook.value, [book]: local };
+        await postPositions(book, local);
       }
     }
-  } catch { /* 坏缓存当作没有 */ }
-  return out;
+  } catch { /* 读不到就用本地缓存 */ }
+  posLoaded = true;
+}
+
+function flushPositionsSave() {
+  if (!props.api || !posLoaded || posInflight) return;
+  const book = posBookName();
+  const obj = positionsByBook.value[book] || {};
+  posInflight = postPositions(book, obj).finally(() => { posInflight = null; });
+}
+
+function schedulePositionsSave() {
+  if (!props.api || !posLoaded) return;
+  if (posSaveTimer) clearTimeout(posSaveTimer);
+  posSaveTimer = setTimeout(() => {
+    posSaveTimer = null;
+    flushPositionsSave();
+  }, 500);
 }
 
 function savePositions() {
@@ -106,6 +191,9 @@ function savePositions() {
       }
     }
     localStorage.setItem(posKey.value, JSON.stringify(out));
+    const book = posBookName();
+    positionsByBook.value = { ...positionsByBook.value, [book]: normalizePosObj(out) };
+    schedulePositionsSave();
   } catch { /* 存不下不影响当前图 */ }
 }
 
@@ -1773,6 +1861,7 @@ async function refreshData() {
 onMounted(async () => {
   window.addEventListener("keydown", onKeydown);
   await nextTick();
+  await loadPositions();
   safeBuild();
   await loadOverrides();
 });
@@ -1782,10 +1871,19 @@ onUnmounted(() => {
   window.removeEventListener("keydown", onKeydown);
   if (sim) sim.stop();
   if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
+  if (posSaveTimer) { clearTimeout(posSaveTimer); posSaveTimer = null; }
   if (noticeTimer) { clearTimeout(noticeTimer); noticeTimer = null; }
+  if (props.api) flushPositionsSave();
   if (props.api && overridesLoaded.value && (dirty.value || saveState.value === "error")) {
     flushSave().catch(() => {});
   }
+});
+
+watch(() => props.bookTitle, async () => {
+  if (teardown) return;
+  await loadPositions();
+  await nextTick();
+  safeBuild({ settle: false, keepView: true });
 });
 
 watch(sel, (n) => {

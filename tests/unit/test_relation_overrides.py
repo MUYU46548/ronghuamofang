@@ -339,6 +339,40 @@ def main():
                       {"op": "delete", "name": "不存在的人",
                        "expected_mtime": d.get("mtime")})
         check("G14 删不存在的角色 → 404", code == 404 and d.get("ok") is False, (code, d))
+
+        print("\n[H] 关系图节点位置（项目数据 graphPositions.json）")
+        code, d = req("GET", "/setting/graph_positions")
+        check("H1 缺文件 GET = 空表（不是 404）",
+              code == 200 and d.get("ok") is True and d.get("books") == {}, (code, d))
+        setting_before = setting_path.read_bytes()
+        code, d = req("POST", "/setting/graph_positions",
+                      {"book": "书甲", "positions": {"甲": [10.44, 20.55], "乙": [30, 40]}})
+        check("H2 POST 写入一本节点位置 → 200", code == 200 and d.get("ok") is True
+              and d.get("count") == 2, (code, d))
+        gp_path = tmp / "data" / "setting" / "graphPositions.json"
+        check("H3 落在独立文件 data/setting/graphPositions.json",
+              gp_path.exists() and "书甲" in gp_path.read_text(encoding="utf-8"))
+        check("H4 写位置不动 setting.json", setting_path.read_bytes() == setting_before)
+        code, d = req("POST", "/setting/graph_positions",
+                      {"book": "书乙", "positions": {"丙": [1, 2]}})
+        code, d = req("GET", "/setting/graph_positions")
+        books = d.get("books") or {}
+        check("H5 第二本书独立保存、不覆盖第一本",
+              code == 200 and books.get("书甲", {}).get("甲") == [10.4, 20.6]
+              and books.get("书乙", {}).get("丙") == [1, 2], books)
+        check("H6 第二次写入留 history 备份",
+              bool(list((tmp / "data" / "setting" / "history").glob("graphPositions_*.json"))))
+        code, d = req("POST", "/setting/graph_positions",
+                      {"book": "书甲", "positions": {"甲": "坏值"}})
+        check("H7 坏位置值 → 400 且盘上不变",
+              code == 400 and json.loads(gp_path.read_text(encoding="utf-8"))["books"]["书甲"]["甲"] == [10.4, 20.6],
+              (code, d))
+        code, d = req("POST", "/setting/graph_positions",
+                      {"book": "", "positions": {}})
+        check("H8 缺书名 → 400", code == 400, (code, d))
+        code, d = req("POST", "/setting/graph_positions",
+                      {"book": "书甲", "positions": {"甲": [1e7, 2]}})
+        check("H9 坐标越界 → 400", code == 400, (code, d))
     finally:
         try:
             proc.terminate()

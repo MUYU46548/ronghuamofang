@@ -641,6 +641,128 @@ def handle_relation_overrides_post(h, body):
         return 500, {"ok": False, "error": "%s: %s" % (type(e).__name__, str(e)[:200])}
 
 
+# ---------- 关系图节点位置（2026-12-23）：按书名存进项目数据 ----------
+#
+# 此前只存在浏览器 localStorage（按书名），换机器/清缓存就回到自动布局。
+# 独立文件 data/setting/graphPositions.json（不动 setting.json / relationOverrides.json）：
+#   {"version": 1, "kind": "graph-positions", "books": {"书名": {"节点key": [x, y]}}}
+# 只读/写布局偏好，不进撤销栈；GET 全量给前端按书名取，POST 只更新一本书。
+
+def _graph_positions_paths():
+    base = api.ROOT / "data" / "setting"
+    return base / "graphPositions.json", base / "history"
+
+
+def _empty_graph_positions():
+    return {"version": 1, "kind": "graph-positions", "books": {}}
+
+
+def _normalize_positions_map(raw):
+    """校验一本书的节点位置：键是节点 key，值是有限数字的 [x, y]。"""
+    if raw is None:
+        return {}, ""
+    if not isinstance(raw, dict):
+        return None, "positions 必须是对象"
+    if len(raw) > 2000:
+        return None, "positions 节点数过多（最多 2000）"
+    out = {}
+    for k, v in raw.items():
+        key = str(k or "").strip()
+        if not key or len(key) > 160:
+            return None, "positions 的节点 key 必填且不超过 160 字"
+        if not isinstance(v, (list, tuple)) or len(v) != 2:
+            return None, "positions[%s] 必须是 [x, y]" % key
+        try:
+            x = float(v[0])
+            y = float(v[1])
+        except (TypeError, ValueError):
+            return None, "positions[%s] 的 x/y 必须是数字" % key
+        if not (x == x and y == y and abs(x) != float("inf") and abs(y) != float("inf")):
+            return None, "positions[%s] 的 x/y 必须是有限数字" % key
+        if abs(x) > 1e6 or abs(y) > 1e6:
+            return None, "positions[%s] 的 x/y 超出范围" % key
+        out[key] = [round(x, 1), round(y, 1)]
+    return out, ""
+
+
+def _normalize_graph_positions(raw):
+    if not isinstance(raw, dict):
+        return None, "graphPositions 必须是对象"
+    if raw.get("version") not in (None, 1):
+        return None, "graphPositions.version 只支持 1"
+    if raw.get("kind") not in (None, "graph-positions"):
+        return None, "graphPositions.kind 只能是 graph-positions"
+    books_raw = raw.get("books")
+    if books_raw is None:
+        books_raw = {}
+    if not isinstance(books_raw, dict):
+        return None, "graphPositions.books 必须是对象"
+    books = {}
+    for bk, pos in books_raw.items():
+        name = str(bk or "").strip()
+        if not name or len(name) > 200:
+            return None, "graphPositions.books 的书名必填且不超过 200 字"
+        norm, why = _normalize_positions_map(pos)
+        if norm is None:
+            return None, "书“%s”：%s" % (name, why)
+        books[name] = norm
+    return {"version": 1, "kind": "graph-positions", "books": books}, ""
+
+
+def handle_graph_positions_get(h):
+    """GET /setting/graph_positions → 所有书的节点位置；没有文件 = 空表。"""
+    path, _hist = _graph_positions_paths()
+    if not path.exists():
+        return 200, {"ok": True, "books": {}}
+    try:
+        raw = api.json.loads(path.read_text(encoding="utf-8"))
+        data, why = _normalize_graph_positions(raw)
+        if data is None:
+            return 500, {"ok": False, "error": "graphPositions.json 内容不合法：" + why}
+        return 200, {"ok": True, "books": data["books"]}
+    except Exception as e:                                   # noqa: BLE001
+        return 500, {"ok": False, "error": "graphPositions.json 解析失败：%s: %s"
+                     % (type(e).__name__, str(e)[:200])}
+
+
+def handle_graph_positions_post(h, body):
+    """POST /setting/graph_positions {book, positions} → 只更新这一本书的位置（写前备份）。"""
+    import time
+
+    if not isinstance(body, dict):
+        return 400, {"ok": False, "error": "请求体必须是对象"}
+    book = str(body.get("book") or "").strip()
+    if not book or len(book) > 200:
+        return 400, {"ok": False, "error": "book 必填且不超过 200 字"}
+    norm, why = _normalize_positions_map(body.get("positions"))
+    if norm is None:
+        return 400, {"ok": False, "error": why}
+    path, hist = _graph_positions_paths()
+    data = _empty_graph_positions()
+    if path.exists():
+        try:
+            cur, bad = _normalize_graph_positions(api.json.loads(path.read_text(encoding="utf-8")))
+        except Exception as e:                               # noqa: BLE001
+            return 500, {"ok": False, "error": "graphPositions.json 解析失败，未覆盖：%s" % str(e)[:160]}
+        if cur is None:
+            return 500, {"ok": False, "error": "graphPositions.json 内容不合法，未覆盖：" + bad}
+        data = cur
+    data["books"][book] = norm
+    try:
+        if path.exists():
+            hist.mkdir(parents=True, exist_ok=True)
+            stamp = time.strftime("%Y%m%d_%H%M%S")
+            backup = hist / ("graphPositions_%s.json" % stamp)
+            if backup.exists():
+                backup = hist / ("graphPositions_%s_%d.json" % (stamp, int(time.time() * 1000) % 100000))
+            backup.write_text(path.read_text(encoding="utf-8"), encoding="utf-8")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        api.nf_write_text(str(path), api.json.dumps(data, ensure_ascii=False, indent=2))
+        return 200, {"ok": True, "book": book, "count": len(norm)}
+    except Exception as e:                                   # noqa: BLE001
+        return 500, {"ok": False, "error": "%s: %s" % (type(e).__name__, str(e)[:200])}
+
+
 # ---------- 图上改人物（2026-12-21，P3）：写回 setting.json + 同步引用 ----------
 #
 # 为什么单列这一段而不是让前端把整份 setting 再 POST /setting/save：
@@ -1146,6 +1268,8 @@ ROUTES = (
     ("POST", "/setting/save", handle_setting_save),
     ("GET", "/setting/relation_overrides", handle_relation_overrides_get),
     ("POST", "/setting/relation_overrides", handle_relation_overrides_post),
+    ("GET", "/setting/graph_positions", handle_graph_positions_get),
+    ("POST", "/setting/graph_positions", handle_graph_positions_post),
     ("POST", "/setting/character", handle_character_post),
     # 人工分歧的裁决（2026-11-14）：摆事实谁都能写，签字只有作者。
     ("POST", "/setting/conflict/resolve", handle_conflict_resolve),

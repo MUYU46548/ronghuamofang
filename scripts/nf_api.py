@@ -3396,6 +3396,9 @@ class Handler(BaseHTTPRequestHandler):
         elif p == "/setting/appearances":
             # 实现已迁至 nf_api_domains.materials（P2 拆分）；此处只做转发。
             self._send(*_dom(dom_materials.handle_setting_appearances(self)))
+        elif p == "/setting/graph_positions":
+            # 关系图节点位置（2026-12-23）：按书名存项目数据，不再只靠 localStorage。
+            self._send(*_dom(dom_setting_state.handle_graph_positions_get(self)))
         elif p == "/setting/relation_overrides":
             # 关系覆盖层读侧（2026-12-20）：没有文件 = 空覆盖（不是 404）。
             self._send(*_dom(dom_setting_state.handle_relation_overrides_get(self)))
@@ -4312,6 +4315,9 @@ class Handler(BaseHTTPRequestHandler):
                 # 实现搬进 nf_api_domains.setting_state（问题总账第 3 条：分发器留 elif，
                 # 分支体搬走）。指纹闸 / 备份 / 写盘顺序见该函数文档。
                 self._send(*_dom(dom_setting_state.handle_setting_save(self, body)))
+            elif p == "/setting/graph_positions":
+                # 只写布局偏好；独立文件 + 写前备份，不动 setting.json。
+                self._send(*_dom(dom_setting_state.handle_graph_positions_post(self, body)))
             elif p == "/setting/relation_overrides":
                 # 关系覆盖层写侧（2026-12-20）：只写 relationOverrides.json，不改 setting.json；
                 # expected_mtime 对不上 → 409，成功写前留 history 备份。
