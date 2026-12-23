@@ -81,8 +81,8 @@ def case_repeat():
 def case_name_drift():
     print("\n[3] 名字变体（五道闸）")
     chapters = [
-        mk_chapter(1, ["顾北推开门。", "顾白说：「我不去。」", "顾北在门口站了很久。"]),
-        mk_chapter(2, ["顾北回头看了一眼。", "顾白在院中站了很久。", "顾北说：「走。」", "顾白说：「等等。」"]),
+        mk_chapter(1, ["顾北推开门。", "顾白说：“我不去。”", "顾北在门口站了很久。"]),
+        mk_chapter(2, ["顾北回头看了一眼。", "顾白在院中站了很久。", "顾北说：“走。”", "顾白说：“等等。”"]),
     ]
     known = {"顾北": "顾北"}
     findings = C.detect_name_drift(chapters, known)
@@ -94,19 +94,19 @@ def case_name_drift():
 
     quiet = [
         mk_chapter(1, ["顾白推开门。", "顾北点头。"]),
-        mk_chapter(2, ["顾白转身。", "顾白站住。", "顾北说：「走。」"]),
+        mk_chapter(2, ["顾白转身。", "顾白站住。", "顾北说：“走。”"]),
     ]
     q = [f for f in C.detect_name_drift(quiet, known) if "顾白" in f["title"]]
     check("没开口说过话的候选不报", q == [], q)
 
-    single = [mk_chapter(1, ["顾白说：「我不去。」", "顾白回头。", "顾白发愣。"])]
+    single = [mk_chapter(1, ["顾白说：“我不去。”", "顾白回头。", "顾白发愣。"])]
     s = [f for f in C.detect_name_drift(single, known) if "顾白" in f["title"]]
     check("只在单章扎堆的候选不报（跨章闸）", s == [], s)
 
     active = [
-        mk_chapter(1, ["顾白说：「一。」", "顾北说：「二。」"]),
-        mk_chapter(2, ["顾白说：「三。」", "顾北说：「四。」"]),
-        mk_chapter(3, ["顾白说：「五。」", "顾北说：「六。」"]),
+        mk_chapter(1, ["顾白说：“一。”", "顾北说：“二。”"]),
+        mk_chapter(2, ["顾白说：“三。”", "顾北说：“四。”"]),
+        mk_chapter(3, ["顾白说：“五。”", "顾北说：“六。”"]),
     ]
     a = [f for f in C.detect_name_drift(active, known) if "顾白" in f["title"]]
     check("两个都是≥3 次的活跃说话人 → 不判笔误", a == [], a)
@@ -114,8 +114,8 @@ def case_name_drift():
     seen = C.build_known_names(["顾北"], {"顾北": ["小顾"]})
     check("别名进已知名索引", "小顾" in seen and seen["小顾"] == "顾北")
     check("候选恰是别名时不报", all("小顾" not in f["title"] for f in C.detect_name_drift(
-        [mk_chapter(1, ["小顾说：「走。」", "小顾回头。"]),
-         mk_chapter(2, ["小顾说：「等等。」", "小顾站住。"])], seen)))
+        [mk_chapter(1, ["小顾说：“走。”", "小顾回头。"]),
+         mk_chapter(2, ["小顾说：“等等。”", "小顾站住。"])], seen)))
 
 
 def case_matrix_and_dropout():

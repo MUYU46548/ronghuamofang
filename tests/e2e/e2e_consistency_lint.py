@@ -11,8 +11,8 @@
 
 覆盖：
   A  API `/consistency/report` 规则命中与统计（重复句 / 名字变体 / 断线 / 从未同章 / 伏笔回验）
-  B  章节页签里渲染「一致性检查」卡：摘要、发现列表、出场分布、从未同章、说明
-  C  点「存为对比起点」→ POST 落盘 → 页面显示新增 0 / 未变 N
+  B  章节页签里渲染“一致性检查”卡：摘要、发现列表、出场分布、从未同章、说明
+  C  点“存为对比起点”→ POST 落盘 → 页面显示新增 0 / 未变 N
   D  改前 / 改后同视口截图（before_chapters / after_chapters / after_findings / after_heatmap）
   E  没有来自 /consistency 的失败请求 / 4xx/5xx
 """
@@ -115,27 +115,27 @@ def chapter_text(n):
         lines.append(REPEAT_SENTENCE)
         lines.append("")
     if n == 3:
-        lines.append("顾白说：「我不去。」")
+        lines.append("顾白说：“我不去。”")
         lines.append("")
         lines.append("顾白在门口站了很久。")
         lines.append("")
     if n == 5:
-        lines.append("顾白说：「等等。」")
+        lines.append("顾白说：“等等。”")
         lines.append("")
     if n % 2 == 1 and n <= 19:
         lines.append("沈砚推门进来，把伞靠在门边。")
         lines.append("")
-        lines.append("沈砚说：「今天到这里。」")
+        lines.append("沈砚说：“今天到这里。”")
         lines.append("")
     if n % 2 == 0 and n <= 20:
         lines.append("程砧在灯下翻着册子。")
         lines.append("")
-        lines.append("程砧说：「还差一页。」")
+        lines.append("程砧说：“还差一页。”")
         lines.append("")
     if n <= 10:
         lines.append("顾北把剑横在膝上。")
         lines.append("")
-        lines.append("顾北说：「再等一等。」")
+        lines.append("顾北说：“再等一等。”")
         lines.append("")
     if 5 <= n <= 21:
         lines.append("许眠替众人把茶斟满。")
@@ -349,7 +349,7 @@ def main(argv=None):
             byrow = {r["name"]: r for r in rows}
             check("出场矩阵 6 行 × 21 列", len(rows) == 6 and len(matrix.get("cols") or []) == 21,
                   (len(rows), len(matrix.get("cols") or [])))
-            check("别名归并：顾北第 1 章含「小顾」共 3 次（顾北×2 + 小顾×1）",
+            check("别名归并：顾北第 1 章含“小顾”共 3 次（顾北×2 + 小顾×1）",
                   (byrow.get("顾北") or {}).get("per_chapter", {}).get("1") == 3,
                   (byrow.get("顾北") or {}).get("per_chapter"))
             check("从未同章：沈砚与程砧一对",
@@ -416,7 +416,7 @@ def main(argv=None):
 
             print("\n=== C. 存对比起点（POST） ===")
             save_btn = card.locator('[data-cl="baseline-save"]')
-            check("有「存为对比起点」按钮", save_btn.count() == 1, save_btn.count())
+            check("有“存为对比起点”按钮", save_btn.count() == 1, save_btn.count())
             if save_btn.count():
                 with page.expect_response(
                         lambda r: "/consistency/baseline" in r.url and r.request.method == "POST",
@@ -446,13 +446,13 @@ def main(argv=None):
             check("伏笔清单渲染（含 f003 一行）",
                   fs.count() >= 1 and fs_row.count() == 1,
                   (fs.count(), fs_row.count()))
-            check("没原句的条目显示「未记原句」", "未记原句" in fs_row.inner_text(),
+            check("没原句的条目显示“未记原句”", "未记原句" in fs_row.inner_text(),
                   fs_row.inner_text()[:120])
-            check("有原句的条目显示「已记原句」",
+            check("有原句的条目显示“已记原句”",
                   "已记原句" in fs.inner_text(), fs.inner_text()[:200])
             fs_row.get_by_role("button", name="记原句").click()
             editor = fs.locator('[data-cl="evidence-editor"]')
-            check("点「记原句」出现原句编辑区（章号 + 原句 + 保存）",
+            check("点“记原句”出现原句编辑区（章号 + 原句 + 保存）",
                   editor.count() == 1
                   and editor.locator('[data-cl="evidence-chapter"]').count() == 1
                   and editor.locator('[data-cl="evidence-text"]').count() == 1
@@ -475,7 +475,7 @@ def main(argv=None):
                   and st3.get("evidence_missing") == 1, st3)
             fs_row2 = fs.locator('[data-cl="foreshadow-table"] tbody tr').filter(
                 has_text="抽屉里的旧钥匙").first
-            check("保存后该行变为「已记原句」，编辑区关闭",
+            check("保存后该行变为“已记原句”，编辑区关闭",
                   "已记原句" in fs_row2.inner_text()
                   and fs.locator('[data-cl="evidence-editor"]').count() == 0,
                   fs_row2.inner_text()[:120])
