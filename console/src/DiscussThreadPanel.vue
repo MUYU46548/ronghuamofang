@@ -10,6 +10,7 @@
         <input v-model.number="chapter" type="number" min="1" class="discuss-no w-16 px-1.5 py-0.5" @change="switchChapter" />
         章</label>
       <UiButton @click="load" title="读这一章的讨论">刷新</UiButton>
+      <DiscussEvidenceReport :api="api" :chapter="chapter" :topic="picked" />
       <UiButton v-if="picked" @click="compress" :disabled="sugBusy"
               title="把很早的轮次压成摘要（只动给模型看的那份会话，讨论稿原文一个字不改）">
         压缩老轮次
@@ -163,6 +164,7 @@
 import { computed, ref, watch, onUnmounted } from "vue";
 import UiButton from "./components/ui/UiButton.vue";
 import DiscussOptions from "./components/DiscussOptions.vue";
+import DiscussEvidenceReport from "./components/DiscussEvidenceReport.vue";
 import { loadDraft, saveDraft, clearDraft, hasDraft, draftKey } from "./draftStore.js";
 import { API } from "./apiBase.js";
 

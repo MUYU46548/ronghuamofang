@@ -37,6 +37,7 @@ import { API } from "./apiBase.js";
 import { renderMarkdown } from "./md.js";
 import UiButton from "./components/ui/UiButton.vue";
 import DiscussOptions from "./components/DiscussOptions.vue";
+import DiscussEvidenceReport from "./components/DiscussEvidenceReport.vue";
 import BriefingPanel from "./BriefingPanel.vue";
 import CritiquePanel from "./CritiquePanel.vue";
 
@@ -677,6 +678,7 @@ function switchTo(t) { openThread(t); }
         </span>
         <span style="flex:1"></span>
         <div class="db-head-actions">
+          <DiscussEvidenceReport :api="api || API" chapter="book" :topic="picked" />
           <!-- 写前问询台：全站唯一入口（D-387 验收线） -->
           <UiButton data-f="open-briefing" @click="openBriefing"
                     title="三层 15 题，把“这本书是什么故事”先问清楚；可选项，不走也能写">

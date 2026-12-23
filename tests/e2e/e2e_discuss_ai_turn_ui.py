@@ -311,6 +311,18 @@ def main():
             check("U9 有'压缩老轮次'入口",
                   page.locator("button").filter(has_text="压缩老轮次").count() >= 1)
 
+            print("\n【7a】核验引文：只读逐条对照当前正文")
+            page.get_by_role("button", name="核验引文").first.click()
+            page.locator('[data-f="evidence-report"]').wait_for(timeout=15000)
+            rp = page.locator('[data-f="evidence-report"]').inner_text()
+            check("U9b 核验弹窗列出当前章讨论",
+                  "第 3 章" in rp and TOPIC in rp, rp[:160])
+            check("U9b 引文核验结果用中文说清（对得上/非引文）",
+                  ("对得上" in rp or "非引文" in rp) and "不落盘" in rp, rp[:240])
+            page.screenshot(path=str(OUT / "evidence_report.png"), full_page=False)
+            page.locator('[data-f="close-evidence-report"]').click()
+            page.locator('[data-f="evidence-report"]').wait_for(state="detached", timeout=5000)
+
             print("\n【7b】一轮的 2–4 个改法（DKE v14 吸收：四行差异 + 风险/依据不足）")
             opt_box = page.locator(".discuss-options")
             check("U10 界面有方案卡（这一轮的 N 个改法）", opt_box.count() >= 1,
