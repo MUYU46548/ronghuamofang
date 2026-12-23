@@ -392,9 +392,34 @@ def main(argv=None):
             print("\n=== B2. 批评地图只读快照 ===")
             dialog.locator('[data-f="critique-map-btn"]').click()
             dialog.locator('[data-f="critique-map-frame"]').wait_for(timeout=15000)
-            map_text = page.frame_locator('[data-f="critique-map-frame"]').locator("body").inner_text()
+            map_frame = page.frame_locator('[data-f="critique-map-frame"]')
+            map_text = map_frame.locator("body").inner_text()
             check("批评地图打开并含账本内容",
                   "批评地图" in map_text and "结尾该怎么收" in map_text)
+            check("地图默认是节点连线视图（列表隐藏）",
+                  map_frame.locator('[data-f="critique-map-view"]').is_visible()
+                  and map_frame.locator("#view-list").is_hidden())
+            node_count = map_frame.locator(".gnode").count()
+            edge_count = map_frame.locator("#edges path").count()
+            check("地图画出问题/写法/理由节点与连线",
+                  node_count >= 4 and edge_count >= 3, (node_count, edge_count))
+            map_frame.locator(".gnode.issue").filter(has_text="结尾该怎么收").first.click()
+            insp_text = map_frame.locator("#insp").inner_text()
+            check("点节点在右侧显示详情与相邻节点",
+                  "问题" in insp_text and "结尾该怎么收" in insp_text
+                  and "连到" in insp_text, insp_text[:120])
+            before_style = map_frame.locator("#world").get_attribute("style") or ""
+            map_frame.locator("#map-zoom-in").click()
+            after_style = map_frame.locator("#world").get_attribute("style") or ""
+            check("缩放按钮改变画布视图", before_style != after_style,
+                  (before_style, after_style))
+            map_frame.locator("#tab-list").click()
+            check("地图顶部可切回列表视图",
+                  map_frame.locator("#view-list").is_visible()
+                  and map_frame.locator("details.issue").count() >= 1)
+            map_frame.locator("#tab-map").click()
+            check("列表可再切回地图视图",
+                  map_frame.locator('[data-f="critique-map-view"]').is_visible())
             shot(page, "after_map")
             dialog.get_by_role("button", name="返回列表").click()
             dialog.locator(".cq-issue").first.wait_for(timeout=10000)
@@ -428,6 +453,11 @@ def main(argv=None):
                 '[data-f="critique-map-frame"]').locator("body").inner_text()
             check("暗色主题下批评地图可打开并含账本内容",
                   "批评地图" in dark_map_text and "结尾该怎么收" in dark_map_text)
+            dark_canvas_bg = page.frame_locator(
+                '[data-f="critique-map-frame"]').locator("#viewport").evaluate(
+                    "el => getComputedStyle(el).backgroundColor")
+            check("暗色主题下地图画布不再白底",
+                  dark_canvas_bg == "rgb(27, 27, 30)", dark_canvas_bg)
             shot(page, "after_dark_map")
             dialog.get_by_role("button", name="返回列表").click()
             browser.close()
