@@ -196,7 +196,7 @@ def make_anchor(root: str | Path, chapter: int, quote: str, *,
     if n <= 0:
         raise EvidenceError("章号必须是从 1 开始的整数")
     if not isinstance(quote, str) or quote == "":
-        raise EvidenceError("引文不能为空（空着就保持未核对，不冒充已锚定）")
+        raise EvidenceError("引文不能为空（空着就保持未核对，不冒充已核对）")
     if len(quote) > MAX_QUOTE_CHARS:
         raise EvidenceError("引文太长了（上限 %d 字）" % MAX_QUOTE_CHARS)
     if text is None:

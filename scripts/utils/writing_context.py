@@ -8,13 +8,21 @@
 - 参与本段的实体资料：白名单化的实体档案（见 `ENTITY_PROFILE_FIELDS`）+
   该实体在**当前卷**的分卷状态卡，只取状态卡字段；调用方已有实体档案块时
   可传 `include_profiles=False`，只带分卷状态卡（实体名/类别仍随状态卡输出并记入清单）；
+- 大纲“涉及角色”一跳链接带出的关联条目（`entity.related`，档案同白名单字段）+
+  大纲直接点名/一跳关联的地点、势力、世界规则、物品（2026-12-23 整段切换补齐）；
 - 这些参与实体在**本章之前**的事实（来自 `story_state` 的死亡 / 失去物品 / 持有物品，
   按实体名筛选；`unknown_name` / `act` / `time` 不进）；
+- 本章相关时间线（`year` / `event` / `locked`）与情节碎片（`summary` / `status`，
+  含未启用候选素材）—— 2026-12-23 整段切换补齐；
 - 当前卷未收回的伏笔 + 所有超期伏笔，只取 `title` / `content`；
+- 世界规则：已确认规则卡优先；没有确认卡时回落旧规则源
+  （`world_rules_legacy`，只取 `name` / `statement` / `forbidden` / `prefer` / `severity`）；
 - 真实的 preceding 正文：上一章当前最高层正文（整段原文，不是摘要）。
 
 **不送**：实体/卡片的 `id`、`volume`/`part`、`entity_id`、`kind`（内部类型）、
-`locked`、`source`、`path`、`updated_at`、`anchor`、统计/审计字段、`chapter_scopes`。
+`source`、`path`、`updated_at`、`anchor`、统计/审计字段、`chapter_scopes`。
+`locked` 作为**语义标记**进白名单（2026-12-23 整段切换：锁定语义不变），
+只在条目确实 locked 时出现，渲染为“locked，不可违逆”。
 
 ## 输出
 
@@ -42,31 +50,37 @@ manifest 的 `item_id` 只是清单的内部定位，不进 `block`。
   foreshadow_ledger / 章节正文，全部只读）；
 - 参与实体优先取参数/`chapter_scopes.participants`；都没有时从本章大纲按实体名匹配
   （只认 character/location/faction/item，不猜规则/概念）；
-- 本模块是可供写作/界面直接消费的白名单组装器（stage4 已在任务书里消费它的
-  段，见 `stage4_writing._writing_context_block`）；当前段的卷/篇/场景可在
+- 本模块是写作上下文的**唯一组装器**（2026-12-23 起 stage4 整段切换，
+  见 `stage4_writing._writing_context` / `render_parts`）；当前段的卷/篇/场景可在
   `layered_cards.chapter_scopes` 里显式指定，或由调用参数传入。
-  stage4 传 `include_profiles=False, include_preceding=False`：实体档案与上一章
-  衔接由既有 `character_cards` / `world_context` / `prev_tail` 提供，避免同一份料喂两遍。
+  `include_profiles=False` / `include_preceding=False` 仍保留给其他调用方按需裁剪。
 """
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
+from utils import context_match as cm
 from utils import entity_registry as er
 from utils import evidence_anchor as ea
 from utils import foreshadow_ledger as fl
 from utils import layered_cards as lc
 from utils import story_state as ss
 from utils import world_rule_cards as wrc
-from utils.setting_schema import normalize_character, normalize_period
+from utils import world_rules as wr
+from utils.file_io import read_text
+from utils.setting_schema import FULL_TEXT_CAP, normalize_character, normalize_period
 
 ENTITY_PROFILE_FIELDS = (
     "name", "type", "role", "traits", "abilities", "relations",
-    "summary", "period", "phases",
+    "summary", "body", "locked", "period", "phases",
 )
 FACT_FIELDS = ("chapter", "kind", "subject", "item", "detail")
+TIMELINE_FIELDS = ("year", "event", "locked")
+PLOT_FRAGMENT_FIELDS = ("summary", "status")
+LEGACY_RULE_FIELDS = ("name", "statement", "forbidden", "prefer", "severity")
 _FACT_KIND_LABEL = {"death": "死亡", "lose_item": "失去物品", "hold_item": "持有物品"}
 _PARTICIPANT_KINDS = ("character", "location", "faction", "item", "concept")
 _INFER_KINDS = ("character", "location", "faction", "item")
@@ -77,10 +91,14 @@ WHITELIST: Dict[str, Tuple[str, ...]] = {
     "planning.part": tuple(lc.PLANNING_FIELDS["part"]),
     "planning.scene": tuple(lc.PLANNING_FIELDS["scene"]),
     "entity.profile": ENTITY_PROFILE_FIELDS,
+    "entity.related": ENTITY_PROFILE_FIELDS,
     "entity.volume_state": tuple(lc.STATE_CARD_FIELDS),
     "entity.facts": FACT_FIELDS,
     "foreshadow": ("title", "content"),
     "world_rules": tuple(wrc.CARD_FIELDS),
+    "world_rules_legacy": LEGACY_RULE_FIELDS,
+    "world.timeline": TIMELINE_FIELDS,
+    "plot_fragment": PLOT_FRAGMENT_FIELDS,
     "preceding": ("text",),
 }
 
@@ -98,6 +116,8 @@ _FIELD_LABELS = {
     "abilities": "能力",
     "relations": "关系",
     "summary": "简介",
+    "body": "原文",
+    "locked": "锁定",
     "period": "时期",
     "phases": "分期",
     "participation_scope": "参与程度",
@@ -112,6 +132,12 @@ _FIELD_LABELS = {
     "subject": "对象",
     "item": "物品",
     "detail": "说明",
+    "year": "年份",
+    "event": "事件",
+    "statement": "规则",
+    "forbidden": "不许出现",
+    "prefer": "该说",
+    "severity": "级别",
 }
 _LEVEL_LABELS = {"volume": "卷", "part": "篇", "scene": "场景"}
 
@@ -238,12 +264,18 @@ def _relation_text(rel: Any) -> str:
     return ""
 
 
-def _phase_lines(entry: Any) -> Tuple[str, List[str]]:
+def _phase_lines(entry: Any, outline_text: str = "") -> Tuple[str, List[str]]:
+    """时期标签 + 演变分期（与 setting_schema.period_lines 同一口径）。
+
+    `outline_text` 用于给大纲点到的时期打“← 本章”标记；大纲没提到时期时
+    明确写“按与本章描写相符的那一期写”，不替作者猜。
+    """
     if not isinstance(entry, dict):
         return "", []
     p = normalize_period(entry)
     label = str(p.get("label") or "").strip()
     lines = []
+    hit = False
     for ph in p.get("phases") or []:
         if not isinstance(ph, dict):
             continue
@@ -257,21 +289,48 @@ def _phase_lines(entry: Any) -> Tuple[str, List[str]]:
                 bits.append("%s：%s" % (str(k).strip(), str(v).strip()))
         text = ("%s：" % era if era else "") + "；".join(bits)
         if text.strip():
+            if era and outline_text and era in outline_text:
+                text += "　← 本章大纲提到这个时期，按这一版写"
+                hit = True
             lines.append(text.strip())
+    if lines and outline_text and not hit:
+        lines.append("（本章大纲没写具体时期 —— 按与本章描写相符的那一期写；"
+                     "确实判不出来时取最早出现的那一期，并且别把状态写成永恒不变）")
     return label, lines
 
 
 def _summary_from(raw: Dict[str, Any]) -> str:
     for k in ("description", "desc", "summary", "snippet", "简介", "说明", "描述",
-              "内容", "body"):
+              "内容"):
         v = raw.get(k)
         if isinstance(v, str) and v.strip():
             return v.strip()
     return ""
 
 
-def _profile_from_entry(ent: Dict[str, Any], raw: Any) -> Dict[str, Any]:
-    """把设定集原始条目压成实体档案白名单（内部 locked/source/id 不取）。"""
+def _cap_body(text: str) -> str:
+    """原文上限（与 setting_schema.FULL_TEXT_CAP 同口径）；截断必须写明没进多少。"""
+    if len(text) > FULL_TEXT_CAP:
+        return (text[:FULL_TEXT_CAP]
+                + "\n…（原文共 %d 字，只注入了前 %d 字，余 %d 字未注入）"
+                % (len(text), FULL_TEXT_CAP, len(text) - FULL_TEXT_CAP))
+    return text
+
+
+def _cap_summary(text: str, cap: int) -> str:
+    """摘要上限（角色 200 / 其他条目 300，与旧上下文块同口径）。"""
+    if len(text) > cap:
+        return text[:cap] + "…（共 %d 字，余 %d 字未注入）" % (len(text), len(text) - cap)
+    return text
+
+
+def _profile_from_entry(ent: Dict[str, Any], raw: Any,
+                        outline_text: str = "") -> Dict[str, Any]:
+    """把设定集原始条目压成实体档案白名单。
+
+    2026-12-23 整段切换补齐：`body`（原文全文，优先于简介）、`locked`（语义标记，
+    只在确实 locked 时出现）与时期演变提示；内部 id/source/path 仍不取。
+    """
     kind = str(ent.get("kind") or "")
     name = str(ent.get("name") or "").strip()
     prof: Dict[str, Any] = {"name": name,
@@ -285,11 +344,17 @@ def _profile_from_entry(ent: Dict[str, Any], raw: Any) -> Dict[str, Any]:
             vals = _string_list(nc.get(key))
             if vals:
                 prof[key] = vals
-        if str(nc.get("snippet") or "").strip():
-            prof["summary"] = str(nc["snippet"]).strip()
-        label, phases = _phase_lines(raw)
+        body = str(raw.get("body") or "").strip()
+        if body:
+            prof["body"] = _cap_body(body)
+        elif str(nc.get("snippet") or "").strip():
+            prof["summary"] = _cap_summary(str(nc["snippet"]).strip(), 200)
+        if nc.get("locked"):
+            prof["locked"] = True
+        label, phases = _phase_lines(raw, outline_text)
     else:
         summary = ""
+        body = ""
         traits = []
         abilities = []
         relations = []
@@ -302,6 +367,7 @@ def _profile_from_entry(ent: Dict[str, Any], raw: Any) -> Dict[str, Any]:
                 summary = raw.strip()
         elif isinstance(raw, dict):
             summary = _summary_from(raw)
+            body = str(raw.get("body") or "").strip()
             traits = _string_list(raw.get("traits") or raw.get("tags")
                                   or raw.get("特征") or raw.get("性格"))
             abilities = _string_list(raw.get("abilities") or raw.get("skills")
@@ -314,9 +380,13 @@ def _profile_from_entry(ent: Dict[str, Any], raw: Any) -> Dict[str, Any]:
                 relations = [x for x in (_relation_text(r) for r in rels) if x]
             elif isinstance(rels, str) and rels.strip():
                 relations = [rels.strip()]
-            label, phases = _phase_lines(raw)
-        if summary:
-            prof["summary"] = summary
+            if raw.get("locked"):
+                prof["locked"] = True
+            label, phases = _phase_lines(raw, outline_text)
+        if body:
+            prof["body"] = _cap_body(body)
+        elif summary:
+            prof["summary"] = _cap_summary(summary, 300)
         if traits:
             prof["traits"] = traits
         if abilities:
@@ -375,6 +445,184 @@ def _facts_for(root: str | Path, n: int, participants: List[str],
         }
         out.append({k: fact[k] for k in FACT_FIELDS if _has_value(fact.get(k))})
     return out
+
+
+def _load_setting(sp: Path) -> Tuple[Dict[str, Any], List[str]]:
+    """只读设定集（时间线 / 情节碎片 / 世界条目的筛选来源）。读不出来只记 note。"""
+    if not sp.is_file():
+        return {}, []
+    try:
+        data = json.loads(read_text(sp))
+        if not isinstance(data, dict):
+            raise ValueError("顶层不是对象")
+        return data, []
+    except (OSError, ValueError, UnicodeError) as e:
+        return {}, ["设定集读不出来（%s）；地点/势力/时间线/情节碎片未纳入上下文。"
+                    % str(e)[:120]]
+
+
+def _eid_for_character(registry: Dict[str, Dict[str, Any]],
+                       nc: Dict[str, Any]) -> str:
+    name = str(nc.get("name") or "").strip()
+    for eid, ent in registry.items():
+        if ent.get("kind") == "character" and ent.get("name") == name:
+            return eid
+    rid = str(nc.get("id") or "").strip()
+    if rid and ("character:%s" % rid) in registry:
+        return "character:%s" % rid
+    return ""
+
+
+def _eid_for_world(registry: Dict[str, Dict[str, Any]],
+                   kind: Optional[str], name: str) -> str:
+    for eid, ent in registry.items():
+        if ent.get("name") != name:
+            continue
+        if kind and ent.get("kind") == kind:
+            return eid
+        if not kind and ent.get("kind") not in ("character", "rule"):
+            return eid
+    if kind:
+        for eid, ent in registry.items():
+            if ent.get("name") == name and ent.get("kind") != "character":
+                return eid
+    return ""
+
+
+def _world_entry_names(setting: Dict[str, Any]) -> List[Tuple[Optional[str], str]]:
+    """旧上下文块筛过的四类世界条目（地点 / 势力 / 世界规则 / 物品）。"""
+    out: List[Tuple[Optional[str], str]] = []
+    world = setting.get("world") or {}
+    if isinstance(world, dict):
+        for bucket, kind in (("locations", "location"), ("factions", "faction"),
+                             ("magic_system", "concept"), ("items", "item")):
+            items = world.get(bucket) or []
+            if isinstance(items, dict):
+                items = [items]
+            if not isinstance(items, list):
+                continue
+            for it in items:
+                if isinstance(it, dict):
+                    nm = str(it.get("name") or "").strip()
+                    if nm:
+                        out.append((kind, nm))
+    elif isinstance(world, list):
+        for it in world:
+            if isinstance(it, dict):
+                nm = str(it.get("name") or "").strip()
+                if nm:
+                    out.append((None, nm))
+    return out
+
+
+def _extra_entries(setting: Dict[str, Any], registry: Dict[str, Dict[str, Any]],
+                   involved: List[str], related_names: List[str],
+                   plist: List[str], outline_text: str) -> List[Tuple[str, bool]]:
+    """大纲直接点名或一跳关联、但不在参与实体里的条目（旧块曾注入的那批）。
+
+    返回 [(eid, related)]；`related=True` 表示“大纲没直接点名、由链接带出，未必出场”。
+    参与实体不重复出现在这里。
+    """
+    out: List[Tuple[str, bool]] = []
+    seen = set(plist)
+
+    def add(eid: str, related: bool) -> None:
+        if eid and eid not in seen:
+            seen.add(eid)
+            out.append((eid, bool(related)))
+
+    related_set = {str(x).strip() for x in (related_names or []) if str(x).strip()}
+    for raw in setting.get("characters") or []:
+        if not isinstance(raw, dict):
+            continue
+        nc = normalize_character(raw)
+        if not nc:
+            continue
+        eid = _eid_for_character(registry, nc)
+        if not eid:
+            continue
+        if cm.name_matches(nc, involved):
+            add(eid, False)
+        elif related_set and cm.name_matches(nc, related_names):
+            add(eid, True)
+
+    for kind, name in _world_entry_names(setting):
+        if name in outline_text:
+            add(_eid_for_world(registry, kind, name), False)
+        elif name in related_set:
+            add(_eid_for_world(registry, kind, name), True)
+    return out
+
+
+def _timeline_entries(setting: Dict[str, Any], hit_names: set) -> List[Dict[str, Any]]:
+    """本章相关时间线（命中涉及角色/参与实体名的条目；保留 locked 语义）。"""
+    if not hit_names:
+        return []
+    out: List[Dict[str, Any]] = []
+    for ev in setting.get("timeline") or []:
+        if not isinstance(ev, dict):
+            continue
+        event = str(ev.get("event") or "")
+        if not any(nm and nm in event for nm in hit_names):
+            continue
+        body = event if len(event) <= 300 else event[:300] + "…"
+        rec: Dict[str, Any] = {}
+        if _has_value(ev.get("year")):
+            rec["year"] = ev.get("year")
+        if body:
+            rec["event"] = body
+        if ev.get("locked"):
+            rec["locked"] = True
+        if rec:
+            out.append(rec)
+    return out
+
+
+def _plot_fragment_entries(setting: Dict[str, Any],
+                           hit_names: set) -> List[Dict[str, Any]]:
+    """情节碎片：命中参与实体的条目 + 未启用候选（最多 3 条，旧块同口径）。"""
+    out: List[Dict[str, Any]] = []
+    unused_left = 3
+    for pf in setting.get("plot_fragments") or []:
+        if not isinstance(pf, dict):
+            continue
+        summary = str(pf.get("summary") or "").strip()
+        if not summary:
+            continue
+        status = str(pf.get("status") or "").strip()
+        hit = bool(hit_names) and any(nm and nm in summary for nm in hit_names)
+        if hit:
+            tag = status
+        elif status == "unused" and unused_left > 0:
+            unused_left -= 1
+            tag = "未启用，可作候选素材"
+        else:
+            continue
+        body = summary if len(summary) <= 300 else summary[:300] + "…"
+        rec: Dict[str, Any] = {"summary": body}
+        if tag:
+            rec["status"] = tag
+        out.append(rec)
+    return out
+
+
+def _legacy_rules(rootp: Path) -> Tuple[List[Dict[str, Any]], List[str]]:
+    """没有已确认规则卡时的回落：旧规则源（config/world_rules.yaml + setting world.rules）。"""
+    try:
+        loaded = wr.load_rules(rootp)
+    except Exception as e:                                   # noqa: BLE001
+        return [], ["旧规则源读不出来（%s）；本次没有可用的世界规则。" % str(e)[:120]]
+    notes: List[str] = []
+    if loaded.get("error"):
+        notes.append("旧规则源读取有问题：%s" % str(loaded["error"])[:160])
+    out: List[Dict[str, Any]] = []
+    for r in loaded.get("rules") or []:
+        if not isinstance(r, dict):
+            continue
+        rec = {k: r.get(k) for k in LEGACY_RULE_FIELDS if _has_value(r.get(k))}
+        if rec:
+            out.append(rec)
+    return out, notes
 
 
 def _volume_scope_keys(cards: Dict[str, Any], scope: Dict[str, str]) -> set:
@@ -486,101 +734,242 @@ def _put_filtered(source: Dict[str, Any], section: str,
     return out
 
 
-def _render_block(result: Dict[str, Any]) -> str:
+_CHARACTER_TYPE = er.KIND_LABELS.get("character", "角色")
+
+
+def _entity_heading(prof: Dict[str, Any], related: bool = False) -> str:
+    name = prof.get("name") or "未命名实体"
+    typ = prof.get("type") or ""
+    head = "### %s%s" % (name, "（%s）" % typ if typ else "")
+    if prof.get("locked"):
+        head += "（locked 条目，绝对不可违逆）"
+    if related:
+        head += "（关联项，未必在本章出场）"
+    return head
+
+
+def _render_profile_fields(prof: Dict[str, Any], lines: List[str]) -> None:
+    """档案字段渲染：原文优先于简介；时期演变保留“只写本章这一版”的提示。"""
+    for f in ENTITY_PROFILE_FIELDS:
+        if f in ("name", "type", "locked", "period", "phases") or f not in prof:
+            continue
+        v = prof[f]
+        if f == "body":
+            lines.append("- %s（写作时以它为准）：" % _FIELD_LABELS.get(f, f))
+            lines.append(str(v))
+        elif isinstance(v, (list, tuple)):
+            lines.append("- %s：%s" % (_FIELD_LABELS.get(f, f), "、".join(map(str, v))))
+        else:
+            lines.append("- %s：%s" % (_FIELD_LABELS.get(f, f), v))
+    period = prof.get("period") or ""
+    phases = prof.get("phases") or []
+    if period and not phases:
+        lines.append("- 时期：%s（**这条设定只在这一时期成立**，别把别的时期的写法混进来）"
+                     % period)
+    elif period:
+        lines.append("- 所属时期：%s" % period)
+    if phases:
+        lines.append("- 演变（同一对象在不同时期状态不同 —— **只写本章所处时期的那一版，"
+                     "不得把不同时期混用**）：")
+        for ph in phases:
+            lines.append("  - %s" % ph)
+
+
+def _render_planning(ctx: Dict[str, Any], scope: Dict[str, str],
+                     lines: List[str]) -> None:
+    planning = ctx.get("planning") or {}
+    if not any(planning.get(k) for k in ("volume", "part", "scene")):
+        return
+    lines.append("## 当前段规划卡")
+    for lv in ("volume", "part", "scene"):
+        card = planning.get(lv)
+        if not card:
+            continue
+        lines.append("### %s %s" % (_LEVEL_LABELS[lv], scope.get(lv) or ""))
+        for f in lc.PLANNING_FIELDS[lv]:
+            if f not in card:
+                continue
+            v = card[f]
+            if f == "key_turning_points":
+                lines.append("- 关键转折点：")
+                for i, pt in enumerate(v, 1):
+                    lines.append("  %d. %s" % (i, pt))
+            else:
+                lines.append("- %s：%s" % (_FIELD_LABELS.get(f, f), v))
+
+
+def _render_entities(entities: List[Dict[str, Any]], scope: Dict[str, str],
+                     lines: List[str]) -> None:
+    if not entities:
+        return
+    lines.append("## 参与本段的实体")
+    for ent in entities:
+        prof = ent.get("profile") or {}
+        lines.append(_entity_heading(prof))
+        _render_profile_fields(prof, lines)
+        vs = ent.get("volume_state") or {}
+        if vs:
+            lines.append("#### 第 %s 卷状态" % (scope.get("volume") or ""))
+            for f in lc.STATE_CARD_FIELDS:
+                if f in vs:
+                    v = vs[f]
+                    if f == "arc_progress":
+                        v = "%s%%" % v
+                    lines.append("- %s：%s" % (_FIELD_LABELS.get(f, f), v))
+
+
+def _render_facts(facts: List[Dict[str, Any]], lines: List[str]) -> None:
+    if not facts:
+        return
+    lines.append("## 本段位置之前的事实（仅参与实体）")
+    for f in facts:
+        bits = ["第%s章" % f.get("chapter"), str(f.get("kind") or "")]
+        if f.get("subject"):
+            bits.append(str(f["subject"]))
+        if f.get("item"):
+            bits.append("（%s）" % f["item"])
+        head = " ".join(x for x in bits if x).strip()
+        if f.get("detail"):
+            lines.append("- %s：%s" % (head, f["detail"]))
+        else:
+            lines.append("- " + head)
+
+
+def _render_world_rules_cards(rules: List[Dict[str, Any]], lines: List[str]) -> None:
+    if not rules:
+        return
+    lines.append("## 世界规则卡（已确认）")
+    for r in rules:
+        lines.append("### %s（%s）" % (r.get("name") or "", r.get("category") or "未分类"))
+        lines.append("- 规则：%s" % (r.get("statement") or ""))
+        if r.get("scope_type") == "entities":
+            lines.append("- 适用范围：仅限 %s"
+                         % ("、".join(str(x) for x in (r.get("scope_entity_ids") or []))
+                            or "（未列对象）"))
+        else:
+            lines.append("- 适用范围：全局")
+        if r.get("enforcement"):
+            lines.append("- 强制方式：%s" % r["enforcement"])
+        for i, ex in enumerate(r.get("exceptions") or [], 1):
+            lines.append("- 例外 %d：条件：%s；效果：%s"
+                         % (i, ex.get("condition") or "", ex.get("effect") or ""))
+        lines.append("- 优先级：%s" % r.get("rule_order"))
+
+
+def _render_legacy_rules(rules: List[Dict[str, Any]], lines: List[str]) -> None:
+    """旧规则源回落（没有已确认规则卡时）：保留“不许出现 / 该说 / 建议”的措辞。"""
+    if not rules:
+        return
+    lines.append("## 本书世界规则（违反即废稿）")
+    for r in rules:
+        if r.get("severity") == "warn":
+            lines.append("- [建议] %s：%s" % (r.get("name") or "", r.get("statement") or ""))
+        else:
+            lines.append("- %s：%s" % (r.get("name") or "", r.get("statement") or ""))
+        if r.get("forbidden"):
+            lines.append("  不许出现：%s" % " / ".join(str(x) for x in r["forbidden"]))
+        if r.get("prefer"):
+            lines.append("  该说：%s" % " / ".join(str(x) for x in r["prefer"]))
+    lines.append("")
+    lines.append("写完本章前自己扫一遍：上面“不许出现”的词一个都不能留。")
+
+
+def render_parts(result: Dict[str, Any]) -> Dict[str, str]:
+    """把白名单上下文拆成 stage4 模板的三个槽：角色卡 / 相关设定条目 / 上一章正文。
+
+    所有内容都来自 `result["context"]`（即 manifest 清单里的字段），不另拼旧块。
+    """
     ctx = result.get("context") or {}
     scope = result.get("scope") or {}
-    lines: List[str] = []
-    planning = ctx.get("planning") or {}
-    if any(planning.get(k) for k in ("volume", "part", "scene")):
-        lines.append("## 当前段规划卡")
-        for lv in ("volume", "part", "scene"):
-            card = planning.get(lv)
-            if not card:
-                continue
-            lines.append("### %s %s" % (_LEVEL_LABELS[lv], scope.get(lv) or ""))
-            for f in lc.PLANNING_FIELDS[lv]:
-                if f not in card:
-                    continue
-                v = card[f]
-                if f == "key_turning_points":
-                    lines.append("- 关键转折点：")
-                    for i, pt in enumerate(v, 1):
-                        lines.append("  %d. %s" % (i, pt))
-                else:
-                    lines.append("- %s：%s" % (_FIELD_LABELS.get(f, f), v))
+    c_lines: List[str] = []
+    w_lines: List[str] = []
+    s_lines: List[str] = []
+
     entities = ctx.get("entities") or []
-    if entities:
-        lines.append("## 参与本段的实体")
-        for ent in entities:
+    related = ctx.get("related") or []
+    rel_chars = [x for x in related
+                 if (x.get("profile") or {}).get("type") == _CHARACTER_TYPE]
+    rel_others = [x for x in related
+                  if (x.get("profile") or {}).get("type") != _CHARACTER_TYPE]
+
+    _render_entities(entities, scope, c_lines)
+    _render_entities(entities, scope, s_lines)
+    if rel_chars:
+        c_lines.append("## 关联角色（大纲未直接点名，未必出场；由链接一跳带出）")
+        s_lines.append("## 关联角色（大纲未直接点名，未必出场；由链接一跳带出）")
+        for ent in rel_chars:
             prof = ent.get("profile") or {}
-            name = prof.get("name") or "未命名实体"
-            typ = prof.get("type") or ""
-            lines.append("### %s%s" % (name, "（%s）" % typ if typ else ""))
-            for f in ENTITY_PROFILE_FIELDS:
-                if f in ("name", "type") or f not in prof:
-                    continue
-                v = prof[f]
-                if isinstance(v, (list, tuple)):
-                    lines.append("- %s：%s" % (_FIELD_LABELS.get(f, f), "、".join(map(str, v))))
-                else:
-                    lines.append("- %s：%s" % (_FIELD_LABELS.get(f, f), v))
-            vs = ent.get("volume_state") or {}
-            if vs:
-                lines.append("#### 第 %s 卷状态" % (scope.get("volume") or ""))
-                for f in lc.STATE_CARD_FIELDS:
-                    if f in vs:
-                        v = vs[f]
-                        if f == "arc_progress":
-                            v = "%s%%" % v
-                        lines.append("- %s：%s" % (_FIELD_LABELS.get(f, f), v))
-    facts = ctx.get("facts") or []
-    if facts:
-        lines.append("## 本段位置之前的事实（仅参与实体）")
-        for f in facts:
-            bits = ["第%s章" % f.get("chapter"), str(f.get("kind") or "")]
-            if f.get("subject"):
-                bits.append(str(f["subject"]))
-            if f.get("item"):
-                bits.append("（%s）" % f["item"])
-            head = " ".join(x for x in bits if x).strip()
-            if f.get("detail"):
-                lines.append("- %s：%s" % (head, f["detail"]))
-            else:
-                lines.append("- " + head)
-    rules = ctx.get("world_rules") or []
-    if rules:
-        lines.append("## 世界规则卡（已确认）")
-        for r in rules:
-            lines.append("### %s（%s）" % (r.get("name") or "", r.get("category") or "未分类"))
-            lines.append("- 规则：%s" % (r.get("statement") or ""))
-            if r.get("scope_type") == "entities":
-                lines.append("- 适用范围：仅限 %s"
-                             % ("、".join(str(x) for x in (r.get("scope_entity_ids") or []))
-                                or "（未列对象）"))
-            else:
-                lines.append("- 适用范围：全局")
-            if r.get("enforcement"):
-                lines.append("- 强制方式：%s" % r["enforcement"])
-            for i, ex in enumerate(r.get("exceptions") or [], 1):
-                lines.append("- 例外 %d：条件：%s；效果：%s"
-                             % (i, ex.get("condition") or "", ex.get("effect") or ""))
-            lines.append("- 优先级：%s" % r.get("rule_order"))
+            c_lines.append(_entity_heading(prof, related=bool(ent.get("related"))))
+            _render_profile_fields(prof, c_lines)
+            s_lines.append(_entity_heading(prof, related=bool(ent.get("related"))))
+            _render_profile_fields(prof, s_lines)
+    _render_facts(ctx.get("facts") or [], c_lines)
+
+    _render_planning(ctx, scope, w_lines)
+    if rel_others:
+        w_lines.append("## 本章相关设定条目（大纲直接点名或一跳关联）")
+        s_lines.append("## 本章相关设定条目（大纲直接点名或一跳关联）")
+        for ent in rel_others:
+            prof = ent.get("profile") or {}
+            w_lines.append(_entity_heading(prof, related=bool(ent.get("related"))))
+            _render_profile_fields(prof, w_lines)
+            s_lines.append(_entity_heading(prof, related=bool(ent.get("related"))))
+            _render_profile_fields(prof, s_lines)
+    timeline = ctx.get("timeline") or []
+    if timeline:
+        w_lines.append("## 本章相关时间线")
+        s_lines.append("## 本章相关时间线")
+        for ev in timeline:
+            year = ev.get("year")
+            line = "- %s%s" % (((("[%s] " % year) if year not in (None, "") else "")),
+                               ev.get("event") or "")
+            if ev.get("locked"):
+                line += "（locked）"
+            w_lines.append(line)
+            s_lines.append(line)
+    fragments = ctx.get("plot_fragments") or []
+    if fragments:
+        w_lines.append("## 情节碎片")
+        s_lines.append("## 情节碎片")
+        for pf in fragments:
+            tag = pf.get("status")
+            line = "- %s%s" % (pf.get("summary") or "",
+                               ("（%s）" % tag) if tag else "")
+            w_lines.append(line)
+            s_lines.append(line)
+    _render_world_rules_cards(ctx.get("world_rules") or [], w_lines)
+    _render_legacy_rules(ctx.get("world_rules_legacy") or [], w_lines)
     fores = ctx.get("foreshadows") or []
     if fores:
-        lines.append("## 当前卷未收回的伏笔")
+        w_lines.append("## 当前卷未收回的伏笔")
         for f in fores:
-            lines.append("- %s：%s" % (f.get("title") or "", f.get("content") or ""))
+            w_lines.append("- %s：%s" % (f.get("title") or "", f.get("content") or ""))
+
+    p_lines: List[str] = []
     preceding = ctx.get("preceding")
     if preceding and preceding.get("text"):
-        lines.append("## 上一章正文（preceding）")
-        lines.append(str(preceding["text"]))
-    return "\n".join(lines)
+        p_lines.append("## 上一章正文（preceding）")
+        p_lines.append(str(preceding["text"]))
+    return {
+        "characters": "\n".join(c_lines),
+        "world": "\n".join(w_lines),
+        "preceding": "\n".join(p_lines),
+        "setting": "\n".join(s_lines),
+    }
+
+
+def _render_block(result: Dict[str, Any]) -> str:
+    parts = render_parts(result)
+    return "\n\n".join(p for p in (parts.get("characters") or "",
+                                   parts.get("world") or "",
+                                   parts.get("preceding") or "") if p)
 
 
 def build_context(root: str | Path = ".", chapter: Any = None, *,
                   volume: Any = None, part: Any = None, scene: Any = None,
                   participants: Any = None, include_preceding: bool = True,
-                  include_profiles: bool = True) -> Dict[str, Any]:
+                  include_profiles: bool = True,
+                  setting_path: Any = None) -> Dict[str, Any]:
     """按白名单组装一个章段的写作上下文 + 实际送出清单。只读、零模型。
 
     `include_profiles=False`（2026-12-23 接线）：不输出实体档案字段，只输出
@@ -598,7 +987,12 @@ def build_context(root: str | Path = ".", chapter: Any = None, *,
     }
     notes: List[str] = []
 
-    reg_full = er.load_registry(rootp, include_raw=True)
+    setting_sp = (Path(setting_path) if setting_path not in (None, "")
+                  else rootp / "data" / "setting" / "setting.json")
+    if not setting_sp.is_absolute():
+        setting_sp = rootp / setting_sp
+    reg_full = er.load_registry(rootp, include_raw=True,
+                                setting_rel=str(setting_sp))
     reg_by_id = {e["id"]: e for e in reg_full.get("entities") or []}
     raw_by_id = reg_full.get("raw_by_id") or {}
     if not reg_full.get("exists"):
@@ -612,6 +1006,16 @@ def build_context(root: str | Path = ".", chapter: Any = None, *,
         plist = _infer_participants(rootp, n, reg_by_id)
         if not plist:
             notes.append("没有指定参与实体，也没有从本章大纲匹配到实体名。")
+
+    outline_text = _read_outline(rootp, n)
+    setting, setting_notes = _load_setting(setting_sp)
+    notes.extend(setting_notes)
+    involved = cm.involved_names(outline_text)
+    part_names = [str((reg_by_id.get(pid) or {}).get("name") or "").strip()
+                  for pid in plist]
+    seeds = [x for x in involved + part_names if x]
+    related_names = cm.expand_links(setting, seeds) if setting else []
+    hit_names = {x for x in (involved + part_names) if x}
 
     rows: List[Dict[str, Any]] = []
     planning_ctx: Dict[str, Any] = {"volume": None, "part": None, "scene": None}
@@ -650,7 +1054,7 @@ def build_context(root: str | Path = ".", chapter: Any = None, *,
         if not ent:
             continue
         raw = raw_by_id.get(pid)
-        profile = _profile_from_entry(ent, raw)
+        profile = _profile_from_entry(ent, raw, outline_text)
         card = vol_map.get(pid) if isinstance(vol_map, dict) else None
         if include_profiles:
             p_ctx = _put_filtered(profile, "entity.profile",
@@ -673,6 +1077,20 @@ def build_context(root: str | Path = ".", chapter: Any = None, *,
                                       ("name", "type"), pid, rows)
                 entities_ctx.append({"profile": p_ctx, "volume_state": vs})
 
+    related_ctx: List[Dict[str, Any]] = []
+    if include_profiles:
+        for eid, is_related in _extra_entries(setting, reg_by_id, involved,
+                                              related_names, plist, outline_text):
+            ent = reg_by_id.get(eid)
+            if not ent:
+                continue
+            prof = _profile_from_entry(ent, raw_by_id.get(eid), outline_text)
+            p_ctx = _put_filtered(prof, "entity.related",
+                                  ENTITY_PROFILE_FIELDS, eid, rows)
+            if p_ctx:
+                related_ctx.append({"profile": p_ctx,
+                                    "related": bool(is_related)})
+
     facts = _facts_for(rootp, n, plist, reg_by_id)
     for i, f in enumerate(facts):
         fact = _put_filtered(f, "entity.facts", FACT_FIELDS, "fact:%d" % i, rows)
@@ -682,8 +1100,12 @@ def build_context(root: str | Path = ".", chapter: Any = None, *,
     context: Dict[str, Any] = {
         "planning": planning_ctx,
         "entities": entities_ctx,
+        "related": related_ctx,
         "facts": facts,
         "world_rules": [],
+        "world_rules_legacy": [],
+        "timeline": [],
+        "plot_fragments": [],
         "foreshadows": [],
         "preceding": _preceding(rootp, n, include_preceding),
     }
@@ -697,8 +1119,26 @@ def build_context(root: str | Path = ".", chapter: Any = None, *,
         rc = _put_filtered(rr, "world_rules", tuple(wrc.CARD_FIELDS), rr.get("id"), rows)
         if rc:
             context["world_rules"].append(rc)
+    if not confirmed_rules:
+        legacy_rules, legacy_notes = _legacy_rules(rootp)
+        notes.extend(legacy_notes)
+        for i, lr in enumerate(legacy_rules, 1):
+            rec = _put_filtered(lr, "world_rules_legacy", LEGACY_RULE_FIELDS,
+                                "legacy:%d" % i, rows)
+            if rec:
+                context["world_rules_legacy"].append(rec)
     if pending:
         notes.append("有 %d 条世界规则草稿待作者确认（未进入上下文）。" % pending)
+    for i, ev in enumerate(_timeline_entries(setting, hit_names), 1):
+        rec = _put_filtered(ev, "world.timeline", TIMELINE_FIELDS,
+                            "timeline:%d" % i, rows)
+        if rec:
+            context["timeline"].append(rec)
+    for i, pf in enumerate(_plot_fragment_entries(setting, hit_names), 1):
+        rec = _put_filtered(pf, "plot_fragment", PLOT_FRAGMENT_FIELDS,
+                            "plot:%d" % i, rows)
+        if rec:
+            context["plot_fragments"].append(rec)
     fores, fn = _collect_foreshadows(rootp, cards, scope)
     notes.extend(fn)
     for f in fores:

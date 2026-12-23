@@ -42,6 +42,8 @@ const conflictCount = computed(
   () => (state.value?.conflicts || []).filter((c) => c.level === "conflict").length);
 const warningCount = computed(
   () => (state.value?.conflicts || []).filter((c) => c.level !== "conflict").length);
+const needsReviewCount = computed(() => Number(state.value?.needs_review || 0));
+const needsReviewChapters = computed(() => state.value?.needs_review_chapters || []);
 
 function shortTime(s) {
   if (!s) return "";
@@ -76,6 +78,17 @@ defineExpose({ load });
         <span class="cs-stat" :class="{ 'bad-val': conflictCount }">
           <b>{{ conflictCount }}</b> 条冲突</span>
         <span class="cs-stat"><b>{{ warningCount }}</b> 条提示</span>
+        <span class="cs-stat" :class="{ 'text-[color:var(--warn)]': needsReviewCount > 0 }">
+          <b>{{ needsReviewCount }}</b> 条待复核</span>
+      </div>
+
+      <div v-if="needsReviewCount > 0" data-cl="cs-needs-review"
+           class="cs-item my-2 rounded-md border-l-[3px] border-[color:var(--warn)] bg-[color:var(--field-dim)] px-3 py-2">
+        <div class="text-[13px] leading-[1.75]">
+          有 <b>{{ needsReviewCount }}</b> 条跨章事实引用的正文改过
+          <span v-if="needsReviewChapters.length">（第 {{ needsReviewChapters.join("、") }} 章）</span>：
+          旧引文锚点可能已失效，请回对应章核对；账本不会自动改写。
+        </div>
       </div>
 
       <div v-if="!state.conflicts.length" class="meta cs-ok text-[color:var(--ok)]">未发现矛盾。</div>
@@ -98,4 +111,4 @@ defineExpose({ load });
     </template>
   </div>
 </template>
-
+

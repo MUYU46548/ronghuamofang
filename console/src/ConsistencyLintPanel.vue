@@ -176,7 +176,7 @@ defineExpose({ load, saveBaseline });
         </div>
       </div>
       <div v-else class="meta mt-3">
-        还没有对比起点。检查完后点「存为对比起点」，下次改稿就能看出新增和已解决的问题。
+        还没有对比起点。检查完后点“存为对比起点”，下次改稿就能看出新增和已解决的问题。
       </div>
 
       <div v-for="(n, i) in notes" :key="'n' + i"

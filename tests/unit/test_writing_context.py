@@ -257,13 +257,18 @@ def main():
               and not any(r.get("item_id") == "character:c002" for r in rows)
               and "character:c002" not in result["participants"]
               and all((e.get("profile") or {}).get("name") != "周砚清" for e in ents))
-        check("内部字段不进 block（id/source/locked/entity_id/updated_at/chapter_scopes）",
+        check("内部字段不进 block（id/source/entity_id/updated_at/chapter_scopes）",
               all(s not in block for s in (
-                  "materials/raw/secret.md", "materials/raw/c002.md", "locked",
+                  "materials/raw/secret.md", "materials/raw/c002.md",
                   "updated_at", "entity_id", "chapter_scopes", "fs-cur", "fs-overdue")),
               block[:400])
-        check("实体档案不包含 locked/source/id",
-              all(not (set(e.get("profile") or {}) & {"locked", "source", "id", "entity_id"})
+        check("locked 是语义标记：只出现在确实 locked 的条目上，且渲染为“不可违逆”",
+              c1["profile"].get("locked") is True
+              and "locked 条目，绝对不可违逆" in block
+              and all(not (e.get("profile") or {}).get("locked")
+                      for e in ents if e is not c1))
+        check("实体档案不包含 source/id/entity_id",
+              all(not (set(e.get("profile") or {}) & {"source", "id", "entity_id"})
                   for e in ents))
         check("block 里确实有参与实体档案（不是空壳）",
               "岑渡（角色）" in block and "灰闸口（地点）" in block

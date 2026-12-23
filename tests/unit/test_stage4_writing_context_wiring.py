@@ -188,14 +188,19 @@ def main():
         body = S4.build_chapter_task(
             cfg, proj, 2, "data/outline/chapters/02.md",
             "data/setting/setting.json", "data/summaries/rolling.md", [])
-        res = WC.build_context(tmp, 2, include_profiles=False, include_preceding=False)
+        res = WC.build_context(tmp, 2)
+        parts = WC.render_parts(res)
         block = res.get("block") or ""
 
-        print("\n[W1] 白名单块真的进了任务书")
+        print("\n[W1] 白名单内容真的进了任务书（2026-12-23 整段切换）")
         check("块非空", bool(block), block[:120])
-        check("整块出现在任务书正文里", bool(block) and block in body)
-        check("块在“## 输出”之前（先读上下文再看输出要求）",
-              bool(block) and body.index(block) < body.index("## 输出"))
+        check("角色卡 / 设定条目 / 上一章正文三部分都进任务书",
+              all(parts.get(k) and parts[k] in body
+                  for k in ("characters", "world", "preceding")),
+              {k: bool(parts.get(k)) for k in ("characters", "world", "preceding")})
+        check("上下文在“## 输出格式”之前（先读上下文再看输出格式）",
+              bool(parts.get("characters"))
+              and body.index(parts["characters"]) < body.index("## 输出格式"))
         check("规划卡段进来了", "当前段规划卡" in block and "船队被困灰闸口" in block
               and "缺粮与缺水" in block, block[:200])
         check("关键转折点逐条渲染", "1. 发现旧钥匙" in block and "2. 雾散" in block)
@@ -218,15 +223,18 @@ def main():
         check("已放弃的伏笔不进块", "已放弃的伏笔" not in block)
         check("未参与实体（路人甲）不进块", "路人甲" not in block)
         check("未来事实（第3章）不进块", "未来事实ZZZ" not in block)
-        check("没有分卷状态卡的参与实体不出现（周砚清只进旧角色卡）",
-              "周砚清" not in block)
-        check("实体档案字段不重复送（traits 记性极好 / 关系旧识 不在块里）",
-              "记性极好" not in block and "旧识" not in block)
-        check("上一章正文不在块里重复（include_preceding=False）",
-              "上一章正文（preceding）" not in block
-              and "上一章正文唯一句子ABC" not in block)
-        check("上一章正文也没被 prev_tail 带进来（测试传空 tail）",
-              "上一章正文唯一句子ABC" not in body)
+        check("参与实体档案进块（周砚清 / 苏芷 traits 都在，不再是只补状态卡）",
+              "周砚清（角色）" in block and "记性极好" in block and "寡言" in block)
+        check("上一章正文在块里（preceding 是白名单字段）",
+              "上一章正文（preceding）" in block
+              and "上一章正文唯一句子ABC" in block)
+        check("上一章正文在任务书里只出现一次（不再由旧 prev_tail 重复注入）",
+              "上一章正文唯一句子ABC" in body
+              and body.count("上一章正文唯一句子ABC") == 1)
+        check("旧上下文块不再注入（旧角色卡 / 旧设定条目 / 旧规则块）",
+              "### 本章涉及角色卡（写作时严格遵循" not in body
+              and "### 相关设定条目（已按本章大纲筛过" not in body
+              and "## 本书世界规则（违反即废稿）" not in body)
         bad = [x for x in ("entity_id", "updated_at", "anchor", "chapter_scopes",
                            "locked", "partition") if x in block]
         check("内部字段不送（entity_id / updated_at / anchor / chapter_scopes / locked）",
@@ -243,9 +251,9 @@ def main():
         check("清单 non-empty", bool(rows), rows[:2])
         check("清单每字段都在白名单", not bad_rows, bad_rows[:3])
         check("清单 violations 为空", manifest.get("violations") == [])
-        check("清单记录了本次开关（不回传档案/上一章）",
-              (manifest.get("options") or {}).get("include_profiles") is False
-              and (manifest.get("options") or {}).get("include_preceding") is False,
+        check("清单记录了本次开关（整段切换：档案与上一章都送）",
+              (manifest.get("options") or {}).get("include_profiles") is True
+              and (manifest.get("options") or {}).get("include_preceding") is True,
               manifest.get("options"))
         secs = {(r.get("section"), r.get("field")) for r in rows}
         for want in (("planning.volume", "premise"),
@@ -256,15 +264,19 @@ def main():
                      ("world_rules", "statement"),
                      ("foreshadow", "title")):
             check("清单覆盖 %s.%s" % want, want in secs, sorted(secs)[:8])
-        check("清单没有重复送实体档案的 traits",
-              ("entity.profile", "traits") not in secs)
+        check("清单含参与实体档案 traits 与上一章正文",
+              ("entity.profile", "traits") in secs
+              and ("preceding", "text") in secs)
         check("清单的 notes 带出待确认草稿条数（未进上下文）",
               any("待作者确认" in str(n) for n in manifest.get("notes") or []),
               manifest.get("notes"))
 
-        print("\n[W4] 旧上下文块仍在（不丢时间线/角色链接/上一章衔接）")
-        check("旧角色卡段仍在", "## 本章涉及角色卡" in body and "苏芷" in body)
-        check("旧设定条目块仍在", "本章相关地点" in body and "灰闸口" in body)
+        print("\n[W4] 内容不丢：白名单块里有角色 / 地点 / 规则 / 伏笔 / 上一章")
+        check("白名单角色段在任务书里（苏芷 / 周砚清）",
+              "苏芷（角色）" in body and "周砚清（角色）" in body)
+        check("白名单设定段在任务书里（灰闸口 / 已确认规则 / 伏笔）",
+              "灰闸口（地点）" in body and "世界规则卡（已确认）" in body
+              and "旧钥匙的来历" in body)
 
         print("\n[W5] 只读：跑完不写状态文件")
         after = _hash_files(tmp, watched)
@@ -294,7 +306,9 @@ def main():
             out = buf.getvalue()
             check("写作没有因上下文组装失败而中断", bool(body2) and "## 输出" in body2)
             check("打印了失败原因", "写作上下文白名单组装失败" in out and "模拟读坏" in out)
-            check("退回旧上下文块（旧角色卡仍在）", "## 本章涉及角色卡" in body2)
+            check("退回旧上下文块（旧角色卡 / 旧设定条目仍在）",
+                  "### 本章涉及角色卡（写作时严格遵循" in body2
+                  and "本章相关地点" in body2)
             check("白名单块没有重复进任务书", "当前段规划卡" not in body2)
         finally:
             WC.build_context = orig

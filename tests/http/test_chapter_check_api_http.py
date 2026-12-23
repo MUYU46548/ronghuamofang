@@ -249,6 +249,37 @@ def main():
         check("fake 测试模式不拦（零花销）", gate_fake.get("blocked") is False, gate_fake)
         check("/chapter_check/options 不在花钱清单",
               not AG.is_money_endpoint("/chapter_check/options"))
+
+        print("\n【5】规则源优先级：确认卡优先；没有确认卡时回落旧源")
+        from utils import world_rule_cards as WRC
+        okd, draft = WRC.draft_from_sources(root, confirmed=True)
+        check("夹具：从旧源生成规则卡草稿", okd and draft.get("created") == 1, draft)
+        card = (draft.get("cards") or [{}])[0]
+        okc, _ = WRC.confirm_card(root, card.get("id"), confirmed=True)
+        check("夹具：确认规则卡（成为已确认卡）", okc)
+        code, d = req(port, "GET", "/chapter_check/options?chapter=1", gui=False)
+        rules2 = (d.get("options") or {}).get("world_rules") or []
+        check("有确认卡时 options 只列卡、标 rules_source=rule_cards",
+              code == 200 and d.get("rules_source") == "rule_cards"
+              and len(rules2) == 1 and rules2[0].get("name") == "配给制"
+              and str(rules2[0].get("id") or "").startswith("rule:wr-")
+              and "外包" in str(rules2[0].get("statement") or "")
+              and d.get("warnings") == [], (code, d))
+        card_id = rules2[0]["id"]
+        code, d = req(port, "POST", "/chapter_check/run", {
+            "chapter": 1, "selection": {"world_rules": [card_id]}})
+        jid = d.get("job_id") or ""
+        check("勾选确认卡 → 202 + job", code == 202 and jid, (code, d))
+        job = wait_job(port, jid)
+        f_rules2 = ((job.get("result") or {}).get("findings") or {}).get(
+            "world_rules") or []
+        check("确认卡进入章后检查：疑点来源 = 规则卡编号",
+              job.get("state") == "ok" and len(f_rules2) == 1
+              and f_rules2[0].get("source_ids") == [card_id], f_rules2)
+        code, d = req(port, "POST", "/chapter_check/run", {
+            "chapter": 1, "selection": {"world_rules": [rule_id]}})
+        check("有确认卡时旧规则编号被拒（400）",
+              code == 400 and "没有这条世界规则" in (d.get("error") or ""), (code, d))
     finally:
         stop(proc)
         shutil.rmtree(root, ignore_errors=True)

@@ -157,14 +157,16 @@ def _add(entities: List[Dict[str, Any]], seen: Dict[str, str],
         raw_map[eid] = raw
 
 
-def load_registry(root: str | Path = ".", include_raw: bool = False) -> Dict[str, Any]:
+def load_registry(root: str | Path = ".", include_raw: bool = False,
+                  setting_rel: Optional[str] = None) -> Dict[str, Any]:
     """只读枚举当前实体。返回 {exists, entities, errors, counts, sources}。
 
     ``include_raw=True`` 时另给 ``raw_by_id``（仅供上下文组装等内部消费者拿原始资料；
     公开的 /chapter_records/entities 不传这个开关，避免把内部字段一起暴露）。
     """
     rootp = Path(root)
-    sp = setting_path(rootp)
+    rel = str(setting_rel or SETTING_REL)
+    sp = rootp / rel
     entities: List[Dict[str, Any]] = []
     raw_map: Optional[Dict[str, Any]] = {} if include_raw else None
     seen: Dict[str, str] = {}
@@ -178,7 +180,7 @@ def load_registry(root: str | Path = ".", include_raw: bool = False) -> Dict[str
             if not isinstance(data, dict):
                 raise ValueError("顶层不是对象")
             exists = True
-            sources.append(SETTING_REL)
+            sources.append(rel)
         except (OSError, ValueError, UnicodeError) as e:
             errors.append("设定集读不出来（%s）；没有猜实体" % str(e)[:120])
             data = {}

@@ -34,6 +34,7 @@ const entities = ref([]);
 const options = ref({ world_rules: [], item_ownership: [], relationship_state: [], mental_state: [] });
 const chapterExists = ref(false);
 const warnings = ref([]);
+const rulesSource = ref("");
 const loading = ref(false);
 const err = ref("");
 const selected = ref({ world_rules: [], item_ownership: [], relationship_state: [], mental_state: [] });
@@ -126,6 +127,7 @@ async function loadOptions() {
       options.value = { world_rules: [], item_ownership: [], relationship_state: [], mental_state: [] };
       chapterExists.value = false;
       warnings.value = [];
+      rulesSource.value = "";
       return;
     }
     const opts = d.options || {};
@@ -137,6 +139,7 @@ async function loadOptions() {
     };
     chapterExists.value = !!d.chapter_exists;
     warnings.value = Array.isArray(d.warnings) ? d.warnings : [];
+    rulesSource.value = d.rules_source || "";
   } catch (e) {
     err.value = "读不到可勾选资料：" + errText(e);
   } finally {
@@ -263,6 +266,11 @@ defineExpose({ loadOptions });
       <div class="meta mb-1">
         <b class="text-[color:var(--ink)]">{{ t.label }}</b> ·
         可勾选 {{ (options[t.key] || []).length }} 条 · {{ t.hint }}
+        <span v-if="t.key === 'world_rules' && rulesSource" data-cl="cc-rules-source">
+          · {{ rulesSource === "rule_cards"
+            ? "规则来自已确认的世界规则卡"
+            : "规则来自设定集 / 规则表" }}
+        </span>
       </div>
       <div v-if="(options[t.key] || []).length"
            class="grid max-h-[190px] grid-cols-1 gap-1 overflow-y-auto rounded-[var(--r-sm)] border border-[var(--border)] bg-[var(--field)] p-2">
@@ -299,7 +307,7 @@ defineExpose({ loadOptions });
       <div v-else class="rounded-[var(--r-sm)] border border-dashed border-[var(--border)] bg-[var(--field-inset)] px-4 py-2 meta"
            :data-cl="'cc-empty-' + t.key">
         <template v-if="t.key === 'world_rules'">
-          还没有可勾选的世界规则。先在设定集或规则表里补规则，再回来刷新。
+          还没有可勾选的世界规则。先在“世界规则卡”里确认规则，或在设定集 / 规则表里补规则，再回来刷新。
         </template>
         <template v-else>
           还没有可勾选的{{ t.label }}记录。先在“章后记录”里记一条对应的状态变化，再回来刷新。

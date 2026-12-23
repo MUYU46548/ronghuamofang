@@ -80,7 +80,7 @@ def main():
 
         print("\n[2] 已锚定不可改")
         ok2, msg2 = FS.set_evidence("f001", "船头的灯五年只灭过两次。", 1, **kw)
-        check("已锚定再记原句被拒", (not ok2) and "锚定" in (msg2 or ""), msg2)
+        check("已锚定再记原句被拒", (not ok2) and "不可修改" in (msg2 or ""), msg2)
         raw2 = json.loads((tmp / "data/state/foreshadow_status.json").read_text(encoding="utf-8"))
         check("锚点与引文原样保留（没被覆盖）",
               (raw2["f001"].get("evidence_anchor") == anchor)

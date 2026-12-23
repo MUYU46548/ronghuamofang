@@ -54,6 +54,7 @@ import PlotGraph from "./PlotGraph.vue";
 import PlotBoard from "./PlotBoard.vue";
 import TruncatedPanel from "./TruncatedPanel.vue";
 import ForeshadowPanel from "./ForeshadowPanel.vue";
+import ForeshadowLedgerPanel from "./ForeshadowLedgerPanel.vue";
 import ChapterRecordsPanel from "./ChapterRecordsPanel.vue";
 import VolumeHealthPanel from "./VolumeHealthPanel.vue";
 import WorldRuleCardsPanel from "./WorldRuleCardsPanel.vue";
@@ -7529,6 +7530,8 @@ onUnmounted(() => {
       <TruncatedPanel @say="say" />
       <!-- 伏笔台账（2026-10-20）：从章大纲“悬念钩子”抽取，零额外 token -->
       <ForeshadowPanel @say="say" />
+      <!-- 伏笔账本（2026-12-23，12-13 报告卡 2）：证据锚定 / 状态切换 / 作废 / 超期 -->
+      <ForeshadowLedgerPanel @say="say" />
       <!-- 章后记录（2026-12-22，12-13 报告卡 3）：作者确认的事件 / 章报告 / 状态变化 -->
       <ChapterRecordsPanel :chapters="chapters" :initial-chapter="deskChapter" @say="say" />
       <!-- 开卷前体检（2026-12-22，12-13 报告卡 6）：只读；只列出有问题的参与实体 -->

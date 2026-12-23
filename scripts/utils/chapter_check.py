@@ -35,6 +35,9 @@
 ## 边界
 
 - 这是事后检查，不是事前拦截；不自动判“对/错”，不提改写方案、不修改任何记录；
+- 世界规则源优先级：`data/state/world_rule_cards.json` 里**已确认**的规则卡优先；
+  没有已确认卡（或卡文件读不出来）时回落到旧规则源（`config/world_rules.yaml` +
+  `data/setting/setting.json` 的 rules）。待确认 / 已放弃的卡一律不列出；
 - 纯标准库逻辑 + 单轮模型调用；不引入新依赖；不复制 AI_NovelGenerator 的提示词/代码；
 - `list_options()` 只读；若没有现成版本，检查前会建一张正文快照（卡 1 机制，只写
   `data/state/evidence_revisions/`，不写记录/正文/设定）。
@@ -102,8 +105,27 @@ def _rule_id(source: str, idx: int, item: Dict[str, Any]) -> str:
     return "rule:%s-%s" % (_slug(name), _sha6(source + "\0" + name))
 
 
+def _confirmed_rule_cards(root: Path):
+    """读已确认世界规则卡（卡 7）。返回 (cards|None, errors)。"""
+    from utils import world_rule_cards as wrc
+    try:
+        return wrc.confirmed_cards(root), []
+    except wrc.RuleCardError as e:
+        return None, ["世界规则卡读不出来（%s）；本次回落到旧规则源" % str(e)[:160]]
+
+
 def list_rules(root: str | Path = ".") -> Dict[str, Any]:
-    """只读列出当前两处世界规则（含全部原始字段；不截断例外/代价）。"""
+    """只读列出当前世界规则（含全部原始字段；不截断例外/代价）。
+
+    规则源优先级（2026-12-23 消费链收尾）：
+    1. 已确认的世界规则卡（`world_rule_cards.confirmed_cards()`，含拆分好的例外 /
+       适用范围 / 优先级）—— 有确认卡时**只列卡**，旧规则源不再列出，避免同一规则
+       出现两份互相打架的来源；
+    2. 没有确认卡（或卡文件读不出来，错误写进 errors）时回落旧规则源：
+       `config/world_rules.yaml` + `data/setting/setting.json` 的 rules。
+    待确认 / 已放弃的卡不列出。返回 `{"rules", "errors", "source"}`，
+    `source` 是 `"rule_cards"` 或 `"legacy"`。
+    """
     root = Path(root)
     rules: List[Dict[str, Any]] = []
     errors: List[str] = []
@@ -132,6 +154,16 @@ def list_rules(root: str | Path = ".") -> Dict[str, Any]:
         rec["name"] = name
         rec["source"] = source
         rules.append(rec)
+
+    cards, card_errors = _confirmed_rule_cards(root)
+    if cards:
+        from utils import world_rule_cards as wrc
+        for i, card in enumerate(cards, 1):
+            item = {k: card.get(k) for k in wrc.CARD_FIELDS if k in card}
+            item["id"] = card.get("id")
+            add("data/state/world_rule_cards.json#%s" % (card.get("id") or i), i, item)
+        return {"rules": rules, "errors": errors, "source": "rule_cards"}
+    errors.extend(card_errors)
 
     p = root / "config" / "world_rules.yaml"
     if p.is_file():
@@ -173,7 +205,7 @@ def list_rules(root: str | Path = ".") -> Dict[str, Any]:
                 add("data/setting/setting.json#rules", i, item)
         elif top not in (None, []):
             errors.append("设定集的 rules 不是列表")
-    return {"rules": rules, "errors": errors}
+    return {"rules": rules, "errors": errors, "source": "legacy"}
 
 
 # ---------------------------------------------------------------- 章后记录资料
@@ -271,6 +303,7 @@ def list_options(root: str | Path = ".", chapter: Any = None) -> Dict[str, Any]:
         "chapter": n,
         "chapter_exists": ea.current_chapter(root, n) is not None,
         "options": options,
+        "rules_source": rule_data.get("source") or "legacy",
         "warnings": rule_data["errors"],
     }
 

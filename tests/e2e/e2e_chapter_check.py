@@ -94,6 +94,14 @@ def build_workspace():
         "    forbidden: [夜灯]\n"
         "    severity: warn\n",
         encoding="utf-8")
+    # 规则源优先级（2026-12-23）：确认规则卡 → 章后检查；这里两张都确认，
+    # 验证界面读的是确认卡而不是旧规则表。
+    from utils import world_rule_cards as WRC
+    okd, draft = WRC.draft_from_sources(tmp, confirmed=True)
+    assert okd and draft.get("created") == 2, draft
+    for card in draft.get("cards") or []:
+        okc, _ = WRC.confirm_card(tmp, card.get("id"), confirmed=True)
+        assert okc, card
     (tmp / "data/setting/setting.json").write_text(json.dumps({
         "characters": [
             {"id": "c001", "name": "岑渡", "role": "引航员"},
@@ -271,6 +279,8 @@ def main():
                   and page.locator('[data-cl="cc-record"][data-kind="mental_state"]').count() == 1,
                   (page.locator('[data-cl="cc-rule"]').count(),
                    page.locator('[data-cl="cc-record"]').count()))
+            check("界面标出规则来自已确认的世界规则卡",
+                  "规则来自已确认的世界规则卡" in body, body[:300])
             check("本章有正文提示 + 初始空态 + 未勾选",
                   "本章有正文" in body and "先勾选要对照的规则或状态记录" in body
                   and "已勾选 0 条资料" in body, body[:220])

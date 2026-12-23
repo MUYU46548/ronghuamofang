@@ -109,8 +109,12 @@ from utils.style_analyzer import (
 )
 from utils.progress_manager import ProgressManager
 from utils.setting_schema import (
-    FULL_TEXT_CAP, base_name, build_character_card, normalize_character,
+    FULL_TEXT_CAP, build_character_card, normalize_character,
     normalize_period, period_lines,
+)
+from utils.context_match import (
+    expand_links as _expand_links, involved_names as _involved_names,
+    iter_setting_entries as _iter_setting_entries, name_matches as _name_matches,
 )
 from utils.config_io import load_config_yaml
 from utils.text_norm import normalize_chapter_file
@@ -394,148 +398,6 @@ def sync_appearances_after_chapter(chapter_text, chapter_no, total_chapters=None
     return False
 
 
-def _involved_names(outline_text):
-    """从逐章大纲的“涉及角色”解析角色名列表。
-
-    ## 支持两种真实格式（2026-10-18 修正）
-
-    1. **多行列表**（当前流水线产出的真实形态）::
-
-           - 涉及角色：
-             - 沈砚（c015）：主角，落魄机关术师；被读数图与七锁摹痕一步步推出废屋。
-             - 程砧（c016）：边城守卫队长；以军令与读数图促成同行。
-
-    2. 单行顿号：`- 涉及角色：苏芷、观澜`
-    3. 混合：`luxi 苏芷（写病历）、小林（夜班护士）`
-
-    ⚠️ **旧实现只取“涉及角色”那一行**，多行格式下后续两行被整行丢掉，
-    于是只剩 `- 沈砚（c015）：主角…` 一句，再按顿号切就得到
-    `['-', '沈砚：主角', '落魄机关术师', …]` —— 真正的角色名 `沈砚` 反而不在里面，
-    带括号的描述文字全成了"名字"。后果：角色卡恒空、设定条目恒空，
-    而上层不报错（匹配不到就返回空串）——**静默失效**。
-    """
-    m = re.search(r"涉及角色[：:]", outline_text)
-    if not m:
-        return []
-    tail = outline_text[m.end():]
-    lines = tail.split("\n")
-    chunks = []
-    first = lines[0].strip() if lines else ""
-    if first:
-        chunks.append(first)                       # 单行格式：冒号后的内容在本行
-    for ln in lines[1:]:                           # 多行列表：缩进的 `- xxx` 项
-        s = ln.strip()
-        if not s:
-            if chunks:                             # 空行后若已有内容则结束（段落边界）
-                break
-            continue
-        if s.startswith(("-", "*", "·")):
-            chunks.append(s.lstrip("-*· ").strip())
-            continue
-        if chunks:                                 # 非列表行 → 本节结束
-            break
-
-    # 逐项两段法（2026-10-18 第四次修正）。
-    #
-    # ⚠️ 教训记录：这条函数改了四版，前三版都是“按顿号切整行”，每修好一种格式
-    # 又漏另一种 —— `沈砚（c015）：主角，落魄机关术师；…` 一切就是
-    # `['沈砚（c015）', '主角', '落魄机关术师', …]`，描述碎片全成了"名字"；
-    # `玄翎卫统领（本章新登场，无设定集编号）` 的括号内含逗号，剥括号后残出
-    # `无设定集编号）`。
-    #
-    # 现在的口径（**先砍描述，再切名字**）：
-    #   1. 每一项先按 `：` 砍一刀 —— 冒号后全是描述，直接丢
-    #   2. 剩下的名字区按顿号/逗号切
-    #   3. 每个 token 里，括号内的 ASCII 串**单独收为 id 候选**
-    #      （⚠️ 不能丢：`_name_matches` 会拿 `nc["id"]` 比对，`c001` 是功能性匹配键，
-    #       不是噪音 —— 2026-10-18 就是把它误删导致 test_setting_schema 红了一条）
-    #   4. 中文名：剥括号后按空白切，只收 2-8 个汉字
-    ASCII_ID = re.compile(r"[A-Za-z][A-Za-z0-9_\-]{1,15}")
-    names = []
-    for item in chunks:
-        s = item.strip()
-        if not s:
-            continue
-        # 1. 冒号后是描述，砍掉（`沈砚（c015）：主角，落魄机关术师` → `沈砚（c015）`）
-        name_zone = re.split(r"[：:]", s, 1)[0]
-        # 2. 名字区按顿号/逗号/斜杠/分号切
-        for tok in re.split(r"[,，、/；;]+", name_zone):
-            tok = tok.strip().strip("-*·").strip()
-            if not tok:
-                continue
-            # 3. 括号内的 ASCII 串收为 id 候选（`c001 苏芷（写病历）` 的 c001、写病历里若含 id）
-            for cid in re.findall(r"[（(]\s*([A-Za-z][A-Za-z0-9_\-]{1,15})\s*[)）]", tok):
-                names.append(cid)
-            # 剥括号，剩下的空白切分（`c001 苏芷` → ['c001', '苏芷']）
-            bare = re.sub(r"[（(][^）)]*[)）]", "", tok).strip()
-            for piece in bare.split():
-                piece = piece.strip().strip("-*·").strip()
-                if not piece:
-                    continue
-                # 纯 ASCII token 就是 id 前缀（`c001`），收为 id 候选
-                if re.fullmatch(r"[A-Za-z][A-Za-z0-9_\-]{1,15}", piece):
-                    names.append(piece)
-                # 中文名：2-8 个汉字，不含任何非汉字
-                elif 2 <= len(piece) <= 8 and not re.search(r"[^\u4e00-\u9fff]", piece):
-                    names.append(piece)
-    out, seen = [], set()
-    for n in names:
-        n = n.strip()
-        if n and n not in seen:
-            seen.add(n)
-            out.append(n)
-    return out
-
-
-def _iter_setting_entries(setting):
-    """设定集里所有“条目”对象（角色 / 世界观四类 / 时间线），只出 dict。"""
-    chars = setting.get("characters") or []
-    if isinstance(chars, list):
-        for e in chars:
-            if isinstance(e, dict):
-                yield e
-    world = setting.get("world") or {}
-    if isinstance(world, dict):
-        for k in ("locations", "factions", "concepts", "magic_system", "items"):
-            for e in (world.get(k) or []):
-                if isinstance(e, dict):
-                    yield e
-    elif isinstance(world, list):
-        for e in world:
-            if isinstance(e, dict):
-                yield e
-    for e in (setting.get("timeline") or []):
-        if isinstance(e, dict):
-            yield e
-
-
-def _expand_links(setting, names, limit=60):
-    """一跳扩散：命中条目在 vault 里用 `[[链接]]` 直接指向的条目名。
-
-    2026-11-11：作者问“模型是不是根本不会举一反三”。不是不会 —— 是**没人告诉它“三”是什么**：
-    vault 的双向链接在清洗正文时被删掉（`re.sub(r'[#*`\\[\\]]', '', body)`），注入时又只判
-    “条目名有没有出现在本章大纲”。现在把直接关联的一跳带上，并标注“未必在本章出场”。
-
-    只跳**一跳**：两跳会迅速滑成“整个设定集都相关”（那等于没筛），也会把预算吃光。
-    """
-    hit = {str(n).strip() for n in (names or []) if str(n).strip()}
-    out = []
-    seen = set()
-    for ent in _iter_setting_entries(setting):
-        nm = str(ent.get("name") or "").strip()
-        if not nm or nm not in hit:
-            continue
-        for lk in (ent.get("links") or []):
-            lk = str(lk).strip()
-            if not lk or lk in hit or lk in seen:
-                continue
-            seen.add(lk)
-            out.append(lk)
-            if len(out) >= limit:
-                return out
-    return out
-
-
 def _extract_world_context(setting_path, outline_text, involved=None, budget=200000):
     """从 setting.json 提取与本章相关的 world / timeline / plot_fragments 条目，**内联**进任务。
 
@@ -738,23 +600,6 @@ def _extract_character_cards_for_chapter(setting_path, outline_path, budget=2000
         return ""
 
 
-def _name_matches(nc, involved):
-    """角色是否落在大纲“涉及角色”名单里（容忍别名与括号描述）。"""
-    names = {nc["name"], nc.get("id", "")}
-    base = base_name(nc["name"])
-    if base:
-        names.add(base)
-    for inv in involved:
-        if not inv:
-            continue
-        if inv in names or base_name(inv) == base and base:
-            return True
-        # 描述性括注：`苏芷（写病历）` 已在上层拆出，这里再容忍一次包含关系
-        if len(inv) >= 2 and (inv in nc["name"] or nc["name"] in inv):
-            return True
-    return False
-
-
 _STYLE_WARNED = set()
 
 #: 写作进度心跳的节流状态（2026-11-11，过程可见）：章号 → 上次报的秒。
@@ -898,8 +743,9 @@ def _write_setting_excerpt(n, setting_path, character_cards, world_context):
         raw_len = 0
     if not (character_cards or world_context):
         return None, raw_len, 0
-    body = ["# 本章设定摘录（第 %d 章）" % n, ""]
-    body.append("> 由阶段 4 按本章大纲从设定集筛出，**不是全本**。"
+    body = ["# 本章上下文摘录（第 %d 章）" % n, ""]
+    body.append("> 由阶段 4 按本章大纲筛出的白名单内容（角色/设定/规划/事实/规则/"
+                "时间线/情节碎片），**不是全本**。"
                 "需要更多条目：让它的名字出现在本章大纲里。\n")
     if character_cards:
         body.append(str(character_cards).strip())
@@ -912,30 +758,26 @@ def _write_setting_excerpt(n, setting_path, character_cards, world_context):
     return out.resolve(), raw_len, len(text)
 
 
-def _writing_context_block(n):
-    """白名单写作上下文（12-13 报告卡 5 组装器）——只补旧注入块没有的段。
+def _writing_context(n, setting_path=None):
+    """白名单写作上下文（12-13 报告卡 5 组装器）——2026-12-23 起**整段接管** stage4。
 
-    2026-12-23 接线：stage4 现在会把 `utils.writing_context.build_context()`
-    组装的**规划卡 / 分卷状态卡 / 故事事实 / 已确认世界规则卡 / 伏笔账本**送进
-    任务书，并把“实际送入模型的内容清单”写到
-    `data/state/context/chNN_manifest.json`。
+    问卷 `next-module-order-20261223` S2=B（扩白名单后整段切换）：
+    角色档案（含一跳关联角色）、地点/势力/世界规则/物品（含一跳关联）、
+    时间线、情节碎片、上一章正文、世界规则（已确认卡优先，无确认卡回落旧源）、
+    规划卡、分卷状态、事实、伏笔账本 —— 全部由 `writing_context.build_context()`
+    产出；旧 `_extract_character_cards_for_chapter` / `_extract_world_context` /
+    `_world_rules_block` / `prev_tail` 只在白名单组装失败时兜底（不阻断写作）。
 
-    为什么传 `include_profiles=False, include_preceding=False`：
-    - 实体档案与地点/势力/物品条目已由既有 `character_cards` / `world_context` 注入；
-    - 上一章正文已由 `prev_tail` 注入；
-    同一份料喂两遍就是白烧输入 token，这里只补旧块没有的段（规划/分卷状态/事实/
-    已确认规则卡/伏笔账本）。整段替换旧上下文注入是另一项接线决策，本轮不改。
-
-    任何读取失败都不阻断写作：打印原因后返回空串，旧块照常生成。
+    实际送入模型的内容清单继续写 `data/state/context/chNN_manifest.json`。
+    返回 `(res|None, manifest, notes)`；失败时打印原因并返回 `(None, None, [])`。
     """
     try:
         from utils import writing_context as _wc
-        res = _wc.build_context(
-            ".", n, include_profiles=False, include_preceding=False)
+        res = _wc.build_context(".", n, setting_path=setting_path)
     except Exception as e:                                      # noqa: BLE001
         print("[stage4] ⚠ 写作上下文白名单组装失败（本章退回旧上下文块）: "
               "%s: %s" % (type(e).__name__, str(e)[:160]))
-        return "", None, []
+        return None, None, []
     block = str(res.get("block") or "")
     manifest = res.get("manifest") or {}
     notes = list(res.get("notes") or [])
@@ -948,14 +790,13 @@ def _writing_context_block(n):
             write_text(manifest_rel,
                        json.dumps(payload, ensure_ascii=False, indent=2) + "\n")
     except Exception as e:                                      # noqa: BLE001
-        print("[stage4] ⚠ 写作上下文清单落盘失败（任务书仍带白名单块）: "
+        print("[stage4] ⚠ 写作上下文清单落盘失败（任务书仍带白名单内容）: "
               "%s: %s" % (type(e).__name__, str(e)[:160]))
-    if block:
-        fields = manifest.get("fields") or []
-        print("[stage4] 第%d章白名单上下文：%d 字段 / %d 字（规划卡/分卷状态/事实/"
-              "已确认规则/伏笔账本）→ %s"
-              % (n, len(fields), len(block), manifest_rel.as_posix()))
-    return block, manifest, notes
+    fields = manifest.get("fields") or []
+    print("[stage4] 第%d章白名单上下文整段接管：%d 字段 / %d 字"
+          "（角色+关联/设定/时间线/情节碎片/规则/规划/事实/伏笔/上一章）→ %s"
+          % (n, len(fields), len(block), manifest_rel.as_posix()))
+    return res, manifest, notes
 
 
 def build_chapter_task(cfg, proj, n, outline_path, setting_path, rolling_path, prev_tail):
@@ -1047,23 +888,51 @@ def build_chapter_task(cfg, proj, n, outline_path, setting_path, rolling_path, p
         print(f"[stage4] ⚠ 知识库注入失败（本章将无 KB 正典上下文）: "
               f"{type(e).__name__}: {e}")
 
-    # 角色卡锁定：从 setting.json 提取当前章节涉及的角色
-    character_cards = _extract_character_cards_for_chapter(setting_path, outline_path)
-
-    # 相关设定条目内联（2026-10-18 P1）：world / timeline / plot_fragments 此前
-    # **只给一个文件路径**，模型读多少、读哪条不受控 —— 实测设定集 69 KB，
-    # 这些条目一个都没进任务。现按本章大纲筛过后内联（见 _extract_world_context）。
+    # 写作上下文（2026-12-23 整段切换，问卷 next-module-order-20261223 S2=B）：
+    # 白名单组装器接管全部上下文 —— 角色卡（含一跳关联）、地点/势力/世界规则/
+    # 物品、时间线、情节碎片、上一章正文、世界规则（确认卡优先/无卡回落旧源）、
+    # 规划卡、分卷状态、事实、伏笔账本。成功时不再生成旧 character_cards /
+    # world_context / _world_rules_block() / prev_tail；组装或渲染失败只打印原因
+    # 并退回旧块，不阻断写作。
     outline_text_for_ctx = _safe_read(outline_path, budget=8000)
-    world_context = _extract_world_context(
-        setting_path, outline_text_for_ctx, involved=_involved_names(outline_text_for_ctx))
+    _wc_res, _wc_manifest, _wc_notes = _writing_context(n, setting_path)
+    _wc_parts: dict = {}
+    if _wc_res is not None:
+        try:
+            from utils import writing_context as _wc_mod
+            _wc_parts = _wc_mod.render_parts(_wc_res)
+        except Exception as e:                              # noqa: BLE001
+            print(f"[stage4] ⚠ 白名单上下文渲染失败（本章退回旧上下文块）: "
+                  f"{type(e).__name__}: {e}")
+            _wc_res = None
+            _wc_parts = {}
+    if _wc_res is not None:
+        character_cards = _wc_parts.get("characters") or ""
+        world_context = _wc_parts.get("world") or ""
+        prev_tail_section = _wc_parts.get("preceding") or tail_section
+        world_rules_block = ""
+    else:
+        # 兜底：旧块照常生成（只在白名单组装/渲染失败时走这里）
+        character_cards = _extract_character_cards_for_chapter(setting_path, outline_path)
+        world_context = _extract_world_context(
+            setting_path, outline_text_for_ctx,
+            involved=_involved_names(outline_text_for_ctx))
+        prev_tail_section = tail_section
+        world_rules_block = _world_rules_block()
 
     # 按需读（P0-2，2026-11-25）：上面两块已经把本章相关条目内联了，模板却还让模型
     # 去读整本 setting.json（实测 126 KB / 单章输入 10.5 万 token 的大头）。
     # 这里落一份只有本章条目的摘录，路径照给 —— prompts/ 一个字不动。
     setting_read_path = Path(setting_path).resolve()
     try:
-        _excerpt, _raw_len, _ex_len = _write_setting_excerpt(
-            n, setting_path, character_cards, world_context)
+        if _wc_res is not None:
+            # 摘录只放“设定派生”部分（角色/关联/地点/时间线/情节碎片），
+            # 规划卡/事实/规则/伏笔已经在任务书正文里，不借“设定集”文件名混进来。
+            _excerpt, _raw_len, _ex_len = _write_setting_excerpt(
+                n, setting_path, _wc_parts.get("setting") or "", "")
+        else:
+            _excerpt, _raw_len, _ex_len = _write_setting_excerpt(
+                n, setting_path, character_cards, world_context)
         if _excerpt is not None:
             setting_read_path = _excerpt
             print("[stage4] 第%d章按需读：设定摘录 %d 字（原设定集 %d 字）→ %s"
@@ -1190,9 +1059,6 @@ def build_chapter_task(cfg, proj, n, outline_path, setting_path, rolling_path, p
               f"{type(e).__name__}: {e}")
         discussion_block = ""
 
-    # 写作上下文白名单（2026-12-23 接线，卡 5）：只补旧块没有的段；失败不阻断。
-    writing_context_block, _wc_manifest, _wc_notes = _writing_context_block(n)
-
     _, body = load_template("stage4_writing.md", {
         "n": n,
         "discussion_block": discussion_block,
@@ -1203,7 +1069,7 @@ def build_chapter_task(cfg, proj, n, outline_path, setting_path, rolling_path, p
         "path_setting": setting_read_path,
         "path_rolling": Path(rolling_path).resolve(),
         "path_project": Path("config/project.yaml").resolve(),
-        "prev_tail": tail_section,
+        "prev_tail": prev_tail_section,
         "deepen_context": deepen_context,
         "memory_block": memory_block,
         "style_reference": style_text,
@@ -1217,10 +1083,10 @@ def build_chapter_task(cfg, proj, n, outline_path, setting_path, rolling_path, p
         # 为什么不新开一个模板占位：改 `prompts/stage4_writing.md` 的 body 要过
         # 前缀缓存那道纪律（见 docs/agents/prompt-prefix.md），而这里加一段
         # 不影响 system 前缀 —— 拼进已有变量是零风险的做法。
-        # 白名单块排在旧规则块之前：规划卡/分卷状态/事实/已确认规则卡/伏笔账本
-        # 属于“本章要写的事”，先读；旧规则块（违禁词表）照常保留。
-        "writing_rules": (writing_context_block
-                          + _world_rules_block()
+        # 2026-12-23 整段切换后：上下文全部走 character_cards / world_context /
+        # prev_tail（白名单渲染）；这里只放作者材料与写法约束。旧规则块只在
+        # 白名单组装失败时兜底（world_rules_block 非空）。
+        "writing_rules": (world_rules_block
                           + _writing_rules_block()
                           + _facts_block()
                           + _writing_skills_block("write")

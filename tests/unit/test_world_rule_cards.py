@@ -198,12 +198,16 @@ def main():
 
         print("\n[4] 写作上下文：未确认草稿不出现，确认后才出现")
         ctx_before = WC.build_context(tmp, chapter=1)
-        check("草稿未确认：context.world_rules 为空，block 不含规则卡正文",
+        check("草稿未确认：不列规则卡（world_rules 为空、无 world_rules 清单行），"
+              "无确认卡时回落旧规则源",
               ctx_before["context"]["world_rules"] == []
-              and "配给制" not in ctx_before["block"]
               and not any(r["section"] == "world_rules"
-                          for r in ctx_before["manifest"]["fields"]),
-              ctx_before["context"].get("world_rules"))
+                          for r in ctx_before["manifest"]["fields"])
+              and any(r["section"] == "world_rules_legacy"
+                      for r in ctx_before["manifest"]["fields"])
+              and "wr-0001" not in ctx_before["block"],
+              (ctx_before["context"].get("world_rules"),
+               [r["section"] for r in ctx_before["manifest"]["fields"]]))
         check("notes 说明有 4 条草稿待作者确认（未进入上下文）",
               any("4 条世界规则草稿待作者确认" in n for n in ctx_before["notes"]),
               ctx_before["notes"])

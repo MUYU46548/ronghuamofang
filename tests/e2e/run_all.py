@@ -335,6 +335,14 @@ SUITES = {
         "browser": True,
         "env": {},
     },
+    # 2026-12-23：伏笔账本 / 旧伏笔面板待复核与作废 / 一致性待复核 / 章后检查规则源（自带 fixture）。
+    "foreshadow-ledger": {
+        "script": "e2e_foreshadow_ledger.py",
+        "desc": "伏笔账本（新建/证据/状态/超期/作废）+ 旧伏笔面板待复核与作废 + 一致性待复核 + 章后检查规则源",
+        "stack": False,
+        "browser": True,
+        "env": {},
+    },
     # 2026-12-22：关系图卡 8（复用既有关系编辑器夹具：d3-force / 曲线直线 / 双向箭头 / 位置持久化）。
     "relation-card8": {
         "script": "e2e_relation_card8.py",

@@ -416,6 +416,100 @@ def main():
         check("CLI --show-prompt 只造提示词、含勾选资料、不含未勾选规则",
               r2.returncode == 0 and "配给制" in out2 and "夜间宵禁" not in out2
               and "机器人执行" not in out2, (r2.returncode, r2.stderr[:200]))
+
+        print("\n[7] 规则源优先级：已确认规则卡 → 章后检查；没有确认卡才回落旧源")
+        from utils import world_rule_cards as WRC
+        tmp3 = Path(tempfile.mkdtemp(prefix="nf_chapter_check_cards_"))
+        try:
+            for d in ("data/setting", "data/chapters/raw", "data/state", "config"):
+                (tmp3 / d).mkdir(parents=True, exist_ok=True)
+            (tmp3 / "data/setting/setting.json").write_text(json.dumps({
+                "characters": [{"id": "c001", "name": "岑渡", "role": "引航员"}],
+                "world": {"rules": [{
+                    "id": "r-legacy", "name": "旧规则甲",
+                    "statement": "旧规则甲的正文。",
+                    "exceptions": ["战时紧急：可临时以物易物"],
+                    "scope_type": "global", "enforcement": "旧强制",
+                    "rule_order": 1}]},
+            }, ensure_ascii=False), encoding="utf-8")
+            (tmp3 / "config/world_rules.yaml").write_text(
+                "rules:\n  - name: 旧规则乙\n    statement: 旧规则乙的正文。\n",
+                encoding="utf-8")
+            (tmp3 / "data/chapters/raw/01.md").write_text(
+                "第一章\n岑渡在灰闸口点灯。\n", encoding="utf-8")
+            okd, draft = WRC.draft_from_sources(tmp3, confirmed=True)
+            check("夹具：从旧源生成两张待确认规则草稿", okd and draft.get("created") == 2, draft)
+            by_name = {c["name"]: c["id"] for c in draft.get("cards") or []}
+            okc, _ = WRC.confirm_card(tmp3, by_name["旧规则甲"], confirmed=True)
+            check("夹具：确认其中一张规则卡", okc)
+            listed = C.list_rules(tmp3)
+            names = [x["name"] for x in listed["rules"]]
+            card = listed["rules"][0] if listed["rules"] else {}
+            check("有确认卡时只列已确认卡（旧源与待确认卡都不列）",
+                  listed.get("source") == "rule_cards"
+                  and names == ["旧规则甲"]
+                  and any(str(x.get("id", "")).startswith("rule:wr-") for x in listed["rules"]),
+                  listed)
+            check("已确认卡保留完整字段（例外/适用范围/强制方式/优先级）",
+                  card.get("exceptions") == [{"condition": "战时紧急",
+                                              "effect": "可临时以物易物"}]
+                  and card.get("scope_type") == "global"
+                  and card.get("enforcement") == "旧强制"
+                  and card.get("rule_order") == 1, card)
+            check("规则卡不把内部字段（status/source/notes/时间戳）塞进资料",
+                  all(k not in card for k in ("status", "notes", "created_at",
+                                              "confirmed_at")),
+                  sorted(card))
+            opts3 = C.list_options(tmp3, 1)
+            check("list_options 标出规则源为 rule_cards 且只列该卡",
+                  opts3.get("rules_source") == "rule_cards"
+                  and [x["name"] for x in opts3["options"]["world_rules"]] == ["旧规则甲"]
+                  and opts3.get("warnings") == [], opts3)
+            card_id = card.get("id")
+            plan3 = C.build_request(tmp3, chapter=1,
+                                    selection={"world_rules": [card_id]})
+            prompt3 = "\n".join(str(m.get("content") or "")
+                                for m in plan3.get("messages") or [])
+            check("勾选确认卡 → 提示词带它的正文/例外/适用范围/优先级",
+                  "旧规则甲的正文" in prompt3 and "战时紧急" in prompt3
+                  and "scope_type" in prompt3 and "rule_order" in prompt3
+                  and "旧规则乙" not in prompt3, prompt3[:400])
+            e = _err(lambda: C.build_request(
+                tmp3, chapter=1, selection={"world_rules": ["rule:r-legacy"]}))
+            check("有确认卡时旧规则编号不再可选（不会两套来源打架）",
+                  e and "没有这条世界规则" in e, e)
+
+            print("\n[8] 没有确认卡 / 卡文件坏 → 回落旧规则源（并说明原因）")
+            tmp4 = Path(tempfile.mkdtemp(prefix="nf_chapter_check_legacy_"))
+            try:
+                for d in ("data/setting", "data/chapters/raw", "data/state", "config"):
+                    (tmp4 / d).mkdir(parents=True, exist_ok=True)
+                (tmp4 / "data/setting/setting.json").write_text(json.dumps({
+                    "characters": [],
+                    "world": {"rules": [{"id": "r-legacy", "name": "旧规则甲",
+                                         "statement": "旧规则甲的正文。"}]},
+                }, ensure_ascii=False), encoding="utf-8")
+                (tmp4 / "data/chapters/raw/01.md").write_text(
+                    "第一章\n正文。\n", encoding="utf-8")
+                okd4, draft4 = WRC.draft_from_sources(tmp4, confirmed=True)
+                check("夹具：只有待确认卡（没有已确认卡）", okd4 and draft4.get("created") == 1)
+                listed4 = C.list_rules(tmp4)
+                check("没有确认卡 → 回落旧源，待确认卡不列出",
+                      listed4.get("source") == "legacy"
+                      and [x["name"] for x in listed4["rules"]] == ["旧规则甲"]
+                      and listed4.get("errors") == [], listed4)
+                (tmp4 / "data/state/world_rule_cards.json").write_text(
+                    "这不是 JSON", encoding="utf-8")
+                listed5 = C.list_rules(tmp4)
+                check("规则卡文件读不出来 → 回落旧源并在 errors 说明",
+                      listed5.get("source") == "legacy"
+                      and [x["name"] for x in listed5["rules"]] == ["旧规则甲"]
+                      and any("世界规则卡读不出来" in e
+                              for e in listed5.get("errors") or []), listed5)
+            finally:
+                shutil.rmtree(tmp4, ignore_errors=True)
+        finally:
+            shutil.rmtree(tmp3, ignore_errors=True)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
         if tmp2:

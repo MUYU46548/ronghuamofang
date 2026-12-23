@@ -32,10 +32,48 @@ const err = ref("");
 const editEvidence = ref(null);
 const editBusy = ref(false);
 const editErr = ref("");
+// 作废已锚定的埋点原句（2026-12-23）：必须写原因；原引文/锚点原样保留。
+const voidTarget = ref(null);
+const voidReason = ref("");
+const voidBusy = ref(false);
+const voidErr = ref("");
 
 const items = computed(() => (data.value && data.value.items) || []);
 const summary = computed(() => (data.value && data.value.summary) || {});
 const notes = computed(() => (data.value && data.value.notes) || []);
+const needsReviewCount = computed(() => items.value.filter((r) => r.needs_review).length);
+
+function isAnchored(row) {
+  return !!(row && row.evidence_anchor);
+}
+function isVoided(row) {
+  return !!(row && row.evidence_void);
+}
+function evidenceBadge(row) {
+  if (row.needs_review) {
+    return {
+      variant: "warn", text: "待复核",
+      title: (row.evidence_review && row.evidence_review.reason)
+        || "正文改过，原句锚点可能需要复核",
+    };
+  }
+  if (isVoided(row)) {
+    return {
+      variant: "neutral", text: "已作废", struck: true,
+      title: "已作废（原因：" + (row.evidence_void.reason || "—") + "）；原引文与记录原样保留",
+    };
+  }
+  if (isAnchored(row)) {
+    return {
+      variant: "ok", text: "已记原句",
+      title: "原句已记下并固定到当时的正文版本（不可修改；要更换只能作废并写原因）",
+    };
+  }
+  return {
+    variant: "neutral", text: "未记原句",
+    title: "还没有记埋点原句：这条不会被原文核对",
+  };
+}
 
 const COLUMNS = [
   { key: "text", label: "线索" },
@@ -44,7 +82,7 @@ const COLUMNS = [
   { key: "idle", label: "闲置", cls: "whitespace-nowrap w-[72px]" },
   { key: "ops", label: "操作", cls: "whitespace-nowrap" },
   // 新列放最后：既有列的序号是既有 e2e（e2e_panels_a_migrated）的定位锚点，
-  // 插在中间会让「状态/操作」列错位（2026-12-22 实测 B5/B6 红）。
+  // 插在中间会让“状态/操作”列错位（2026-12-22 实测 B5/B6 红）。
   { key: "evidence", label: "埋点原句", cls: "whitespace-nowrap w-[104px]" },
 ];
 
@@ -125,6 +163,10 @@ async function mark(it, status) {
 }
 
 function openEvidence(row) {
+  if (isAnchored(row)) {
+    emit("say", "这条原句已记下且不可修改；要更换只能先作废并写原因。");
+    return;
+  }
   editErr.value = "";
   editEvidence.value = {
     id: row.id,
@@ -139,6 +181,50 @@ function cancelEvidence() {
   if (editBusy.value) return;
   editEvidence.value = null;
   editErr.value = "";
+}
+
+function openVoid(row) {
+  voidErr.value = "";
+  voidReason.value = "";
+  voidTarget.value = {
+    id: row.id,
+    text: row.text,
+    evidence: row.evidence || "",
+  };
+}
+
+function cancelVoid() {
+  if (voidBusy.value) return;
+  voidTarget.value = null;
+  voidReason.value = "";
+  voidErr.value = "";
+}
+
+async function confirmVoid() {
+  if (!voidTarget.value || voidBusy.value) return;
+  const reason = String(voidReason.value || "").trim();
+  voidErr.value = "";
+  if (!reason) {
+    voidErr.value = "作废必须写原因 —— 以后才知道为什么放弃这条原句。";
+    return;
+  }
+  voidBusy.value = true;
+  try {
+    const r = await post("/foreshadow/evidence/void", {
+      id: voidTarget.value.id,
+      reason,
+    });
+    if (r.status !== 200) {
+      voidErr.value = "作废失败：" + (r.data.error || ("HTTP " + r.status));
+      return;
+    }
+    emit("say", r.data.message || ("已作废 " + voidTarget.value.id + " 的埋点原句"));
+    voidTarget.value = null;
+    voidReason.value = "";
+    await load();
+  } finally {
+    voidBusy.value = false;
+  }
 }
 
 async function saveEvidence() {
@@ -190,6 +276,7 @@ defineExpose({ load });
         共 {{ summary.total || 0 }} 条 · 未推进 {{ summary.open || 0 }}
         · 已推进 {{ summary.advanced || 0 }} · 已回收 {{ summary.closed || 0 }}
         · 超期 <span :class="{ 'text-[color:var(--warn)]': (summary.stale || 0) > 0 }">{{ summary.stale || 0 }}</span>
+        <span v-if="needsReviewCount"> · 待复核 <span class="text-[color:var(--warn)]">{{ needsReviewCount }}</span></span>
       </span>
       <span class="spacer"></span>
       <UiButton :disabled="busy" @click="load">刷新</UiButton>
@@ -199,7 +286,7 @@ defineExpose({ load });
          class="mb-2 rounded-[var(--r-sm)] border border-[var(--border)] bg-[var(--field-inset)] px-3 py-2"
          data-cl="evidence-editor">
       <div class="meta">
-        给「{{ editEvidence.id }}」记埋点原句（正文里要逐字出现的句子）：
+        给“{{ editEvidence.id }}”记埋点原句（正文里要逐字出现的句子）：
         <span class="text-[color:var(--ink)]">{{ editEvidence.text }}</span>
       </div>
       <div class="mt-2 flex flex-wrap items-end gap-2">
@@ -219,7 +306,30 @@ defineExpose({ load });
         <UiButton :disabled="editBusy" @click="cancelEvidence">取消</UiButton>
       </div>
       <div v-if="editErr" class="meta mt-1 text-[color:var(--ink-bad)]">{{ editErr }}</div>
-      <div class="meta mt-1">保存后，一致性检查会拿这句话回正文逐字核对；没记原句的条目不会被当成已核对。</div>
+      <div class="meta mt-1">保存后，一致性检查会拿这句话回正文逐字核对；没记原句的条目不会被当成已核对。已记下的原句不可修改，只能作废并写原因。</div>
+    </div>
+
+    <div v-if="voidTarget"
+         class="mb-2 rounded-[var(--r-sm)] border border-[var(--border)] bg-[var(--field-inset)] px-3 py-2"
+         data-cl="evidence-void-editor">
+      <div class="meta">
+        作废“{{ voidTarget.id }}”的埋点原句：原引文与记录会原样保留，
+        只是不再用于一致性核对。
+        <span class="text-[color:var(--ink)]">{{ voidTarget.text }}</span>
+      </div>
+      <div class="mt-2 flex flex-wrap items-end gap-2">
+        <label class="flex min-w-[280px] flex-1 flex-col gap-1 text-[length:var(--fs-cap)] text-[color:var(--muted)]">
+          作废原因（必填）
+          <input v-model="voidReason" data-cl="evidence-void-reason"
+                 class="h-[30px] w-full rounded-[var(--r-sm)] border border-[var(--border)] bg-[var(--field)] px-2 text-[length:var(--fs-ui)] text-[color:var(--ink)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+                 placeholder="为什么要作废这条原句锚点" />
+        </label>
+        <UiButton variant="primary" data-cl="evidence-void-confirm" :disabled="voidBusy" @click="confirmVoid">
+          确认作废
+        </UiButton>
+        <UiButton :disabled="voidBusy" data-cl="evidence-void-cancel" @click="cancelVoid">取消</UiButton>
+      </div>
+      <div v-if="voidErr" class="meta mt-1 text-[color:var(--ink-bad)]" data-cl="evidence-void-error">{{ voidErr }}</div>
     </div>
 
     <div v-if="err" class="meta text-[color:var(--bad)]">{{ err }}</div>
@@ -244,9 +354,11 @@ defineExpose({ load });
         {{ row.planted == null ? "未定章" : ("第 " + row.planted + " 章") }}
       </template>
       <template #cell-evidence="{ row }">
-        <UiBadge :variant="row.evidence ? 'ok' : 'neutral'"
-                 :title="row.evidence ? ('原句：' + row.evidence) : '还没有记埋点原句：这条不会被原文核对'">
-          {{ row.evidence ? "已记原句" : "未记原句" }}
+        <UiBadge :variant="evidenceBadge(row).variant"
+                 :struck="!!evidenceBadge(row).struck"
+                 :title="evidenceBadge(row).title"
+                 :data-cl="'evidence-badge-' + row.id">
+          {{ evidenceBadge(row).text }}
         </UiBadge>
       </template>
       <template #cell-status="{ row }">
@@ -265,9 +377,18 @@ defineExpose({ load });
                     @click="mark(row, 'abandoned')">已放弃</UiButton>
           <UiButton :disabled="busy || (row.status !== 'closed' && row.status !== 'abandoned')"
                     @click="mark(row, 'open')">重开</UiButton>
-          <UiButton :disabled="busy || editBusy" @click="openEvidence(row)"
-                    :title="row.evidence ? '改埋点原句（一致性检查会回正文逐字核对）' : '记下埋点原句，才能回正文逐字核对'">
-            {{ row.evidence ? "改原句" : "记原句" }}
+          <UiButton v-if="isAnchored(row) && !isVoided(row)" :disabled="busy || editBusy || voidBusy"
+                    data-cl="evidence-void-open" @click="openVoid(row)"
+                    title="已记下：原句不可修改，只能作废并写原因（原引文与记录原样保留）">
+            作废原句
+          </UiButton>
+          <UiButton v-else-if="isVoided(row)" disabled title="这条原句已经作废，原始记录保留">
+            已作废
+          </UiButton>
+          <UiButton v-else :disabled="busy || editBusy || voidBusy" @click="openEvidence(row)"
+                    data-cl="evidence-open"
+                    title="记下埋点原句，才能回正文逐字核对">
+            记原句
           </UiButton>
         </div>
       </template>

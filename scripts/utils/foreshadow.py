@@ -451,8 +451,8 @@ def set_evidence(fid, evidence, planted_chapter=None, **kw):
     data = _load_status(status_path)
     entry = dict(data.get(fid) or {}) if isinstance(data.get(fid), dict) else {}
     if entry.get("evidence_anchor"):
-        return False, ("这条伏笔的原句已经锚定且不可修改；要更换请先作废并填写原因"
-                       "（旧锚点与引文原样保留）。")
+        return False, ("这条伏笔的原句已经记下且不可修改；要更换请先作废并填写原因"
+                       "（旧引文与记录原样保留）。")
     pc = None
     if planted_chapter not in (None, ""):
         try:
@@ -484,7 +484,7 @@ def set_evidence(fid, evidence, planted_chapter=None, **kw):
     entry["evidence_anchor"] = anchor
     data[fid] = entry
     _save_status(data, status_path)
-    return True, ("已记下 %s 的埋点原句并锚定到第 %d 章 v%d（偏移 %d）"
+    return True, ("已记下 %s 的埋点原句（第 %d 章 v%d，偏移 %d）"
                   % (fid, pc, anchor.get("version", 0), anchor.get("start", 0)))
 
 
@@ -500,7 +500,7 @@ def void_evidence(fid, reason="", **kw):
     data = _load_status(status_path)
     entry = dict(data.get(fid) or {}) if isinstance(data.get(fid), dict) else {}
     if not isinstance(entry.get("evidence_anchor"), dict):
-        return False, "这条伏笔没有已锚定的原句可作废"
+        return False, "这条伏笔没有已记下的原句可作废"
     if isinstance(entry.get("evidence_void"), dict):
         return False, "这条原句已经作废过了，不重复改记录"
     entry["evidence_void"] = {
@@ -509,7 +509,7 @@ def void_evidence(fid, reason="", **kw):
     }
     data[fid] = entry
     _save_status(data, status_path)
-    return True, "已作废 %s 的原句锚点；原引文与锚点原样保留" % fid
+    return True, "已作废 %s 的原句；原引文与记录原样保留" % fid
 
 
 def render_markdown(data):

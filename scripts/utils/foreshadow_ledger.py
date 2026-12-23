@@ -361,7 +361,7 @@ def set_evidence(root: str | Path = ".", record_id: Any = None, kind: Any = None
     except LedgerError as e:
         return False, str(e)
     if not isinstance(quote, str) or quote == "":
-        return False, "引文不能为空（空着就保持未核对，不冒充已锚定）"
+        return False, "引文不能为空（空着就保持未核对，不冒充已核对）"
     if len(quote) > ea.MAX_QUOTE_CHARS:
         return False, "引文太长了（上限 %d 字）" % ea.MAX_QUOTE_CHARS
     try:
@@ -376,8 +376,8 @@ def set_evidence(root: str | Path = ".", record_id: Any = None, kind: Any = None
         return False, "没有这条伏笔：%s" % record_id
     field = k + "_evidence"
     if rec.get(field):
-        return False, ("这条伏笔的%s证据已经锚定且不可修改；"
-                       "要更换只能作废并说明原因（原引文与锚点原样保留）"
+        return False, ("这条伏笔的%s证据已经记下且不可修改；"
+                       "要更换只能作废并说明原因（原引文与记录原样保留）"
                        % ("埋设" if k == "planted" else "收回"))
     try:
         anchor = ea.make_anchor(root, n, quote, start=start, layer=layer)
@@ -387,7 +387,7 @@ def set_evidence(root: str | Path = ".", record_id: Any = None, kind: Any = None
     rec["version"] = int(rec.get("version") or 1) + 1
     rec["updated_at"] = _now()
     _save(root, state)
-    return True, ("已记下 %s 的%s证据并锚定到第 %d 章 v%d（偏移 %d）"
+    return True, ("已记下 %s 的%s证据（第 %d 章 v%d，偏移 %d）"
                   % (record_id, "埋设" if k == "planted" else "收回",
                      n, anchor.get("version", 0), anchor.get("start", 0)))
 
@@ -408,7 +408,7 @@ def void_evidence(root: str | Path = ".", record_id: Any = None, kind: Any = Non
         return False, "没有这条伏笔：%s" % record_id
     field = k + "_evidence"
     if not isinstance(rec.get(field), dict):
-        return False, "这条伏笔没有已锚定的%s证据可作废" % ("埋设" if k == "planted" else "收回")
+        return False, "这条伏笔没有已记下的%s证据可作废" % ("埋设" if k == "planted" else "收回")
     vk = field + "_void"
     if isinstance(rec.get(vk), dict):
         return False, "这条证据已经作废过了，不重复改记录"
@@ -416,7 +416,7 @@ def void_evidence(root: str | Path = ".", record_id: Any = None, kind: Any = Non
     rec["version"] = int(rec.get("version") or 1) + 1
     rec["updated_at"] = _now()
     _save(root, state)
-    return True, "已作废 %s 的%s证据；原引文与锚点原样保留" % (
+    return True, "已作废 %s 的%s证据；原引文与记录原样保留" % (
         record_id, "埋设" if k == "planted" else "收回")
 
 
@@ -449,12 +449,12 @@ def set_status(root: str | Path = ".", record_id: Any = None,
                        % (_STATUS_LABEL[cur], _STATUS_LABEL[to],
                           " / ".join(_STATUS_LABEL[x] for x in allowed) or "（无）"))
     if to == "planted" and not _evidence_ready(rec, "planted"):
-        return False, "变成已埋设前，必须先有用“埋设证据”记下并锚定好的原文引文"
+        return False, "变成已埋设前，必须先有用“埋设证据”记下的原文引文"
     if to == "resolved":
         if not _evidence_ready(rec, "planted"):
             return False, "变成已收回前，必须已有未作废的埋设证据"
         if not _evidence_ready(rec, "resolved"):
-            return False, "变成已收回前，必须先有用“收回证据”记下并锚定好的原文引文"
+            return False, "变成已收回前，必须先有用“收回证据”记下的原文引文"
     rec["status"] = to
     rec["version"] = int(rec.get("version") or 1) + 1
     rec["updated_at"] = _now()
