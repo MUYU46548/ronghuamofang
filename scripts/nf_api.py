@@ -206,6 +206,7 @@ try:
     from nf_api_domains import volume_health as dom_volume_health  # noqa: E402 (开卷前体检 2026-12-22)
     from nf_api_domains import rule_cards as dom_rule_cards  # noqa: E402 (世界规则卡 2026-12-22)
     from nf_api_domains import layered_cards as dom_layered_cards  # noqa: E402 (分层状态卡 2026-12-23)
+    from nf_api_domains import chapter_check as dom_chapter_check  # noqa: E402 (章后检查 2026-12-23)
     from nf_api_domains import lookup_tools as dom_lookup     # noqa: E402 (资料工具 2026-11-03)
     from nf_api_domains import canon_qa as dom_canon_qa       # noqa: E402 (考据问答 2026-12-06)
     from nf_api_domains import rewrite_audit as dom_rw_audit  # noqa: E402 (改稿前后对比 2026-12-06)
@@ -481,6 +482,7 @@ NEEDS_MODEL_ENDPOINTS = frozenset({
     # 抛 RuntimeError 被兜底成 500/无提示，界面上既没有报告也没有人话。
     # 与其它“要模型”的按钮同族，必须在这里前置拦下并说清楚。
     "/review/run",              # 章节审查（reviewer 模型逐章找缺陷）
+    "/chapter_check/run",       # 章后检查（卡 4，单轮 checker 模型；2026-12-23 接线）
     "/batch_refine/run",        # 批量精修（polisher 模型按决策改稿）
     # 讨论 AI 轮（2026-11-16，C13）：**不在**本清单。
     # 它在 self 下有自己的分支（出任务书 → 执行方写产物 → 再点一次收编），
@@ -3539,6 +3541,9 @@ class Handler(BaseHTTPRequestHandler):
         elif p == "/layered_cards":
             # 分层状态卡（卡 5，2026-12-23 接线）：只读；规划卡/分卷状态卡/章段映射。
             self._send(*_dom(dom_layered_cards.handle_layered_cards(self)))
+        elif p == "/chapter_check/options":
+            # 章后检查（卡 4，2026-12-23 接线）：当前章可勾选的世界规则 / 状态变化记录（只读）。
+            self._send(*_dom(dom_chapter_check.handle_chapter_check_options(self)))
         elif p == "/decompose/consent":
             self._send(*_dom(dom_runtime.handle_decompose_consent(self)))
         elif p == "/decompose/snippets":
@@ -4827,6 +4832,9 @@ class Handler(BaseHTTPRequestHandler):
             elif p == "/layered_cards/chapter_scope":
                 # 作者确认后设置某章的当前段（卷/篇/场景 + 参与实体）
                 self._send(*_dom(dom_layered_cards.handle_layered_cards_chapter_scope(self, body)))
+            elif p == "/chapter_check/run":
+                # 章后检查：单轮 checker 模型（后台 job）；只返回疑点，不写记录
+                self._send(*_dom(dom_chapter_check.handle_chapter_check_run(self, body)))
             elif p == "/consistency/baseline":
                 # 存对比起点（只写 data/state/consistency_baseline.json，旧文件先备份）
                 self._send(*_dom(dom_runtime.handle_consistency_baseline(self, body)))

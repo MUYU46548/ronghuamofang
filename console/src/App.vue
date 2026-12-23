@@ -58,6 +58,7 @@ import ChapterRecordsPanel from "./ChapterRecordsPanel.vue";
 import VolumeHealthPanel from "./VolumeHealthPanel.vue";
 import WorldRuleCardsPanel from "./WorldRuleCardsPanel.vue";
 import LayeredCardsPanel from "./LayeredCardsPanel.vue";
+import ChapterCheckPanel from "./ChapterCheckPanel.vue";
 import HandoffPanel from "./HandoffPanel.vue";
 import CompassPanel from "./CompassPanel.vue";
 import WritingPresetsPanel from "./WritingPresetsPanel.vue";
@@ -7536,6 +7537,8 @@ onUnmounted(() => {
       <WorldRuleCardsPanel @say="say" />
       <!-- 分层状态卡（2026-12-23，第十二批接线）：规划卡 / 分卷状态卡 / 章段映射 -->
       <LayeredCardsPanel :chapters="chapters" @say="say" />
+      <!-- 章后检查（2026-12-23，第十三批接线）：固定版本四类只读检查；结果只供阅读 -->
+      <ChapterCheckPanel :chapters="chapters" @say="say" />
       <!-- 交接稿（2026-10-20，v0.10）：换模型/换会话的可携带形态 -->
       <HandoffPanel @say="say" />
       </template>

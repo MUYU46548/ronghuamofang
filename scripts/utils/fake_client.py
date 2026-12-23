@@ -661,7 +661,43 @@ class FakeClient:
         # 所以这里**从消息里抄一句正文**当引文（正文用固定标记包着）。
         # 抄不到正文（这一章还没写）就走 outline 类证据 —— 与真客户端的
         # “没有正文时不许引原文”同一口径。
-        if '"stance"' in blob or '"evidence"' in blob:
+        if ("## 固定章节版本" in blob and "## 作者勾选的对照资料" in blob
+                and "== 本章正文开始 ==" in blob):
+            # 章后检查（2026-12-23 卡 4 接线）：从提示词里抄勾选资料的编号与正文首句，
+            # 每类有勾选就返回 1 条疑点（引文逐字命中、start 对得上），供 HTTP/e2e 离线验。
+            m = re.search(r"== 本章正文开始 ==\s*\n(.*?)\n== 本章正文结束 ==", blob, re.S)
+            body = m.group(1) if m else ""
+            quote = ""
+            start = 0
+            for line in body.splitlines():
+                s = line.strip()
+                if s:
+                    quote = s
+                    start = body.find(s)
+                    break
+            found = {}
+            for label in ("世界规则", "物品归属", "人物关系状态", "人物心理状态"):
+                m2 = re.search(
+                    r"### " + label + r"（\d+ 条）\s*\n(.*?)(?=\n### |\n未列在上面的|\n## 本章正文)",
+                    blob, re.S)
+                if m2:
+                    found[label] = re.findall(r'"id":\s*"([^"]+)"', m2.group(1))
+            findings = {k: [] for k in ("world_rules", "item_ownership",
+                                        "relationship_state", "mental_state")}
+            mapping = (("world_rules", "世界规则"), ("item_ownership", "物品归属"),
+                       ("relationship_state", "人物关系状态"), ("mental_state", "人物心理状态"))
+            if quote:
+                for key, label in mapping:
+                    got = found.get(label) or []
+                    if got:
+                        findings[key].append({
+                            "message": "（假客户端）这一处可能与勾选的资料不一致，请作者判断",
+                            "source_ids": [got[0]],
+                            "quote": quote,
+                            "start": start,
+                        })
+            payload = {"findings": findings, "mental_state_suggestion": None}
+        elif '"stance"' in blob or '"evidence"' in blob:
             m = re.search(r"<<<本章正文开始>>>\s*\n(.*?)\n<<<本章正文结束>>>", blob, re.S)
             if m:
                 body = m.group(1).strip()

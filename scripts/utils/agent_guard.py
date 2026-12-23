@@ -360,6 +360,7 @@ MONEY_ENDPOINTS = frozenset({
     "/batch_refine/run",            # 批量精修
     "/review/run",                  # 章节审查（reviewer 逐章）
     "/review/semantic",             # 语义审稿
+    "/chapter_check/run",           # 章后检查（卡 4，单轮 checker 模型；2026-12-23 接线）
     "/proofread/run",               # 校对（llm=true 时走模型）
     # 从零出大纲（2026-12-05）：并进规格书 + 写设定集 + 起跑阶段 1–2，会真调模型。
     # 它同时是定稿动作（下面 FORBIDDEN 里也有），两边都要登记：
