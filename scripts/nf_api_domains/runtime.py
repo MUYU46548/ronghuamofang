@@ -654,11 +654,13 @@ def handle_consistency_report(h):
     """一致性检查（2026-12-22，只读、零 token）：`GET /consistency/report`。
 
     每次现算（与原型 1 秒级性能同量级），不落报告文件；结果只报不拦。
-    对比起点（`data/state/consistency_baseline.json`）存在时一并返回新增/已解决/未变。
+    对比起点（`data/state/consistency_baseline.json`）存在时一并返回新增/已解决/未变；
+    每章写完后自动复查留下的最近快照作为 `latest_snapshot` 一并带回（只读展示）。
     """
     from utils import consistency_lint as cl
     try:
         data = cl.run(api.ROOT)
+        data["latest_snapshot"] = cl.load_snapshot(api.ROOT)
         return 200, dict({"ok": True}, **data)
     except Exception as e:                                     # noqa: BLE001
         return 500, {"ok": False, "error": type(e).__name__ + ": " + str(e)[:200]}

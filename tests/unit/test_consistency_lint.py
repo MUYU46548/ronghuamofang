@@ -334,6 +334,43 @@ def case_baseline():
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def case_snapshot():
+    print("\n[6b] 每章写完后自动复查快照")
+    tmp = Path(tempfile.mkdtemp(prefix="nf_cl_snap_"))
+    try:
+        write(tmp, "data/chapters/raw/01.md", "好的。\n")
+        write(tmp, "data/setting/setting.json", json.dumps({"characters": [{"name": "顾北"}]}))
+        check("没有快照时 load_snapshot=None", C.load_snapshot(tmp) is None)
+        snap = C.save_snapshot(tmp, trigger="stage4", chapter=1)
+        check("save_snapshot 落盘到 data/state/consistency/latest.json",
+              (tmp / C.SNAPSHOT_REL).is_file())
+        check("快照带触发来源/章号/摘要/发现",
+              snap.get("trigger") == "stage4" and snap.get("chapter") == 1
+              and isinstance(snap.get("summary"), dict)
+              and isinstance(snap.get("findings"), list), snap)
+        check("快照不存出场矩阵全文", "matrix" not in snap)
+        loaded = C.load_snapshot(tmp)
+        check("load_snapshot 读回同章号与摘要",
+              loaded and loaded.get("chapter") == 1
+              and loaded.get("summary") == snap.get("summary"), loaded)
+        C.save_snapshot(tmp, trigger="stage4", chapter=2)
+        hist = list((tmp / C.SNAPSHOT_HISTORY_REL).glob("consistency_latest_*.json"))
+        check("第二次保存前先备份旧快照", len(hist) >= 1, hist)
+        check("无快照/坏快照都返回 None 不抛",
+              C.load_snapshot(tmp / "none") is None)
+        write(tmp, "data/state/consistency/latest.json", "{bad json")
+        check("坏 JSON 返回 None 不抛", C.load_snapshot(tmp) is None)
+        # stage4 接线是静态事实：_finalize 里真的调用 _consistency_report(n)
+        src = (ROOT / "scripts" / "stage4_writing.py").read_text(encoding="utf-8")
+        check("stage4 _finalize 每章后调用 _consistency_report(n)",
+              "def _consistency_report(" in src and "_consistency_report(n)" in src)
+        panel = (ROOT / "console" / "src" / "ConsistencyLintPanel.vue").read_text(encoding="utf-8")
+        check("一致性面板展示上次自动复查",
+              "latest_snapshot" in panel and "上次自动复查" in panel)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def case_empty():
     print("\n[7] 空工作区：如实说“读不到”，不报假通过")
     tmp = Path(tempfile.mkdtemp(prefix="nf_cl_empty_"))
@@ -359,6 +396,7 @@ def main():
     case_matrix_and_dropout()
     case_foreshadow()
     case_baseline()
+    case_snapshot()
     case_empty()
     print("\n" + "=" * 70)
     print("结果：%d 通过 / %d 失败" % (len(PASS), len(FAIL)))

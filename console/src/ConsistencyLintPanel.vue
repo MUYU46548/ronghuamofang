@@ -58,6 +58,7 @@ const diff = computed(() => data.value?.baseline_diff || null);
 const neverMet = computed(() => data.value?.never_met || []);
 const majorRows = computed(() => rows.value.filter((r) => Number(r.span || 0) >= 10));
 const fsStats = computed(() => data.value?.foreshadow?.stats || {});
+const latestSnapshot = computed(() => data.value?.latest_snapshot || null);
 
 function showTick(i) {
   if (cols.value.length <= 30) return true;
@@ -146,6 +147,15 @@ defineExpose({ load, saveBaseline });
           · 伏笔记录 {{ fsStats.total || 0 }} 条
           <span v-if="fsStats.evidence_checked">（有原句可核对 {{ fsStats.evidence_checked }} 条）</span>
         </span>
+      </div>
+      <div v-if="latestSnapshot" class="meta mt-2" data-cl="auto-snapshot">
+        上次自动复查：{{ latestSnapshot.chapter != null
+          ? "第 " + latestSnapshot.chapter + " 章写完后" : "手动"
+        }} · {{ fmtTime(latestSnapshot.saved_at) }} · 错误 {{ latestSnapshot.summary?.error || 0 }}
+        / 警告 {{ latestSnapshot.summary?.warn || 0 }} / 提示 {{ latestSnapshot.summary?.info || 0 }}
+      </div>
+      <div v-else class="meta mt-2" data-cl="auto-snapshot-empty">
+        每章写完后会自动复查并留一份最近结果；现在还没有自动复查记录。
       </div>
       <div v-if="saveErr" class="meta mt-2 text-[color:var(--ink-bad)]">{{ saveErr }}</div>
 

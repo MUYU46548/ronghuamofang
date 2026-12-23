@@ -49,6 +49,9 @@ ROOT_DEFAULT = _SCRIPTS_DIR.parent
 CHAPTER_LAYERS = ("refined", "checked", "raw")
 BASELINE_REL = "data/state/consistency_baseline.json"
 BASELINE_HISTORY_REL = "data/state/history"
+# 2026-12-23：每章写完后自动复查的最近一次快照（只留摘要+发现，不含矩阵全文）。
+SNAPSHOT_REL = "data/state/consistency/latest.json"
+SNAPSHOT_HISTORY_REL = "data/state/consistency/history"
 FINGERPRINT_SEP = "\x01"
 
 # ------------------------------------------------------------------ 词表（照搬一致性检查器 lexicon.mjs）
@@ -685,6 +688,63 @@ def save_baseline(root, payload=None):
             pass                            # 备份失败不挡本次保存；旧文件仍在
     write_text(p, json.dumps(baseline, ensure_ascii=False, indent=2))
     return baseline
+
+
+# ------------------------------------------------------------------ 自动复查快照（每章写完后）
+def snapshot_path(root):
+    return Path(root) / SNAPSHOT_REL
+
+
+def build_snapshot(payload, trigger="manual", chapter=None):
+    """把一次检查压成可落盘的快照：摘要 + 发现 + 说明，不存出场矩阵全文。"""
+    return {
+        "version": 1,
+        "saved_at": datetime.now().isoformat(timespec="seconds"),
+        "trigger": str(trigger or "manual"),
+        "chapter": chapter,
+        "chapter_count": payload.get("chapter_count", 0),
+        "summary": payload.get("summary") or {},
+        "findings": payload.get("findings") or [],
+        "notes": payload.get("notes") or [],
+    }
+
+
+def save_snapshot(root, payload=None, *, trigger="manual", chapter=None):
+    """保存最近一次复查快照；旧快照先备份进 consistency/history/。
+
+    失败只抛给调用方决定（stage4 会吞掉并打印，不影响本章成稿）。
+    """
+    root = Path(root)
+    if payload is None:
+        payload = run(root)
+    snap = build_snapshot(payload, trigger=trigger, chapter=chapter)
+    p = snapshot_path(root)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    if p.exists():
+        try:
+            hist_dir = root / SNAPSHOT_HISTORY_REL
+            hist_dir.mkdir(parents=True, exist_ok=True)
+            stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+            write_text(hist_dir / ("consistency_latest_%s.json" % stamp), read_text(p))
+        except Exception:                   # noqa: BLE001
+            pass
+    write_text(p, json.dumps(snap, ensure_ascii=False, indent=2))
+    return snap
+
+
+def load_snapshot(root):
+    p = snapshot_path(root)
+    if not p.exists():
+        return None
+    try:
+        data = json.loads(read_text(p))
+        if not isinstance(data, dict):
+            return None
+        if not isinstance(data.get("summary"), dict):
+            return None
+        return data
+    except Exception:                       # noqa: BLE001
+        return None
 
 
 # ------------------------------------------------------------------ 总入口

@@ -173,7 +173,21 @@ def build_workspace():
         write(ws, "data/chapters/raw/%02d.md" % n, chapter_text(n))
     write(ws, "data/outline/global.md", GLOBAL_OUTLINE)
     write(ws, "data/outline/chapters/01.md", OUTLINE_01)
-    write(ws, "data/state/foreshadow_status.json", json.dumps(STATUS, ensure_ascii=False, indent=2))
+    # f001 带锚定原句（12-23 起面板以 evidence_anchor 判定“已记原句”；纯 evidence 字符串
+    # 是旧夹具残留，曾让「有原句的条目显示已记原句」变红）。
+    status = json.loads(json.dumps(STATUS, ensure_ascii=False))
+    try:
+        from utils import evidence_anchor as EA
+        status["f001"]["evidence_anchor"] = EA.make_anchor(ws, 1, "船头的灯五年只灭过两次")
+    except Exception:                                          # noqa: BLE001
+        pass
+    write(ws, "data/state/foreshadow_status.json", json.dumps(status, ensure_ascii=False, indent=2))
+    write(ws, "data/state/consistency/latest.json", json.dumps({
+        "version": 1, "saved_at": "2026-12-23T10:00:00", "trigger": "stage4",
+        "chapter": 21, "chapter_count": 21,
+        "summary": {"total": 4, "error": 1, "warn": 1, "info": 2},
+        "findings": [], "notes": [],
+    }, ensure_ascii=False, indent=2))
     # prompts 供 UI 读取（如首页步骤）：符号链接或拷贝
     try:
         (ws / "prompts").symlink_to(ROOT / "prompts", target_is_directory=True)
@@ -398,6 +412,10 @@ def main(argv=None):
                   card.locator('[data-cl="never-met"]').inner_text()[:120] if card.locator('[data-cl="never-met"]').count() else "无")
             check("notes 展示无原句的那条说明",
                   "埋点原句" in text and "未做原文回验" in text, text[-300:])
+            check("展示每章写完后自动复查的记录",
+                  card.locator('[data-cl="auto-snapshot"]').count() == 1
+                  and "第 21 章写完后" in text and "上次自动复查" in text,
+                  text[:400])
 
             # 截图：同视口 scroll 到同一锚点（一致性账本）——与改前同图；另拍新面板
             shot(page, "after_chapters", SCROLL_TO_LEDGER)

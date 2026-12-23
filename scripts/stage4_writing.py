@@ -235,6 +235,22 @@ def _state_report(path, n=None):
         print(f"[story_state] 第{n}章账本更新失败（不影响主流程）: {type(e).__name__}: {e}")
 
 
+def _consistency_report(n=None):
+    """每章写完后自动复查（2026-12-23）：零 token、只报不拦，留一份最近快照。
+
+    放这里而不是每个落盘分支各写一遍：`_finalize` 是主循环与崩溃恢复共用的
+    唯一收尾入口。复查失败只打印，不影响本章成稿。
+    """
+    try:
+        from utils import consistency_lint as cl
+        snap = cl.save_snapshot(Path(".").resolve(), trigger="stage4", chapter=n)
+        s = snap.get("summary") or {}
+        print(f"[stage4] 第{n}章后一致性复查：{s.get('error', 0)} 错误 / "
+              f"{s.get('warn', 0)} 警告 / {s.get('info', 0)} 提示（只报不拦）")
+    except Exception as e:                                    # noqa: BLE001
+        print(f"[consistency] 第{n}章后复查失败（不影响本章成稿）: {type(e).__name__}: {e}")
+
+
 def _homo_report(path, n=None):
     """同质化/退化检测（P1，2026-10-19）：零 token、只报不拦。
 
@@ -1959,6 +1975,9 @@ def run_stage(cfg, proj, progress, db, cost, client=None, task_dir=None, run_id=
             if n not in nr:
                 nr.append(n)
             progress.save()
+
+        # 每章写完后自动复查一致性（2026-12-23）：不调模型、只报不拦、留快照。
+        _consistency_report(n)
 
         cost_est = 0.0
         if result is not None and db and run_id:
