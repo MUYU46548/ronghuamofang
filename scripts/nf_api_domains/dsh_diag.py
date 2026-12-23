@@ -9,8 +9,10 @@ package.json、插件的 package.json —— 不起进程、不调模型、不�
 
 ## 三端
 
-1. **DSH 基座**：`%LOCALAPPDATA%\\Programs\\DeepSeek Harness\\resources\\app.asar`
-   里的 `package.json.version`。**不是** DSH 安装目录下的 `version` 文件 —— 那是
+1. **DSH 基座**：安装目录 `resources/app.asar` 里的 `package.json.version`。
+   安装目录不写死（2026-12-23 · 卡 9997f63c）：按环境根（LOCALAPPDATA /
+   ProgramFiles / ProgramFiles(x86) / APPDATA / 显式 env 覆盖 / PATH 反推）
+   探测，找不到就如实报“未检测到”。**不是** DSH 安装目录下的 `version` 文件 —— 那是
    Electron 版本（2026-11-21 方寸侧踩过，拿它比兼容表只会得出假结论）。
 2. **profile**：`~/.dsh/profiles/<name>/package.json` 的
    `dsh.profile.bundles` 与 `dependencies`。
@@ -27,13 +29,15 @@ import struct
 from datetime import datetime, timezone
 from pathlib import Path
 
+from utils.app_probe import dsh_asar_candidates as _probe_dsh_asar_candidates
+
 #: 插件包名。2026-11-27 起是 dsh-ronghuamofang（原名 dsh-novelforge 被 npm 以
 #: “与 dsh-novel-forge 太像”拒绝）；旧安装可能还带着旧名，两个都认，优先新名。
 PLUGIN_NAMES = ("dsh-ronghuamofang", "dsh-novelforge")
 PLUGIN_NAME = PLUGIN_NAMES[0]       # 兼容旧的引用：诊断文案里的默认名
 
-#: 本机 DSH 的常见安装形态（桌面版 NSIS 默认路径）
-DSH_ASAR_REL = Path("Programs") / "DeepSeek Harness" / "resources" / "app.asar"
+# 2026-12-23（卡 9997f63c）：不再写死 DSH 安装路径常量；
+# 候选统一由 utils.app_probe 按环境根生成（见 _dsh_asar_candidates）。
 
 
 def _env(name):
@@ -82,16 +86,9 @@ def _read_asar_package(asar_path):
         return None
 
 
-def _localappdata():
-    return Path(_env("LOCALAPPDATA") or (Path.home() / "AppData" / "Local"))
-
-
 def _dsh_asar_candidates():
-    la = _localappdata()
-    return [
-        la / DSH_ASAR_REL,
-        la / "DeepSeek Harness" / "resources" / "app.asar",
-    ]
+    """DSH app.asar 候选：按环境根动态探测（不写死任何盘符/用户目录）。"""
+    return _probe_dsh_asar_candidates()
 
 
 def _app_version():
@@ -212,10 +209,13 @@ def diagnose(home=None, app_version=None, dsh_version=None):
         "ok" if app_ver else "unknown",
         ("v" + app_ver + ("（" + app_kind + "）" if app_kind else "")) if app_ver else "读不到墨坊本体版本（不影响使用）",
     ))
+    _asar_tried = len(_dsh_asar_candidates())
     checks.append(_check(
         "dsh", "DSH 基座",
         "ok" if dsh_ver else "bad",
-        ("v" + dsh_ver) if dsh_ver else "本机没找到 DSH（app.asar 读不到）",
+        ("v" + dsh_ver) if dsh_ver
+        else ("未检测到 DSH（已按环境根 LOCALAPPDATA / ProgramFiles / ProgramFiles(x86) / "
+              "APPDATA / PATH 探测 " + str(_asar_tried) + " 条 app.asar 候选，都没读到）"),
         "" if dsh_ver else "先安装 DeepSeek Harness，再回来装插件",
     ))
 

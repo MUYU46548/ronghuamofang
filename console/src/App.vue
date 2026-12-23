@@ -5492,24 +5492,42 @@ function copyKickoff() {
 async function openAgentCfg(target) {
   const r = await window.mofangAPI.agentOpenConfig(target);
   if (r && r.ok) say(r.message || ('已打开: ' + r.path));
+  else if (r && r.detected === false) say(r.error || '未检测到该客户端的配置文件');
   else say('打开失败: ' + ((r && r.error) || '未知错误'));
 }
 
 /* ---------- 让它自装（2026-10-06 对齐方寸“🤖 让它自装”· A 路线第三渠道） ----------
    方寸同款零写入：只生成一段贴给目标 agent 的指令（目标配置文件 + 按它家格式生成的
-   配置段 + 技能卡 + 自检步骤），写配置、重启、验证全由对方自己动手 —— 现地操作不盲猜。 */
+   配置段 + 自检步骤），写配置、重启、验证全由对方自己动手 —— 现地操作不盲猜。
+   2026-12-23（卡 9997f63c）：配置落点按环境根动态探测，找不到就明说“未检测到”。 */
 const acSelfTarget = ref('hermes');
 const AC_SELF_META = {
   hermes: { name: 'Hermes', fmt: 'YAML（mcp_servers）', cfgKey: 'hermesConfig', yaml: true },
   claude: { name: 'Claude Code', fmt: 'JSON（mcpServers）', cfgKey: 'claudeConfig', yaml: false },
   cline: { name: 'Cline', fmt: 'JSON（mcpServers）', cfgKey: 'clineConfig', yaml: false },
 };
+// 三个目标的配置文件探测结果（主进程按环境根 + 存在性探；旧 IPC 形状也能回落读）
+const acTargetList = computed(() => {
+  const c = agentConnect.value;
+  if (!c) return [];
+  const t = (c && c.targets) || {};
+  return ['hermes', 'claude', 'cline'].map((id) => {
+    if (t[id]) return t[id];
+    const p = c[AC_SELF_META[id].cfgKey] || '';
+    return { id, name: AC_SELF_META[id].name, detected: !!p, configPath: p, checked: p ? [p] : [] };
+  });
+});
 const acSelfText = computed(() => {
   const c = agentConnect.value;
   const m = AC_SELF_META[acSelfTarget.value];
   if (!c || !m) return '';
   const root = (state.value && state.value.project_dir) || '';
-  const cfg = c[m.cfgKey] || '（未取到 —— 按你自己的文档定位，不猜、不代写）';
+  const t = (c.targets && c.targets[acSelfTarget.value]) || null;
+  const cfg = t
+    ? (t.detected
+      ? t.configPath
+      : '（未检测到 —— 已按环境根探测 ' + t.checked.length + ' 处；按你自己的文档定位，不猜、不代写）')
+    : (c[m.cfgKey] || '（未取到 —— 按你自己的文档定位，不猜、不代写）');
   const snippet = m.yaml ? c.yamlSnippet : c.jsonSnippet;
   const indented = String(snippet || '').split('\n').map((l) => '   ' + l).join('\n');
   // 2026-11-25 技能卡已删：自装指令不再有"安装技能卡"这一步（DSH 不读工作区 skills，
@@ -8742,8 +8760,12 @@ onUnmounted(() => {
           </template>
         </div>
         <div class="meta" style="margin-top: 4px; word-break: break-all;">
-          配置文件：<code>{{ acTab === 'hermes' ? agentConnect.hermesConfig
-            : (acTab === 'claude' ? agentConnect.claudeConfig : agentConnect.clineConfig) }}</code><br>
+          配置文件探测（按环境根动态探测，不写死本机路径）：
+          <div v-for="t in acTargetList" :key="t.id">
+            · {{ t.name }}：
+            <code v-if="t.detected">{{ t.configPath }}</code>
+            <template v-else>未检测到（已查 {{ t.checked.length }} 处：{{ t.checked.join('；') || '环境根为空' }}）</template>
+          </div>
           配置段里的路径按当前运行形态生成（安装版 = 安装目录资源，源码版 = 本仓库 .venv）；
           粘进对应客户端的 MCP 配置后重启客户端生效。
         </div>
@@ -8783,7 +8805,7 @@ onUnmounted(() => {
                     :value="acSelfText" readonly spellcheck="false"
                     placeholder="读取中…（需先载入接入信息）"></textarea>
           <div class="meta" style="margin-top: 4px;">
-            指令含：目标配置文件路径 + 按该家格式生成的配置段 + 技能卡 + 自检步骤。
+            指令含：目标配置文件路径（探测到就写；未检测到会明说）+ 按该家格式生成的配置段 + 自检步骤。
             零写入 —— 绒花墨坊不代写对方的配置文件，现地操作不盲猜（方寸同款第三渠道）。
           </div>
         </div>

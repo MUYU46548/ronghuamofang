@@ -18,6 +18,8 @@ const { planCaliberAlign, alignCaliberText } = require("./caliberMigrate");
 const promptRefreshMod = require("./promptRefresh");
 // 项目根显式解析（2026-10-04 Step 4c 根修）：纯函数模块，node 可直测
 const { configFileFor, resolveProjectRoot, persistRoot } = require("./project-root");
+// 外部应用落点探测（2026-12-23 · 卡 9997f63c）：按环境根动态探测，不写死本机路径
+const appProbe = require("./appProbe");
 
 // ---------------------------------------------------------------------------
 // 退出守卫状态（2026-10-03：修“关不掉”）
@@ -405,7 +407,12 @@ function getWorkspaceSource() {
 //     现给测试子进程本轮专用 TMPDIR/TEMP/TMP，跑完整棵删除（69 个文件一行未改）；
 //     ② `nfctl test --pattern` 不再崩 —— render_test_results 假定 errors 元素都是 dict，
 //     窄跑路径会塞字符串，实测 AttributeError 让"只跑某个用例"完全不可用。
-const SEED_VERSION = 106;  // 0.11.0 → 设定库绑定 + 从库同步（2026-12-06）：payload 实质变更 ——
+// 2026-12-23（卡 9997f63c）→ 107：payload 实质变更：
+//   · scripts/utils/app_probe.py（新）：按环境根动态探测 DSH 落点
+//   · scripts/utils/dsh_client.py：resolve_dsh_bin 不再只查 LOCALAPPDATA
+//   · scripts/nf_api_domains/dsh_diag.py：_dsh_asar_candidates 走 app_probe
+const SEED_VERSION = 107;
+// 历史：0.11.0 → 106（设定库绑定 + 从库同步，2026-12-06）：payload 实质变更 ——
                            //   · scripts/obsidian_integrate.py：merge_vault_into_setting（多库源 / 绝对路径备份 /
                            //     不写空 setting.json）+ merge_setting_from_vault(vault_data=)
                            //   · scripts/nf_api_domains/project.py：POST /setting/vault_merge
@@ -1643,10 +1650,6 @@ ipcMain.handle("open-file-dialog", async (e, options = {}) => {
 // 不接受任意路径（否则这就是一个任意文件打开后门）。
 function agentConnectPaths() {
   const os = require("os");
-  const localAppData = process.env.LOCALAPPDATA
-    || path.join(os.homedir(), "AppData", "Local");
-  const appData = process.env.APPDATA
-    || path.join(os.homedir(), "AppData", "Roaming");
   // MCP 客户端 spawn 的是**stdio 进程** → 必须 console 版 python.exe
   // （源码态 PY 用的 pythonw.exe 没有 stdio，配置段里不能用它）。
   const pythonCmd = isPackaged
@@ -1658,12 +1661,22 @@ function agentConnectPaths() {
   // 2026-11-25 技能卡已删（Hermes 时代遗留；DSH 不读工作区 skills，
   // 且卡里写的是旧 nf_* 工具名，与 DSH 的 mofang_* 对不上）。
   // 自装指令只保留 MCP 配置，不再指向 SKILL.md。
+  // 2026-12-23（卡 9997f63c）：三家配置落点不再写死 —— 按环境根 + 存在性探测；
+  // 找不到就是 detected:false + checked 列表，页面/自装指令如实说“未检测到”。
+  const targets = appProbe.probeConnectTargets({
+    env: process.env,
+    exists: (p) => fs.existsSync(p),
+    homedir: os.homedir(),
+  });
   return {
     pythonCmd, bridgePath,
-    hermesConfig: path.join(localAppData, "hermes", "config.yaml"),
-    claudeConfig: path.join(os.homedir(), ".claude.json"),
-    clineConfig: path.join(appData, "Code", "User", "globalStorage",
-      "cline.vscode-cline", "cline_mcp_settings.json"),
+    targets,
+    hermesConfig: targets.hermes.configPath,
+    claudeConfig: targets.claude.configPath,
+    clineConfig: targets.cline.configPath,
+    hermesDetected: targets.hermes.detected,
+    claudeDetected: targets.claude.detected,
+    clineDetected: targets.cline.detected,
   };
 }
 
@@ -1701,6 +1714,10 @@ ipcMain.handle("agent-connect:info", async () => {
     hermesConfig: p.hermesConfig,
     claudeConfig: p.claudeConfig,
     clineConfig: p.clineConfig,
+    hermesDetected: p.hermesDetected,
+    claudeDetected: p.claudeDetected,
+    clineDetected: p.clineDetected,
+    targets: p.targets,
     jsonSnippet, yamlSnippet,
     mcpListening,
     mcpConfigured: false,   // 客户端配置在外部文件里，本进程无法可靠判读——由用户点“打开”自查
@@ -1710,9 +1727,17 @@ ipcMain.handle("agent-connect:info", async () => {
 ipcMain.handle("agent-connect:open-config", async (e, target) => {
   try {
     const p = agentConnectPaths();
-    const map = { hermes: p.hermesConfig, claude: p.claudeConfig, cline: p.clineConfig };
-    const abs = map[String(target || "")];
-    if (!abs) return { ok: false, error: "未知目标: " + target };
+    const t = p.targets[String(target || "")];
+    if (!t) return { ok: false, error: "未知目标: " + target };
+    const abs = t.configPath;
+    // 找不到就如实说“未检测到”，不拿预期路径冒充已找到、也不乱开目录
+    if (!t.detected || !abs) {
+      return {
+        ok: false, detected: false, existed: false, path: "", checked: t.checked,
+        error: "未检测到 " + t.name + " 的配置文件（已按环境根探测 " + t.checked.length + " 处："
+          + t.checked.join("；") + "）。装好对应客户端后重开本页再探；不要凭空造目录。",
+      };
+    }
     if (fs.existsSync(abs)) {
       const err = await shell.openPath(abs);
       return err ? { ok: false, error: err, path: abs }

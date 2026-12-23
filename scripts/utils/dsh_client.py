@@ -78,14 +78,16 @@ from pathlib import Path
 
 from utils.console import ensure_utf8_stdout
 from utils.file_io import read_text, write_text
+from utils.app_probe import dsh_cli_candidates
 
 ensure_utf8_stdout()
 
 #: 显式指定 dsh 可执行文件的环境变量（优先于安装位置探测）
 DSH_BIN_ENV = "NF_DSH_BIN"
 
-#: Windows 安装器的 CLI 入口相对路径（vendor 布局，不是本机私有路径）
-_WIN_CLI_REL = ("Programs", "DeepSeek Harness", "resources", "runtime", "cli", "bin", "dsh.cmd")
+#: 2026-12-23（卡 9997f63c）：CLI 落点不写死 —— 候选由 utils.app_probe 按环境根
+#: （LOCALAPPDATA / ProgramFiles / ProgramFiles(x86) / APPDATA / 显式 env 覆盖）生成，
+#: 再加 PATH。旧常量 _WIN_CLI_REL 删掉；不要再把它加回来。
 
 #: 子会话执行边界（与 hermes 同口径，只换掉“谁的目录不该翻”）
 DSH_SCOPE_RULE = (
@@ -164,11 +166,12 @@ def resolve_dsh_bin(explicit=None):
     cand = str(explicit or os.environ.get(DSH_BIN_ENV) or "").strip().strip('"')
     if cand:
         return cand
-    local = os.environ.get("LOCALAPPDATA") or ""
-    if local:
-        p = Path(local).joinpath(*_WIN_CLI_REL)
-        if p.exists():
-            return str(p)
+    for p in dsh_cli_candidates():
+        try:
+            if p.exists():
+                return str(p)
+        except OSError:
+            continue
     for name in ("dsh", "dsh.cmd", "dsh.exe", "dsh.bat"):
         found = shutil.which(name)
         if found:
@@ -191,9 +194,10 @@ def dsh_available(bin_path=None):
     found = shutil.which(b)
     if found:
         return True, "dsh 可用：" + found
-    return False, ("dsh 不在 PATH，也没找到 Windows 安装位置。要用 engine: dsh 请先装 "
-                   "DeepSeek Harness，或在 config/system.yaml 的 dsh.bin 写启动器绝对路径"
-                   "（也认环境变量 NF_DSH_BIN）。不用 DSH 就保持 engine: hermes/direct。")
+    return False, ("未检测到 dsh：已按环境根（LOCALAPPDATA / ProgramFiles / ProgramFiles(x86) / "
+                   "APPDATA）和 PATH 探测，都没找到。要用 engine: dsh 请先装 DeepSeek Harness，"
+                   "或在 config/system.yaml 的 dsh.bin 写启动器绝对路径（也认环境变量 NF_DSH_BIN）；"
+                   "不用 DSH 就把 engine 设为 self（零 token 只出任务书）。")
 
 
 # headless 一旦被打开这三条，就会去读 DSH 桌面端的登录态 —— 也就是作者的官方账户。
