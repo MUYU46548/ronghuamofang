@@ -14,6 +14,10 @@
   按实体名筛选；`unknown_name` / `act` / `time` 不进）；
 - 本章相关时间线（`year` / `event` / `locked`）与情节碎片（`summary` / `status`，
   含未启用候选素材）—— 2026-12-23 整段切换补齐；
+- 之前章节的章后记录（2026-12-23 接入）：只取作者确认、未作废、未待复核的记录；
+  上一章总是带上，更早的按参与实体相关过滤；事件取 `chapter/title/content`，
+  章报告取 `chapter/summary/issues`（同章取最高版本），状态变化取
+  `chapter/kind/subject/object/from/to`（实体编号换成名字，不送内部编号/证据锚点）；
 - 当前卷未收回的伏笔 + 所有超期伏笔，只取 `title` / `content`；
 - 世界规则：已确认规则卡优先；没有确认卡时回落旧规则源
   （`world_rules_legacy`，只取 `name` / `statement` / `forbidden` / `prefer` / `severity`）；
@@ -62,6 +66,7 @@ import re
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
+from utils import chapter_records as cr
 from utils import context_match as cm
 from utils import entity_registry as er
 from utils import evidence_anchor as ea
@@ -78,6 +83,9 @@ ENTITY_PROFILE_FIELDS = (
     "summary", "body", "locked", "period", "phases",
 )
 FACT_FIELDS = ("chapter", "kind", "subject", "item", "detail")
+CHAPTER_RECORD_EVENT_FIELDS = ("chapter", "title", "content")
+CHAPTER_RECORD_REPORT_FIELDS = ("chapter", "summary", "issues")
+CHAPTER_RECORD_STATE_FIELDS = ("chapter", "kind", "subject", "object", "from", "to")
 TIMELINE_FIELDS = ("year", "event", "locked")
 PLOT_FRAGMENT_FIELDS = ("summary", "status")
 LEGACY_RULE_FIELDS = ("name", "statement", "forbidden", "prefer", "severity")
@@ -94,6 +102,9 @@ WHITELIST: Dict[str, Tuple[str, ...]] = {
     "entity.related": ENTITY_PROFILE_FIELDS,
     "entity.volume_state": tuple(lc.STATE_CARD_FIELDS),
     "entity.facts": FACT_FIELDS,
+    "chapter_record.event": CHAPTER_RECORD_EVENT_FIELDS,
+    "chapter_record.report": CHAPTER_RECORD_REPORT_FIELDS,
+    "chapter_record.state_change": CHAPTER_RECORD_STATE_FIELDS,
     "foreshadow": ("title", "content"),
     "world_rules": tuple(wrc.CARD_FIELDS),
     "world_rules_legacy": LEGACY_RULE_FIELDS,
@@ -132,6 +143,13 @@ _FIELD_LABELS = {
     "subject": "对象",
     "item": "物品",
     "detail": "说明",
+    "title": "标题",
+    "content": "内容",
+    "issues": "遗留问题",
+    "subject": "对象",
+    "object": "相关对象",
+    "from": "原状态",
+    "to": "新状态",
     "year": "年份",
     "event": "事件",
     "statement": "规则",
@@ -944,6 +962,7 @@ def render_parts(result: Dict[str, Any]) -> Dict[str, str]:
         w_lines.append("## 当前卷未收回的伏笔")
         for f in fores:
             w_lines.append("- %s：%s" % (f.get("title") or "", f.get("content") or ""))
+    _render_chapter_records(ctx, w_lines)
 
     p_lines: List[str] = []
     preceding = ctx.get("preceding")
@@ -956,6 +975,167 @@ def render_parts(result: Dict[str, Any]) -> Dict[str, str]:
         "preceding": "\n".join(p_lines),
         "setting": "\n".join(s_lines),
     }
+
+
+def _render_chapter_records(ctx: Dict[str, Any], lines: List[str]) -> None:
+    """之前章节的章后记录：只渲染白名单字段；作者确认过，写作时守住。"""
+    rec = ctx.get("chapter_records") or {}
+    events = rec.get("events") or []
+    reports = rec.get("reports") or []
+    changes = rec.get("state_changes") or []
+    if not (events or reports or changes):
+        return
+    lines.append("## 之前章节的章后记录（作者已确认，写本章时守住）")
+    if events:
+        lines.append("### 事件")
+        for ev in events:
+            lines.append("- 第 %s 章 · %s：%s" % (
+                ev.get("chapter"), ev.get("title") or "", ev.get("content") or ""))
+    if reports:
+        lines.append("### 章报告")
+        for rep in reports:
+            lines.append("- 第 %s 章：%s" % (rep.get("chapter"), rep.get("summary") or ""))
+            if rep.get("issues"):
+                lines.append("  遗留问题：" + "；".join(str(x) for x in rep["issues"]))
+    if changes:
+        lines.append("### 状态变化")
+        for sc in changes:
+            who = sc.get("subject") or ""
+            if sc.get("object"):
+                who = "%s ↔ %s" % (who, sc.get("object"))
+            lines.append("- 第 %s 章 · %s · %s：%s → %s" % (
+                sc.get("chapter"), sc.get("kind") or "", who,
+                sc.get("from") or "无主", sc.get("to") or "无主"))
+
+
+def _resolve_record_name(pid: Any, reg_by_id: Dict[str, Dict[str, Any]]) -> str:
+    key = str(pid or "").strip()
+    if not key:
+        return ""
+    ent = reg_by_id.get(key)
+    return str(ent.get("name") or "") if ent else ""
+
+
+def _collect_chapter_records(rootp: Path, n: int, plist: List[str],
+                             reg_by_id: Dict[str, Dict[str, Any]]):
+    """收集之前章节里与本章参与实体相关的章后记录（只读；坏文件降级成 note）。
+
+    规则：
+      - 只看第 1..N-1 章；已作废 / 待复核的记录不进上下文，数量写进 notes；
+      - 上一章（N-1）的记录总是带上；更早的章按 related_entities 或状态变化的
+        subject/object 是否命中参与实体过滤；没有参与实体时只带上一章；
+      - 章报告同一章取版本号最高的干净版本；
+      - 三列各留上限（事件 20 / 报告 8 / 状态变化 20），超了取最近的并写 note。
+    """
+    out = {"events": [], "reports": [], "state_changes": []}
+    notes: List[str] = []
+    if n <= 1:
+        return out, notes
+    pset = set(plist)
+    prev_ch = n - 1
+    skipped_void = 0
+    skipped_review = 0
+    skipped_unresolved = 0
+    events: List[Dict[str, Any]] = []
+    reports_by_ch: Dict[int, Dict[str, Any]] = {}
+    changes: List[Dict[str, Any]] = []
+    try:
+        for ch in range(1, n):
+            view = cr.get_chapter_records(rootp, ch)
+            related_ok = lambda rel: (                       # noqa: E731
+                ch == prev_ch or (bool(pset) and (not rel or bool(set(rel) & pset))))
+            for ev in view.get("events") or []:
+                if ev.get("is_voided"):
+                    skipped_void += 1
+                    continue
+                if ev.get("needs_review"):
+                    skipped_review += 1
+                    continue
+                if not related_ok(ev.get("related_entities") or []):
+                    continue
+                events.append({"chapter": ch, "title": ev.get("title") or "",
+                               "content": ev.get("content") or ""})
+            for rep in view.get("reports") or []:
+                if rep.get("is_voided"):
+                    skipped_void += 1
+                    continue
+                if rep.get("needs_review"):
+                    skipped_review += 1
+                    continue
+                if not related_ok(rep.get("related_entities") or []):
+                    continue
+                cur = reports_by_ch.get(ch)
+                if cur is None or int(rep.get("report_version") or 0) >= int(cur.get("report_version") or 0):
+                    reports_by_ch[ch] = rep
+            for sc in view.get("state_changes") or []:
+                if sc.get("is_voided"):
+                    skipped_void += 1
+                    continue
+                if sc.get("needs_review"):
+                    skipped_review += 1
+                    continue
+                sub_id = str(sc.get("subject_id") or "")
+                obj_id = str(sc.get("object_id") or "")
+                if ch != prev_ch:
+                    if not pset or not ({sub_id, obj_id} & pset):
+                        continue
+                sub_name = _resolve_record_name(sub_id, reg_by_id)
+                obj_name = _resolve_record_name(obj_id, reg_by_id) if obj_id else ""
+                if not sub_name or (obj_id and not obj_name):
+                    skipped_unresolved += 1
+                    continue
+                kind = str(sc.get("kind") or "")
+                fv = str(sc.get("from") or "").strip()
+                tv = str(sc.get("to") or "").strip()
+                if kind == "ownership":
+                    f_name = _resolve_record_name(fv, reg_by_id) if fv else "无主"
+                    t_name = _resolve_record_name(tv, reg_by_id) if tv else "无主"
+                    if (fv and not _resolve_record_name(fv, reg_by_id)) or \
+                            (tv and not _resolve_record_name(tv, reg_by_id)):
+                        skipped_unresolved += 1
+                        continue
+                else:
+                    f_name, t_name = fv, tv
+                item = {"chapter": ch,
+                        "kind": cr.STATE_KIND_LABELS.get(kind, kind),
+                        "subject": sub_name, "from": f_name, "to": t_name}
+                if obj_name:
+                    item["object"] = obj_name
+                changes.append(item)
+    except cr.RecordError as e:
+        notes.append("章后记录读不出来（%s）；未纳入上下文。" % str(e)[:120])
+        return out, notes
+
+    if skipped_void or skipped_review:
+        parts = []
+        if skipped_void:
+            parts.append("%d 条已作废" % skipped_void)
+        if skipped_review:
+            parts.append("%d 条待复核" % skipped_review)
+        notes.append("章后记录里有 " + "、".join(parts) + "，未进入上下文。")
+    if skipped_unresolved:
+        notes.append("章后记录里有 %d 条引用的实体/归属查不到名字，未进入上下文。" % skipped_unresolved)
+
+    events.sort(key=lambda x: x.get("chapter") or 0)
+    if len(events) > 20:
+        notes.append("章后记录事件较多（%d 条），只取最近 20 条进入上下文。" % len(events))
+        events = events[-20:]
+    reps = [reports_by_ch[k] for k in sorted(reports_by_ch)]
+    if len(reps) > 8:
+        notes.append("章后记录章报告较多（%d 章），只取最近 8 章进入上下文。" % len(reps))
+        reps = reps[-8:]
+    changes.sort(key=lambda x: x.get("chapter") or 0)
+    if len(changes) > 20:
+        notes.append("章后记录状态变化较多（%d 条），只取最近 20 条进入上下文。" % len(changes))
+        changes = changes[-20:]
+
+    out["events"] = events
+    out["reports"] = [{"chapter": int(rep.get("chapter") or 0),
+                       "summary": rep.get("summary") or "",
+                       "issues": [str(x) for x in (rep.get("issues") or [])]}
+                      for rep in reps]
+    out["state_changes"] = changes
+    return out, notes
 
 
 def _render_block(result: Dict[str, Any]) -> str:
@@ -1107,6 +1287,7 @@ def build_context(root: str | Path = ".", chapter: Any = None, *,
         "timeline": [],
         "plot_fragments": [],
         "foreshadows": [],
+        "chapter_records": {"events": [], "reports": [], "state_changes": []},
         "preceding": _preceding(rootp, n, include_preceding),
     }
     try:
@@ -1145,6 +1326,25 @@ def build_context(root: str | Path = ".", chapter: Any = None, *,
         fs = _put_filtered(f, "foreshadow", ("title", "content"), f.get("id"), rows)
         if fs:
             context["foreshadows"].append(fs)
+    cr_ctx, cr_notes = _collect_chapter_records(rootp, n, plist, reg_by_id)
+    notes.extend(cr_notes)
+    for i, ev in enumerate(cr_ctx["events"]):
+        rec = _put_filtered(ev, "chapter_record.event", CHAPTER_RECORD_EVENT_FIELDS,
+                            "crev:%s:%d" % (ev.get("chapter"), i), rows)
+        if rec:
+            context["chapter_records"]["events"].append(rec)
+    for i, rep in enumerate(cr_ctx["reports"]):
+        rec = _put_filtered(rep, "chapter_record.report", CHAPTER_RECORD_REPORT_FIELDS,
+                            "crrep:%s:%d" % (rep.get("chapter"), i), rows)
+        if rec:
+            context["chapter_records"]["reports"].append(rec)
+    for i, sc in enumerate(cr_ctx["state_changes"]):
+        rec = _put_filtered(sc, "chapter_record.state_change", CHAPTER_RECORD_STATE_FIELDS,
+                            "crsc:%s:%d" % (sc.get("chapter"), i), rows)
+        if rec:
+            context["chapter_records"]["state_changes"].append(rec)
+    if not any(context["chapter_records"].values()):
+        notes.append("之前章节还没有可用的章后记录（不影响写作）。")
     if context["preceding"]:
         _put_filtered(context["preceding"], "preceding", ("text",),
                       "ch%02d" % (n - 1), rows)
