@@ -174,7 +174,7 @@ def build_workspace():
     write(ws, "data/outline/global.md", GLOBAL_OUTLINE)
     write(ws, "data/outline/chapters/01.md", OUTLINE_01)
     # f001 带锚定原句（12-23 起面板以 evidence_anchor 判定“已记原句”；纯 evidence 字符串
-    # 是旧夹具残留，曾让「有原句的条目显示已记原句」变红）。
+    # 是旧夹具残留，曾让“有原句的条目显示已记原句”变红）。
     status = json.loads(json.dumps(STATUS, ensure_ascii=False))
     try:
         from utils import evidence_anchor as EA
