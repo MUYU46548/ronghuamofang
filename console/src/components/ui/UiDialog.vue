@@ -1,5 +1,5 @@
 <script setup>
-import { onBeforeUnmount, onMounted } from "vue";
+import { computed, onBeforeUnmount, onMounted } from "vue";
 
 defineOptions({ inheritAttrs: false });
 
@@ -7,8 +7,58 @@ const props = defineProps({
   modelValue: { type: Boolean, default: false },
   title: { type: String, default: "" },
   width: { type: String, default: "520px" },
+  // 双轨（2026-12-27）：default = 既有弹窗外观（不变）；tool = 工具轨（扁平、4px 网格）；
+  // paper = 纸墨轨（暖纸底、宋体）。默认值不动，旧页零变化。
+  variant: { type: String, default: "default" },
 });
 const emit = defineEmits(["update:modelValue"]);
+
+const isTool = computed(() => props.variant === "tool");
+const isPaper = computed(() => props.variant === "paper");
+
+const boxCls = computed(() => {
+  if (isPaper.value) {
+    return "w-full overflow-hidden rounded-[var(--r-sm)] border border-solid border-[color:var(--paper-rule)] bg-[var(--paper)] text-[color:var(--paper-ink)] font-[family-name:var(--font-serif)] text-[length:15px] leading-[1.75]";
+  }
+  if (isTool.value) {
+    return "w-full overflow-hidden rounded-[var(--r-sm)] border border-solid border-[color:var(--border)] bg-[var(--card)] text-[length:13px] leading-[1.5] text-[color:var(--ink)]";
+  }
+  return "w-full overflow-hidden rounded-[var(--r-lg)] border border-[var(--border)] bg-[var(--card)] shadow-[var(--shadow)]";
+});
+
+const headCls = computed(() => {
+  if (isPaper.value) return "flex items-center justify-between gap-[12px] border-b border-solid border-[color:var(--paper-rule)] px-[24px] py-[16px]";
+  if (isTool.value) return "flex items-center justify-between gap-[12px] border-b border-solid border-[color:var(--border)] px-[16px] py-[12px]";
+  return "flex items-center justify-between gap-3 border-b border-[var(--border)] px-4 py-3";
+});
+
+const titleCls = computed(() => {
+  if (isPaper.value) return "m-0 text-[length:18px] leading-[1.5] font-semibold font-[family-name:var(--font-serif)]";
+  if (isTool.value) return "m-0 text-[length:15px] leading-[1.5] font-semibold text-[color:var(--ink)]";
+  return "text-[length:var(--fs-h3)] font-semibold text-[color:var(--ink)]";
+});
+
+const closeCls = computed(() => {
+  if (isPaper.value) {
+    return "inline-flex h-[28px] w-[28px] cursor-pointer appearance-none items-center justify-center rounded-[var(--r-sm)] border-0 bg-transparent p-0 text-[18px] leading-none text-[color:var(--paper-muted)] hover:bg-[var(--paper-wash)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--paper-seal)]";
+  }
+  if (isTool.value) {
+    return "inline-flex h-[28px] w-[28px] cursor-pointer appearance-none items-center justify-center rounded-[var(--r-sm)] border-0 bg-transparent p-0 text-[18px] leading-none text-[color:var(--ink-soft)] hover:bg-[var(--field-hover)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]";
+  }
+  return "ui-dialog-close rounded-[var(--r-sm)] text-[18px] leading-none text-[color:var(--muted)] hover:bg-[var(--field-hover)]";
+});
+
+const bodyCls = computed(() => {
+  if (isPaper.value) return "px-[24px] py-[16px] text-[length:15px] leading-[1.75] font-[family-name:var(--font-serif)]";
+  if (isTool.value) return "px-[16px] py-[12px] text-[length:13px] leading-[1.5] text-[color:var(--ink)]";
+  return "px-4 py-3 text-[length:var(--fs-ui)] text-[color:var(--ink)]";
+});
+
+const footCls = computed(() => {
+  if (isPaper.value) return "flex justify-end gap-[8px] border-t border-solid border-[color:var(--paper-rule)] bg-[var(--paper-wash)] px-[24px] py-[16px]";
+  if (isTool.value) return "flex justify-end gap-[8px] border-t border-solid border-[color:var(--border)] bg-[var(--field-inset)] px-[16px] py-[12px]";
+  return "flex justify-end gap-2 border-t border-[var(--border)] bg-[var(--field-inset)] px-4 py-3";
+});
 
 function close() {
   emit("update:modelValue", false);
@@ -23,20 +73,19 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKey));
 <template>
   <Teleport to="body">
     <div v-if="modelValue"
-         class="fixed inset-0 z-[90] flex items-center justify-center bg-black/35 p-4"
+         class="fixed inset-0 z-[90] flex items-center justify-center bg-[var(--scrim)] p-4"
          @click.self="close">
-      <div class="w-full overflow-hidden rounded-[var(--r-lg)] border border-[var(--border)] bg-[var(--card)] shadow-[var(--shadow)]"
+      <div :class="boxCls" role="dialog" aria-modal="true" :aria-label="title || '弹窗'"
            :style="{ maxWidth: width }">
-        <div class="flex items-center justify-between gap-3 border-b border-[var(--border)] px-4 py-3">
-          <h3 class="text-[length:var(--fs-h3)] font-semibold text-[color:var(--ink)]">{{ title }}</h3>
-          <button class="ui-dialog-close rounded-[var(--r-sm)] text-[18px] leading-none text-[color:var(--muted)] hover:bg-[var(--field-hover)]"
+        <div :class="headCls">
+          <h3 :class="titleCls">{{ title }}</h3>
+          <button type="button" :class="closeCls"
                   title="关闭" aria-label="关闭" @click="close">×</button>
         </div>
-        <div class="px-4 py-3 text-[length:var(--fs-ui)] text-[color:var(--ink)]">
+        <div :class="bodyCls">
           <slot />
         </div>
-        <div v-if="$slots.footer"
-             class="flex justify-end gap-2 border-t border-[var(--border)] bg-[var(--field-inset)] px-4 py-3">
+        <div v-if="$slots.footer" :class="footCls">
           <slot name="footer" />
         </div>
       </div>

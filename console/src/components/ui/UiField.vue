@@ -26,27 +26,59 @@ const props = defineProps({
   // 行内布局：label 与控件同一行（数字输入 + 短 label 的场合），
   // 否则默认上下堆叠（文本域 / 下拉都更适合堆叠）
   inline: { type: Boolean, default: false },
+  // 双轨（2026-12-27）："" = 既有默认；tool = 工具轨（8px 间距、4px 网格）；
+  // paper = 纸墨轨（12px 间距、宋体说明）。默认值不动，旧页零变化。
+  track: { type: String, default: "" },
 });
 
-const labelCls = computed(() =>
-  "text-[length:var(--fs-ui)] leading-[var(--lh-body)] text-[color:var(--muted)]" +
-  (props.inline ? " shrink-0" : ""));
+const labelCls = computed(() => {
+  if (props.track === "paper") {
+    return "text-[length:13px] leading-[1.5] font-[family-name:var(--font-serif)] text-[color:var(--paper-muted)]"
+      + (props.inline ? " shrink-0" : "");
+  }
+  if (props.track === "tool") {
+    return "text-[length:13px] leading-[1.5] text-[color:var(--ink-soft)]"
+      + (props.inline ? " shrink-0" : "");
+  }
+  return "text-[length:var(--fs-ui)] leading-[var(--lh-body)] text-[color:var(--muted)]"
+    + (props.inline ? " shrink-0" : "");
+});
+
+const rowCls = computed(() => {
+  if (props.track === "paper") return props.inline ? "flex items-center gap-[12px]" : "flex flex-col gap-[12px]";
+  if (props.track === "tool") return props.inline ? "flex items-center gap-[8px]" : "flex flex-col gap-[8px]";
+  return props.inline ? "flex items-center gap-2" : "flex flex-col gap-1.5";
+});
+
+const msgCls = computed(() => {
+  if (props.track === "paper") {
+    return "text-[length:13px] leading-[1.6] font-[family-name:var(--font-serif)] text-[color:var(--paper-muted)]";
+  }
+  if (props.track === "tool") return "text-[length:13px] leading-[1.5] text-[color:var(--ink-soft)]";
+  return "text-[length:var(--fs-ui)] leading-[var(--lh-body)] text-[color:var(--muted)]";
+});
+
+const errCls = computed(() => {
+  if (props.track === "tool" || props.track === "paper") {
+    return "text-[length:13px] leading-[1.5] text-[color:var(--ink-bad)]";
+  }
+  return "text-[length:var(--fs-ui)] leading-[var(--lh-body)] text-[color:var(--bad)]";
+});
 </script>
 
 <template>
-  <div :class="inline ? 'flex items-center gap-2' : 'flex flex-col gap-1.5'">
+  <div :class="rowCls">
     <label v-if="label" :class="labelCls">
-      {{ label }}<span v-if="required" class="ml-0.5 text-[color:var(--bad)]">*</span>
+      {{ label }}<span v-if="required"
+        :class="track === 'tool' || track === 'paper' ? 'ml-[4px] text-[color:var(--ink-bad)]' : 'ml-0.5 text-[color:var(--bad)]'">*</span>
     </label>
     <div :class="inline ? 'shrink-0' : ''">
       <slot />
     </div>
-    <div v-if="error"
-         class="text-[length:var(--fs-ui)] leading-[var(--lh-body)] text-[color:var(--bad)]">
+    <div v-if="error" :class="errCls">
       {{ error }}
     </div>
-    <div v-else-if="hint"
-         class="text-[length:var(--fs-ui)] leading-[var(--lh-body)] text-[color:var(--muted)]">
+    <div v-else-if="hint" :class="msgCls">
       {{ hint }}
     </div>
   </div>

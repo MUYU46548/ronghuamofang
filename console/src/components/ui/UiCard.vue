@@ -39,6 +39,10 @@ defineOptions({ inheritAttrs: false });
 const props = defineProps({
   // 默认 div；语义是“一个独立区块”时可传 section
   as: { type: String, default: "div" },
+  // 双轨变体（2026-12-27）：default = 旧 .card 外观（不动）；
+  // tool = 工具轨面板（扁平 1px 边、无阴影、16px 内边距）；
+  // paper = 纸墨轨稿纸（暖纸底、宋体、24px 内边距）。
+  variant: { type: String, default: "default" },
   // 标题（渲染成 h3，与 style.css 的 `.card h3` 同源）
   title: { type: String, default: "" },
   // 标题右侧的浅色说明（`.meta`）
@@ -49,11 +53,52 @@ const props = defineProps({
 
 const attrs = useAttrs();
 
-const classes = computed(() => cn(
-  "card",
-  props.flush ? "mb-0" : "",
-  attrs.class,
-));
+const isTool = computed(() => props.variant === "tool");
+const isPaper = computed(() => props.variant === "paper");
+
+const classes = computed(() => {
+  if (isPaper.value) {
+    return cn(
+      "rounded-[var(--r-sm)] border border-solid border-[color:var(--paper-rule)] bg-[var(--paper)]",
+      "px-[24px] py-[24px] text-[color:var(--paper-ink)]",
+      props.flush ? "mb-0" : "mb-[16px]",
+      attrs.class,
+    );
+  }
+  if (isTool.value) {
+    return cn(
+      "rounded-[var(--r-sm)] border border-solid border-[color:var(--border)] bg-[var(--card)]",
+      "p-[16px] text-[color:var(--ink)]",
+      props.flush ? "mb-0" : "mb-[16px]",
+      attrs.class,
+    );
+  }
+  return cn("card", props.flush ? "mb-0" : "", attrs.class);
+});
+
+const headCls = computed(() => {
+  if (isPaper.value) return "mb-[16px] flex items-center gap-[12px]";
+  if (isTool.value) return "mb-[12px] flex items-center gap-[12px]";
+  return "card-head";
+});
+
+const titleCls = computed(() => {
+  if (isPaper.value) {
+    return "text-[length:18px] leading-[1.5] font-semibold font-[family-name:var(--font-serif)]";
+  }
+  if (isTool.value) return "text-[length:15px] leading-[1.5] font-semibold";
+  return "";
+});
+
+const noteCls = computed(() => {
+  if (isPaper.value) {
+    return "text-[length:12px] leading-[1.5] font-[family-name:var(--font-serif)] text-[color:var(--paper-muted)]";
+  }
+  if (isTool.value) return "text-[length:12px] leading-[1.5] text-[color:var(--ink-soft)]";
+  return "meta";
+});
+
+const spacerCls = computed(() => (isTool.value || isPaper.value ? "flex-1" : "spacer"));
 
 // 只把“非 class”的属性透到根元素上：class 已并入 classes，
 // 再随 v-bind 透一次就会在真机上重复（`mt-3 card mt-3 mt-3`）。
@@ -67,11 +112,11 @@ const passthrough = computed(() => {
   <component :is="as" v-bind="passthrough" :class="classes">
     <!-- 有标题 / 说明 / 任一头部插槽才渲染头部：都没有就只出内容区，
          不凭空多出一个空的 flex 行（那会让卡片顶部凭空多半行留白）。 -->
-    <div v-if="title || note || $slots.head || $slots.actions" class="card-head">
-      <h3 v-if="title">{{ title }}</h3>
+    <div v-if="title || note || $slots.head || $slots.actions" :class="headCls">
+      <h3 v-if="title" :class="titleCls">{{ title }}</h3>
       <slot name="head" />
-      <span v-if="note" class="meta">{{ note }}</span>
-      <span class="spacer"></span>
+      <span v-if="note" :class="noteCls">{{ note }}</span>
+      <span :class="spacerCls"></span>
       <slot name="actions" />
     </div>
     <slot />

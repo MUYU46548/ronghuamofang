@@ -23,6 +23,9 @@ const props = defineProps({
   strong: { type: Boolean, default: false },
   // 删除线：已放弃 / 已作废
   struck: { type: Boolean, default: false },
+  // 双轨（2026-12-27）："" = 既有默认；tool = 4px 网格（8/4 内边距、8px 圆角）；
+  // paper = 纸墨轨徽标（暖纸洗底）。默认值不动，旧页零变化。
+  track: { type: String, default: "" },
 });
 
 const attrs = useAttrs();
@@ -37,12 +40,45 @@ const VARIANTS = {
   bad: "bg-[color-mix(in_srgb,var(--bad)_20%,transparent)] text-[color:var(--ink-bad)]",
 };
 
+const TRACKS = {
+  "": "",
+  tool: "gap-[4px] rounded-[var(--r-sm)] px-[8px] py-[4px]",
+  paper: "gap-[4px] rounded-[var(--r-sm)] px-[8px] py-[4px]",
+};
+
+const PAPER_VARIANTS = {
+  neutral: "bg-[var(--paper-wash)] text-[color:var(--paper-muted)]",
+  accent: "bg-[var(--paper-wash)] text-[color:var(--paper-seal)]",
+  ok: "bg-[var(--paper-wash)] text-[color:var(--ink-ok)]",
+  warn: "bg-[var(--paper-wash)] text-[color:var(--ink-warn)]",
+  bad: "bg-[var(--paper-wash)] text-[color:var(--ink-bad)]",
+};
+
+// 工具轨徽标：纯色浅底（--field-inset）+ 语义字色，实测十套主题均 ≥ 4.5:1
+// （旧的半透明 color-mix 底在亮色主题里会把状态文字拖到 4.0–4.2:1）。
+const TOOL_VARIANTS = {
+  neutral: "bg-[var(--field-inset)] text-[color:var(--ink-soft)]",
+  accent: "bg-[var(--field-inset)] text-[color:var(--ink-accent)]",
+  ok: "bg-[var(--field-inset)] text-[color:var(--ink-ok)]",
+  warn: "bg-[var(--field-inset)] text-[color:var(--ink-warn)]",
+  bad: "bg-[var(--field-inset)] text-[color:var(--ink-bad)]",
+};
+
+function variantMap() {
+  if (props.track === "paper") return PAPER_VARIANTS;
+  if (props.track === "tool") return TOOL_VARIANTS;
+  return VARIANTS;
+}
+
 const classes = computed(() => cn(
-  "inline-flex items-center whitespace-nowrap rounded-[7px] px-[9px] py-[3px]",
+  props.track
+    ? "inline-flex items-center whitespace-nowrap"
+    : "inline-flex items-center whitespace-nowrap rounded-[7px] px-[9px] py-[3px]",
   "text-[12px] leading-[1.5]",
   props.strong ? "font-semibold" : "font-normal",
   props.struck ? "line-through opacity-60" : "",
-  VARIANTS[props.variant] || VARIANTS.neutral,
+  variantMap()[props.variant] || variantMap().neutral,
+  TRACKS[props.track] || "",
   attrs.class,
 ));
 </script>

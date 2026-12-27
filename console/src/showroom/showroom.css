@@ -1,0 +1,34 @@
+/* 绒花墨坊 · 界面样板房专用样式（开发模式专用；由 mountShowroom.js 引入）。
+   只影响样板房：不挂在 style.css 里，生产构建不含本文件。
+   - 样房直接挂 #app，不继承旧侧栏的 216px 左内边距；
+   - 块内小重置：样板房不经过旧 App 的样式语境，Tailwind preflight 又是关的，
+     浏览器默认的 p/h/ul 边距、按钮 padding 与原生字色都不是 4 的倍数 / 也不跟主题，
+     这里统一用零特异性 :where() 收掉，块内工具类仍可覆盖。 */
+
+/* 旧 App 的 #app 有 216px 左内边距（宽屏侧栏）。挂壳或只挂单块（盲抄独立入口）都要归零。 */
+html:has([data-showroom-shell], [data-showroom-block]) #app { padding-left: 0; }
+
+/* Tailwind preflight 是关的，旧 style.css 也没有全局 border 底座：
+   只写 `border` / `border-b` 时 border-style 落到 UA 的 none → 边框根本不画
+   （2026-12-27 盲抄试跑实测）。这里补回 preflight 的 border 底座，
+   但只作用于样板房（壳 / 块 / 弹窗）。必须连 border-width: 0 一起给，
+   否则 UA 的 3px 默认边框会落到所有元素上。 */
+:where([data-showroom-shell], [data-showroom-block], [role="dialog"]) {
+  border-width: 0;
+  border-style: solid;
+  border-color: var(--border);
+}
+:where([data-showroom-shell], [data-showroom-block], [role="dialog"]) :where(*, *::before, *::after) {
+  border-width: 0;
+  border-style: solid;
+  border-color: var(--border);
+}
+
+/* 根也放进 :where() —— 本文件在 @tailwind utilities 之后加载，若带属性选择器的
+   特异性 (0,1,0) 会压过同特异性的工具类（实测：UiTabs 的 px-[12px] 被压成 0，
+   按钮宽度只剩 26px）。零特异性才只盖 UA 默认、不压块内工具类。 */
+:where([data-showroom-shell], [data-showroom-block], [role="dialog"]) :where(h1, h2, h3, h4, h5, h6, p, ul, ol, dl, figure) { margin: 0; }
+:where([data-showroom-shell], [data-showroom-block], [role="dialog"]) :where(ul, ol) { padding-left: 0; list-style: none; }
+/* font-size: inherit 顺手盖掉原生 button 的 13.3333px（preflight 关时它不在四档里）。 */
+:where([data-showroom-shell], [data-showroom-block], [role="dialog"]) :where(button, select, textarea, input) { font-family: inherit; font-size: inherit; }
+:where([data-showroom-shell], [data-showroom-block], [role="dialog"]) :where(button, select) { padding: 0; color: inherit; }

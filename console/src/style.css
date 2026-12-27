@@ -370,6 +370,107 @@
   --on-accent: #1a1512;
 }
 
+/* ---- 双轨纸墨轨令牌（2026-12-27，界面样板房）----
+   只新增语义令牌，不改上面任何既有主题配色与主题数量。
+   纸墨轨只用于“作者要逐字读 / 改的作品正文”：宣纸暖底 + 深墨字 + 衬线字。
+   每套主题一档派生值：亮色取各自主题色相下的暖纸，暗色取各自的暗纸；
+   正文 / 次要文字 / 印记色对纸底实测均 ≥ 4.5:1（判据在 tests/unit/test_showroom.py）。 */
+:root {
+  --font-serif: "Noto Serif SC", "Source Han Serif SC", "STSong", "SimSun", serif;
+  --scrim: rgba(0, 0, 0, 0.35);
+}
+:root,
+:root.theme-purple {
+  --paper: #f8f5f1;
+  --paper-ink: #2e2a37;
+  --paper-muted: #676070;
+  --paper-rule: #ded5d0;
+  --paper-wash: #f1eae4;
+  --paper-seal: #6b5a9c;
+  --ink-soft: #626877;
+}
+:root.theme-pink {
+  --paper: #fbf4f2;
+  --paper-ink: #3f2c33;
+  --paper-muted: #7a5a65;
+  --paper-rule: #ecd9dd;
+  --paper-wash: #f5e9e6;
+  --paper-seal: #8f5262;
+  --ink-soft: #7e606c;
+}
+:root.theme-blue {
+  --paper: #f5f6f4;
+  --paper-ink: #2b3442;
+  --paper-muted: #5e6c7f;
+  --paper-rule: #d9e1ea;
+  --paper-wash: #eaf0f3;
+  --paper-seal: #47698c;
+  --ink-soft: #5b697d;
+}
+:root.theme-green {
+  --paper: #f4f6f0;
+  --paper-ink: #2c352e;
+  --paper-muted: #5d6d61;
+  --paper-rule: #d8e3d8;
+  --paper-wash: #e9efe5;
+  --paper-seal: #4c6e58;
+  --ink-soft: #5b6c62;
+}
+:root.theme-orange {
+  --paper: #fbf5ec;
+  --paper-ink: #372f27;
+  --paper-muted: #715f4d;
+  --paper-rule: #eadcc9;
+  --paper-wash: #f4e9da;
+  --paper-seal: #8a5a26;
+  --ink-soft: #756555;
+}
+:root.theme-gray {
+  --paper: #f5f4f1;
+  --paper-ink: #2e2e33;
+  --paper-muted: #62626a;
+  --paper-rule: #dddcd7;
+  --paper-wash: #eceae4;
+  --paper-seal: #5a5a63;
+  --ink-soft: #67676f;
+}
+:root.theme-dark {
+  --paper: #201e24;
+  --paper-ink: #e6e0da;
+  --paper-muted: #b3aaa4;
+  --paper-rule: #3a3640;
+  --paper-wash: #28252d;
+  --paper-seal: #b9b1e6;
+  --ink-soft: #a8aec4;
+}
+:root.theme-night-blue {
+  --paper: #161b24;
+  --paper-ink: #dde4ee;
+  --paper-muted: #9aa8bc;
+  --paper-rule: #2a3444;
+  --paper-wash: #1d2532;
+  --paper-seal: #8fb4e8;
+  --ink-soft: #98a5b9;
+}
+:root.theme-night-green {
+  --paper: #151d18;
+  --paper-ink: #dbe7de;
+  --paper-muted: #98b09e;
+  --paper-rule: #27352c;
+  --paper-wash: #1b2820;
+  --paper-seal: #86cfa6;
+  --ink-soft: #94b5a1;
+}
+:root.theme-night-warm {
+  --paper: #211c18;
+  --paper-ink: #e8dfd5;
+  --paper-muted: #b9aa9b;
+  --paper-rule: #3b332c;
+  --paper-wash: #2a241f;
+  --paper-seal: #d9b995;
+  --ink-soft: #b2aea9;
+}
+
 html, body, #app { height: 100%; }
 body {
   margin: 0;
@@ -955,6 +1056,7 @@ body {
     border-top: 1px solid var(--border); padding-top: 12px;
   }
 }
+
 .ps-item { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .ps-label { font-size: 12px; color: var(--muted); }
 .ps-value { font-size: 13px; font-weight: 600; }

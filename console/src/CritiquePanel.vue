@@ -311,7 +311,7 @@ watch(() => props.open, (v) => {
         <span v-if="book" class="pill">{{ book }}</span>
       </div>
       <template v-if="!mapOpen">
-      <div class="cq-stats">
+      <div class="row-wrap">
         <span class="pill">问题 {{ issueCount }}</span>
         <span class="pill ok">已定 {{ acceptedCount }}</span>
         <span class="pill warn">未结 {{ openIssueCount }}</span>
@@ -334,7 +334,7 @@ watch(() => props.open, (v) => {
         <label class="cq-label">记一条新问题</label>
         <textarea v-model="newText" class="cq-textarea" rows="2"
                   placeholder="哪里不对？例如：这章结尾在替读者算账"></textarea>
-        <div class="cq-row">
+        <div class="row-wrap">
           <select v-model="newDepth" class="cq-input" aria-label="问题层级">
             <option value="surface">表层：一个词 / 一句话</option>
             <option value="structure">结构：这一章 / 这条线</option>
@@ -350,7 +350,7 @@ watch(() => props.open, (v) => {
           <input v-if="newScope === 'term'" v-model="newTerm" class="cq-input cq-narrow"
                  placeholder="哪个词" aria-label="词" />
         </div>
-        <div class="cq-row">
+        <div class="row-wrap">
           <input v-if="newScope !== 'book'" v-model="newQuote" class="cq-input cq-grow"
                  placeholder="原句（可选，用来钉住位置）" aria-label="原文原句" />
           <button type="button" class="cq-linkbtn" data-f="critique-expand-btn"
@@ -362,7 +362,7 @@ watch(() => props.open, (v) => {
         <div v-if="expandThree" class="cq-expand" data-f="critique-expand">
           <input v-model="newPosition" class="cq-input"
                  placeholder="候选写法（可选）：例如只留一个具体物象" aria-label="候选写法" />
-          <div class="cq-row">
+          <div class="row-wrap">
             <select v-model="newArgStance" class="cq-input cq-narrow" aria-label="理由方向">
               <option value="pro">支持</option>
               <option value="con">反对</option>
@@ -372,7 +372,7 @@ watch(() => props.open, (v) => {
           </div>
           <div class="meta">三层都可留空；只写一句话就是默认记法。</div>
         </div>
-        <div class="cq-row" style="justify-content: flex-end">
+        <div class="row-wrap" style="justify-content: flex-end">
           <UiButton variant="primary" :disabled="busy || !newText.trim()" @click="recordIssue">
             记下这个问题
           </UiButton>
@@ -407,7 +407,7 @@ watch(() => props.open, (v) => {
                     title="正文改过或这句原文已经不在文里了，换一句还在文里的原句">原句找不到</span>
             </div>
             <div v-if="p.quote" class="meta cq-quote">原句：{{ p.quote }}</div>
-            <div v-if="anchorMissing(p)" class="cq-requote" data-f="critique-requote-row">
+            <div v-if="anchorMissing(p)" class="row-wrap cq-requote" data-f="critique-requote-row">
               <input v-model="requoteChapters[p.id]" class="cq-input cq-narrow"
                      inputmode="numeric" :placeholder="p.chapter ? '章号 ' + p.chapter : '章号'"
                      :aria-label="'换原句的章号：' + p.text" />
@@ -418,12 +418,12 @@ watch(() => props.open, (v) => {
               <UiButton :disabled="busy || anchorBusy || !String(requoteDrafts[p.id] || '').trim()"
                         @click="requote(p)">换原句</UiButton>
             </div>
-            <div v-if="(p.args || []).length" class="cq-args">
+            <div v-if="(p.args || []).length" class="stack">
               <span v-for="(a, ai) in p.args" :key="ai" class="cq-arg">
                 {{ a.stance === "pro" ? "支持" : "反对" }}：{{ a.text }}
               </span>
             </div>
-            <div v-if="p.status === 'open'" class="cq-actions">
+            <div v-if="p.status === 'open'" class="row-wrap">
               <input v-model="reasons[p.id]" class="cq-input cq-reason"
                      placeholder="否掉时写一句理由…" aria-label="否掉理由" />
               <UiButton :disabled="busy" @click="setCurrent(iss, p)"
@@ -432,7 +432,7 @@ watch(() => props.open, (v) => {
               </UiButton>
               <UiButton variant="danger-ghost" :disabled="busy" @click="reject(p)">否掉</UiButton>
             </div>
-            <div class="cq-addarg">
+            <div class="row-wrap cq-addarg">
               <select v-model="argStances[p.id]" class="cq-input cq-narrow" aria-label="理由方向">
                 <option value="pro">支持</option>
                 <option value="con">反对</option>
@@ -448,7 +448,7 @@ watch(() => props.open, (v) => {
           <div v-if="!iss.positions || !iss.positions.length" class="meta cq-empty-line">
             还没有候选写法 —— 在下面提一个。
           </div>
-          <div class="cq-propose">
+          <div class="row cq-propose">
             <input v-model="drafts[iss.id]" class="cq-input"
                    placeholder="给这个问题提一种具体写法…"
                    :aria-label="'给“' + iss.text + '”提写法'"
@@ -460,7 +460,7 @@ watch(() => props.open, (v) => {
       </div>
       </template>
       <template v-else>
-        <div class="cq-mapbar">
+        <div class="row-wrap cq-mapbar">
           <UiButton @click="mapOpen = false">返回列表</UiButton>
           <span class="meta">只读快照：只把记下来的问题、写法、理由摊开，不结案、不改状态。</span>
         </div>
@@ -476,10 +476,10 @@ watch(() => props.open, (v) => {
 .cq-wrap { display: flex; flex-direction: column; gap: 12px; max-height: 74vh; }
 .cq-top { display: flex; align-items: flex-start; gap: 8px; }
 .cq-top .meta { flex: 1; line-height: 1.5; }
-.cq-stats { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
 .cq-new { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--field-inset); }
 .cq-label { font-size: var(--fs-ui); font-weight: 600; color: var(--ink); }
-.cq-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
 .cq-textarea, .cq-input {
   font: inherit; font-size: var(--fs-ui); color: var(--ink);
   border: 1px solid var(--border); border-radius: var(--r-sm);
@@ -505,13 +505,13 @@ watch(() => props.open, (v) => {
 .cq-pos-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
 .cq-pos-text { font-size: var(--fs-ui); color: var(--ink); line-height: 1.5; }
 .cq-quote { line-height: 1.5; }
-.cq-args { display: flex; flex-direction: column; gap: 4px; }
+
 .cq-arg { font-size: var(--fs-ui); color: var(--muted); line-height: 1.5; }
-.cq-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.cq-requote { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+
 .cq-requote .cq-input { min-width: 0; }
 .cq-reason { flex: 1; min-width: 160px; }
-.cq-propose { display: flex; align-items: center; gap: 8px; }
+
 .cq-propose .cq-input { flex: 1; }
 .cq-linkbtn {
   min-height: 32px; padding: 4px 10px; border: 1px solid var(--border);
@@ -521,9 +521,7 @@ watch(() => props.open, (v) => {
 .cq-linkbtn:hover { background: var(--field-hover); }
 .cq-linkbtn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .cq-expand { display: flex; flex-direction: column; gap: 8px; padding-top: 4px; }
-.cq-addarg { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .cq-addarg .cq-input { min-width: 0; }
-.cq-mapbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .cq-mapbar .meta { flex: 1; line-height: 1.5; }
 .cq-map-frame { width: 100%; height: 60vh; border: 1px solid var(--border); border-radius: var(--r-sm); background: #fff; }
 </style>

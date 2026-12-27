@@ -35,7 +35,9 @@ defineOptions({ inheritAttrs: false });
 
 const props = defineProps({
   modelValue: { type: [String, Number], default: "" },
-  // default | inset | code | plain
+  // default | inset | code | plain | tool | paper
+  // tool = 工具轨输入（32 高、12 内边距、4px 网格）；
+  // paper = 纸墨轨输入 / 正文框（宋体 15px / 1.75、暖纸底、16 内边距）。
   variant: { type: String, default: "default" },
   // textarea 专用；input 忽略
   rows: { type: [String, Number], default: 4 },
@@ -57,13 +59,52 @@ const VARIANTS = {
   inset: "bg-[var(--field-inset)]",
   code: "bg-[var(--field-inset)] font-[family-name:var(--mono)] leading-[1.6]",
   plain: "border-transparent bg-transparent px-0",
+  tool: "",
+  paper: "",
 };
 
-const classes = computed(() => cn(
-  "box-border w-full text-[length:var(--fs-ui)] text-[color:var(--ink)]",
-  VARIANTS[props.variant] || VARIANTS.default,
-  attrs.class,
-));
+// 双轨形态单独算：工具轨 / 纸墨轨的几何都收到 4px 网格。
+// 默认四个变体仍只做“形态差异”，几何留给 style.css 的 :where() 基础层。
+function trackVariantCls() {
+  if (props.variant === "tool") {
+    const box = props.multiline
+      ? "min-h-[96px] px-[12px] py-[8px]"
+      : "h-[32px] px-[12px]";
+    return cn(
+      "border border-solid border-[color:var(--border)] bg-[var(--field)] text-[color:var(--ink)]",
+      "rounded-[var(--r-sm)] text-[length:13px] leading-[1.5]",
+      "placeholder:text-[color:var(--ink-soft)]",
+      "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]",
+      box,
+    );
+  }
+  if (props.variant === "paper") {
+    const box = props.multiline
+      ? "min-h-[120px] px-[16px] py-[12px]"
+      : "h-[40px] px-[16px] py-[8px]";
+    return cn(
+      "border border-solid border-[color:var(--paper-rule)] bg-[var(--paper)] text-[color:var(--paper-ink)]",
+      "rounded-[var(--r-sm)] font-[family-name:var(--font-serif)] text-[length:15px] leading-[1.75]",
+      "placeholder:text-[color:var(--paper-muted)]",
+      "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--paper-seal)]",
+      box,
+    );
+  }
+  return "";
+}
+
+const classes = computed(() => {
+  // 双轨变体自己决定字号与字色，基础串不再重复塞默认两档（避免同属性两条工具类打架）。
+  const base = props.variant === "tool" || props.variant === "paper"
+    ? "box-border w-full"
+    : "box-border w-full text-[length:var(--fs-ui)] text-[color:var(--ink)]";
+  return cn(
+    base,
+    VARIANTS[props.variant] || VARIANTS.default,
+    trackVariantCls(),
+    attrs.class,
+  );
+});
 
 function onInput(e) {
   const raw = e.target.value;

@@ -28,6 +28,9 @@ const props = defineProps({
   // default | primary | ghost | danger | danger-ghost | on
   variant: { type: String, default: "default" },
   size: { type: String, default: "md" },         // sm | md
+  // 双轨（2026-12-27）："" = 既有默认外观；tool = 显式工具轨（4px 网格、32px 高）；
+  // paper = 纸墨轨（宋体 15px / 1.75、暖纸底、36px 高）。默认值不动，旧页零变化。
+  track: { type: String, default: "" },
 });
 const attrs = useAttrs();
 
@@ -83,15 +86,47 @@ const SIZES = {
   md: "h-[30px] px-[12px] gap-1.5",
 };
 
+// 纸墨轨的语义色。字色与底色都走主题里新补的 --paper-* 令牌，不写死颜色。
+const PAPER_VARIANTS = {
+  default:
+    "border-[color:var(--paper-rule)] bg-[var(--paper)] text-[color:var(--paper-ink)] enabled:hover:bg-[var(--paper-wash)]",
+  primary:
+    "border-transparent bg-[var(--paper-seal)] text-[color:var(--paper)] enabled:hover:brightness-[1.06]",
+  ghost:
+    "border-transparent bg-transparent text-[color:var(--paper-muted)] enabled:hover:bg-[var(--paper-wash)] enabled:hover:text-[color:var(--paper-ink)]",
+  danger:
+    "border-[color:var(--bad)] bg-[var(--paper)] text-[color:var(--ink-bad)] enabled:hover:bg-[var(--paper-wash)]",
+  "danger-ghost":
+    "border-[color:var(--paper-rule)] bg-[var(--paper)] text-[color:var(--ink-bad)] enabled:hover:border-[color:var(--bad)]",
+  on:
+    "border-[color:var(--paper-ink)] bg-[var(--paper-ink)] text-[color:var(--paper)] enabled:hover:brightness-[1.06]",
+};
+
+// 工具轨显式档：与 .mini 相比只把几何收到 4px 网格（32 高、12 内边距、8 间距）。
+// 既有默认变体不传 track 时一个类都不加。
+// 工具轨的 ghost 字色用 --ink-soft（每套主题 4.5:1 以上的次级文字档），
+// 因为旧 `.mini.ghost` 的 0.35 不透明度在浅色主题上读不清；默认变体仍用 --muted。
+const TOOL_GHOST =
+  "border-transparent bg-transparent text-[color:var(--ink-soft)] enabled:hover:bg-[var(--field-dim)] enabled:hover:text-[color:var(--ink)]";
+const TRACKS = {
+  "": "",
+  tool: "h-[32px] px-[12px] gap-[8px] font-[family-name:inherit]",
+  paper:
+    "h-[36px] px-[16px] gap-[8px] font-[family-name:var(--font-serif)] text-[length:15px] leading-[1.75]",
+};
+
 const classes = computed(() => cn(
   // `mini` 必须在第一个：它是 style.css 的视觉真源，也是 e2e 的定位钩子。
   "mini inline-flex items-center justify-center whitespace-nowrap rounded-[var(--r-sm)] border border-solid",
   "text-[length:var(--fs-ui)] font-medium transition-colors",
   "disabled:cursor-not-allowed disabled:opacity-50",
   "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]",
-  VARIANTS[props.variant] || VARIANTS.default,
+  (props.track === "tool" && props.variant === "ghost" ? TOOL_GHOST
+    : (props.track === "paper" ? PAPER_VARIANTS : VARIANTS)[props.variant]
+      || (props.track === "paper" ? PAPER_VARIANTS : VARIANTS).default),
   LEGACY[props.variant] || "",
   SIZES[props.size] || SIZES.md,
+  TRACKS[props.track] || "",
   attrs.class,
 ));
 
@@ -100,8 +135,30 @@ const classes = computed(() => cn(
 // 而在 Tailwind 里 `text-white` 只有一条（0,1,0）—— 描边档的深红字永远赢。
 // 实测后果：底色 rgb(196,127,127) 配字色 rgb(158,79,79)，对比度约 1.6:1，读不出来。
 // 用内联 style（1,0,0,0 优先级最高）最稳，也不用给全站塞 !important。
-const inlineStyle = computed(() =>
-  props.variant === "danger" ? "color: var(--btn-primary-ink)" : undefined);
+const attrsDisabled = computed(() =>
+  attrs.disabled === "" || attrs.disabled === true || attrs.disabled === "true");
+const inlineStyle = computed(() => {
+  const parts = [];
+  if (props.variant === "danger" && props.track !== "paper") {
+    parts.push("color: var(--btn-primary-ink)");
+  }
+  // `.mini.primary` / `.mini.on` / `.mini.ghost` 是两条类（特异性 0,2,0），
+  // 会压住纸墨轨/工具轨的新颜色与不透明度；内联样式优先级最高，只对 track 生效。
+  if (props.track === "paper") {
+    if (props.variant === "primary") {
+      parts.push("color: var(--paper)", "background: var(--paper-seal)",
+                 "border-color: var(--paper-seal)");
+    }
+    if (props.variant === "on") {
+      parts.push("color: var(--paper)", "background: var(--paper-ink)",
+                 "border-color: var(--paper-ink)");
+    }
+  }
+  if (props.track && props.variant === "ghost") {
+    parts.push(`opacity: ${attrsDisabled.value ? "0.5" : "1"}`);
+  }
+  return parts.length ? parts.join("; ") : undefined;
+});
 
 // attrs.class 已并入 classes，再随 v-bind 透一次会让 class 重复
 // （2026-11-30 在 UiCard 上实测过 `mt-3 card mt-3 mt-3`）。
