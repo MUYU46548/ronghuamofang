@@ -272,7 +272,7 @@ def artifact_gate(stage, progress, root="."):
 
 
 def run(from_stage=1, only_stage=None, client=None, verbose=False, dry_run=False,
-        stages=None, chapters=None):
+        stages=None, chapters=None, cleanup_stage1=False):
     """跑流水线。
 
     `stages` = 自由模式（`--stages 3,5,7`）的显式阶段集合：只改“执行哪些阶段”
@@ -281,6 +281,9 @@ def run(from_stage=1, only_stage=None, client=None, verbose=False, dry_run=False
 
     `chapters` = 阶段 4 的章范围（set，如 {1,2,3}）。只缩"这一轮写哪些章"，
     不改断点续跑/失败/半成品任何一条判据 —— 不可用清单第 1 条“没法定跑到哪为止”。
+
+    `cleanup_stage1` = 阶段 1 的“重新归并清理”（P2 加固）：强制全量、本轮不把
+    canon 放进提示词；仅由素材页按钮传 True，其余阶段忽略。
     """
     _safe_stdout()      # 管道 stdout 下 ¥/emoji 会把启动横幅直接搞崩（见其 docstring）
     cfg, proj = load_config()
@@ -889,6 +892,8 @@ def run(from_stage=1, only_stage=None, client=None, verbose=False, dry_run=False
             # 重试那行原先漏了它，于是"只写 1-3"的 run 一进重试就退化成整本跑 ——
             # 真机实测：限定 1-3 的 run 写完了 1-3 之后又去写第 4、5 章。
             _extra = {"chapters": chapters} if (n in (4, 5, 6) and chapters) else {}
+            if n == 1 and cleanup_stage1:
+                _extra["cleanup"] = True
             ok, msg = STAGES[n].run_stage(cfg, proj, progress, db, cost, client=client,
                                           task_dir="data/state/tasks", run_id=run_id,
                                           **_extra)

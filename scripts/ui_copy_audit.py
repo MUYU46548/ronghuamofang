@@ -104,7 +104,6 @@ NECESSARY = [
     ('App.vue', '搬到 materials/original_scraps/（碎片：自由命名、私人数据）'),
     ('App.vue', '搬到 materials/raw/（素材：阶段 1 整理素材时会被读）'),
     ('App.vue', '添加素材到 materials/raw/'),
-    ('App.vue', '确定触发素材重归并？\\\\n\\\\n将重新扫描 materials/raw/，更新素材清单和设定集（阶段 1）。'),
     ('App.vue', '提示：materials/raw/ 暂无素材，放置素材后可运行流水线'),
     ('ScrapsPanel.vue', '正在读取碎片…（若目录为空，请把随手写的碎片放进 materials/original_scraps/）'),
     # —— 成品与回收站：找 docx 去投稿、删错了去捞回，路径是唯一线索

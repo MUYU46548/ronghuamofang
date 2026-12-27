@@ -1583,16 +1583,21 @@ def clear_budget_pause():
         return False
 
 
-def act_run_stage(cfg, only_stage, from_stage, chapters=None):
+def act_run_stage(cfg, only_stage, from_stage, chapters=None, stage1_cleanup=False):
     """创建阶段运行动作（非流式路径）。
 
     ``chapters`` 只对阶段 4 有意义（2026-11-02，清单第 1 条“没法定跑到哪为止”）。
+    ``stage1_cleanup`` 只对阶段 1 有意义：素材页“重新归并清理”强制全量并
+    不把 canon 放进提示词；只有调用方明确要清理时才把参数传给 orchestrator。
     """
     client = _client_or_none_for_self(cfg, "default")
 
     def _fn():
-        return _rc_to_result(orch_run(from_stage=from_stage, only_stage=only_stage,
-                                      client=client, chapters=chapters))
+        kw = dict(from_stage=from_stage, only_stage=only_stage,
+                  client=client, chapters=chapters)
+        if stage1_cleanup:
+            kw["cleanup_stage1"] = True
+        return _rc_to_result(orch_run(**kw))
     return _fn
 
 

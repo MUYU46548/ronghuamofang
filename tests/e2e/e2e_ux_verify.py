@@ -2827,6 +2827,52 @@ def test_materials_tab(browser):
         check("P2 回执摘要显示增量 / 分 2 批 / 旧篇未重读",
               "增量" in p2_rcpt and "分 2 批" in p2_rcpt
               and "旧篇 1 篇未重读" in p2_rcpt, p2_rcpt[:260])
+
+        # ---- P2 加固（2026-12-27）：已否决仍被引用 → 一键重新归并清理 ----
+        rcpt_head = page.locator(".material-receipt-head").first
+        check("回执头显示“已否决仍引用”警告",
+              "已否决仍引用 1" in rcpt_head.inner_text(),
+              rcpt_head.inner_text()[:220])
+        cleanup_entry = rcpt_head.locator("button", has_text="重新归并清理")
+        check("回执头有“重新归并清理”入口", cleanup_entry.count() == 1)
+        before_reqs = len(mock_json("/_mock/material_remerges").get("remerges") or [])
+        cleanup_entry.first.click()
+        page.wait_for_timeout(200)
+        cleanup_dlg = page.locator(".dialog", has_text="重新归并清理").first
+        check("点入口打开应用内确认框", cleanup_dlg.count() == 1)
+        cleanup_copy = cleanup_dlg.inner_text()
+        check("确认框说明会重跑阶段 1 且不沿用旧定稿快照",
+              "阶段 1" in cleanup_copy and "定稿快照" in cleanup_copy,
+              cleanup_copy[:260])
+        cleanup_confirm = cleanup_dlg.locator("button", has_text="确认重新归并清理")
+        check("未勾选护栏 → 清理确认按钮禁用",
+              cleanup_confirm.count() == 1 and cleanup_confirm.first.is_disabled())
+        shot(page, "materials_cleanup_dialog")
+        cleanup_dlg.locator("input[type=checkbox]").first.check()
+        page.wait_for_timeout(120)
+        check("勾选护栏后清理确认可用", cleanup_confirm.first.is_enabled())
+        cleanup_confirm.first.click()
+        page.wait_for_timeout(350)
+        reqs = mock_json("/_mock/material_remerges").get("remerges") or []
+        check("清理确认发出 cleanup=true 的请求",
+              len(reqs) == before_reqs + 1 and reqs[-1].get("cleanup") is True,
+              reqs[-2:])
+        check("确认后对话框关闭",
+              page.locator(".dialog", has_text="重新归并清理").count() == 0)
+        page.locator("button", has_text="触发重归并").first.click()
+        page.wait_for_timeout(200)
+        normal_dlg = page.locator(".dialog", has_text="重新归并").first
+        check("顶部“触发重归并”也走应用内确认框",
+              normal_dlg.count() == 1
+              and "按当前素材生成新的设定集" in normal_dlg.inner_text(),
+              normal_dlg.inner_text()[:240] if normal_dlg.count() else "")
+        check("普通重归并确认框没有清理专用文案",
+              "不沿用旧的定稿快照" not in normal_dlg.inner_text())
+        normal_dlg.locator("button", has_text="取消").first.click()
+        page.wait_for_timeout(150)
+        check("取消普通重归并后对话框关闭",
+              page.locator(".dialog", has_text="重新归并").count() == 0)
+
         check("状态筛选条齐全（含未进设定集/未进模型）",
               page.locator(".mat-filter").count() >= 9
               and "未进设定集" in page.locator(".mat-filters").inner_text()

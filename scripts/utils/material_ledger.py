@@ -315,6 +315,14 @@ def receipt_summary(receipt) -> dict:
         batches = int(receipt.get("batches") or 0)
     except (TypeError, ValueError):
         batches = 0
+    try:
+        resumed_batches = int(receipt.get("resumed_batches") or 0)
+    except (TypeError, ValueError):
+        resumed_batches = 0
+    try:
+        resumed_items = int(receipt.get("resumed_items") or 0)
+    except (TypeError, ValueError):
+        resumed_items = 0
     return {
         "available": True,
         "ok": bool(receipt.get("ok")),
@@ -324,6 +332,9 @@ def receipt_summary(receipt) -> dict:
         "mode": str(receipt.get("mode") or ""),
         "incremental": bool(receipt.get("incremental")),
         "batches": batches,
+        "cleanup": bool(receipt.get("cleanup")),
+        "resumed_batches": resumed_batches,
+        "resumed_items": resumed_items,
         "generated_at": receipt.get("generated_at") or "",
         "updated_at": receipt.get("updated_at") or "",
         "run_id": receipt.get("run_id") or "",

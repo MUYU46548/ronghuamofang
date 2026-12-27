@@ -82,8 +82,9 @@ def make_project(prefix, count, fill=1200):
 class P2Client:
     """离线假模型：按任务里的 path_setting 落完整设定；可在第 N 批模拟失败。"""
 
-    def __init__(self, fail_batch=None):
+    def __init__(self, fail_batch=None, drop_names=None):
         self.fail_batch = fail_batch
+        self.drop_names = set(drop_names or ())
         self.task_bodies = []
         self.wrote = 0
         self.ran = 0
@@ -132,6 +133,9 @@ class P2Client:
             chars.append({"id": "c%d" % (len(chars) + 1), "name": name, "role": "角色",
                           "traits": [], "relations": [], "source": it.get("rel") or name})
             names.add(name)
+        if self.drop_names:
+            chars = [c for c in chars
+                     if str((c or {}).get("name") or "") not in self.drop_names]
         data["characters"] = chars
         data.setdefault("world", {"locations": [], "factions": [], "magic_system": [],
                                   "items": []})
@@ -145,14 +149,14 @@ class P2Client:
                 "tokens_out": 0, "cost_yuan": 0.0, "requests": 1}
 
 
-def run_one(tmp, client, run_id, cost=None):
+def run_one(tmp, client, run_id, cost=None, cleanup=False):
     import stage1_consolidate as s1
     p = Prog()
     ok, msg = s1.run_stage(
         {}, {"materials": {"use_scraps": False}, "vault": {}, "book": {}},
         p, None, cost, client=client,
         task_dir=str(tmp / "data" / "state" / "tasks"),
-        run_id=run_id, with_scraps=False)
+        run_id=run_id, with_scraps=False, cleanup=cleanup)
     return ok, msg, p
 
 
@@ -303,6 +307,23 @@ def main():
               {"角色二", "角色三", "角色四", "角色五"} <= chars_of(tmp),
               chars_of(tmp))
 
+        print("\n[B5b] 旧条目必留校验：本批输出漏掉旧角色 → 失败，不落盘")
+        (raw / "角色六.md").write_text("# 角色：角色六\n\nP2_ADDED_SIX\n",
+                                       encoding="utf-8")
+        keep_before = (rdir / "setting.json").read_bytes()
+        c_keep = P2Client(drop_names={"角色二"})
+        ok_keep, msg_keep, _p = run_one(tmp, c_keep, "p2-b5b")
+        check("B5b 模型漏掉旧角色 → 整轮失败",
+              (not ok_keep) and "旧条目未保留" in msg_keep
+              and "角色二" in msg_keep, msg_keep)
+        check("B5b 漏条时旧设定集不落盘",
+              (rdir / "setting.json").read_bytes() == keep_before)
+        check("B5b 漏条时新素材不落进设定集", "角色六" not in chars_of(tmp))
+        rck = ml.load_receipt(tmp)
+        check("B5b 回执点名漏掉的旧角色",
+              rck.get("ok") is False and "角色二" in (rck.get("error") or ""),
+              rck.get("error"))
+
         print("\n[B6] 中途一批失败 → 旧设定集不半写，回执分开“已送/未送”")
         tmp_fail, raw_fail = make_project("nf_p2fail_", 3)
         try:
@@ -341,6 +362,48 @@ def main():
             check("B6 失败批之前的批文件保留、失败批没有产出",
                   (rdir_f / "stage1_batches" / "batch_01.json").exists()
                   and not (rdir_f / "stage1_batches" / "batch_02.json").exists())
+
+            print("\n[B6b] 批间断点续跑：复用上次已完成的批")
+            check("B6b 失败前已完成的第 1 批留下续跑索引",
+                  (rdir_f / "stage1_batches" / "batch_01_state.json").exists())
+            stale_state = (rdir_f / "stage1_batches" / "batch_01_state.json").read_bytes()
+            stale_batch = (rdir_f / "stage1_batches" / "batch_01.json").read_bytes()
+            cf2 = P2Client()
+            okr, msgr, _pr = run_one(tmp_fail, cf2, "p2-b6-resume")
+            check("B6b 续跑完成", okr, msgr)
+            check("B6b 只重跑失败批之后的批（复用第 1 批）",
+                  cf2.ran == 2, cf2.ran)
+            check("B6b 续跑的第一个任务就是第 2 批",
+                  bool(cf2.task_bodies) and "这是第 2 批" in cf2.task_bodies[0],
+                  (cf2.task_bodies[0][:120] if cf2.task_bodies else ""))
+            rcf2 = ml.load_receipt(tmp_fail)
+            check("B6b 回执标明复用 1 批且最终完成",
+                  rcf2.get("ok") is True and rcf2.get("batches") == 3
+                  and rcf2.get("resumed_batches") == 1
+                  and rcf2.get("resumed_items") == 1,
+                  (rcf2.get("batches"), rcf2.get("resumed_batches"),
+                   rcf2.get("resumed_items")))
+            check("B6b 最终设定集含三篇素材的角色",
+                  {"角色一", "角色二", "角色三"} <= chars_of(tmp_fail),
+                  chars_of(tmp_fail))
+            check("B6b 成功后清掉续跑索引",
+                  not list((rdir_f / "stage1_batches").glob("batch_*_state.json")))
+            check("B6b 成功后换了批次 epoch",
+                  (rdir_f / "stage1_batches" / ".epoch").exists())
+
+            print("\n[B6c] 成功后即使旧续跑索引被留下，epoch 变了 → 仍重新调模型")
+            man_after = json.loads(
+                (rdir_f / "materials_manifest.json").read_text(encoding="utf-8"))
+            man_after["_fingerprint"] = None
+            (rdir_f / "materials_manifest.json").write_text(
+                json.dumps(man_after, ensure_ascii=False), encoding="utf-8")
+            (rdir_f / "stage1_batches" / "batch_01_state.json").write_bytes(stale_state)
+            (rdir_f / "stage1_batches" / "batch_01.json").write_bytes(stale_batch)
+            c_again = P2Client()
+            ok_again, msg_again, _pa = run_one(tmp_fail, c_again, "p2-b6-again")
+            check("B6c 残留旧状态也不复用，三批都重新调用",
+                  ok_again and c_again.ran == 3,
+                  (msg_again, c_again.ran))
         finally:
             os.chdir(tmp)
             shutil.rmtree(tmp_fail, ignore_errors=True)
@@ -370,9 +433,97 @@ def main():
                   rcp.get("ok") is False and "熔断" in (rcp.get("error") or ""),
                   rcp.get("error"))
             check("B7 没写成功状态", not (rdir_p / "stage1_state.json").exists())
+            check("B7 熔断前那批已落下续跑索引",
+                  (rdir_p / "stage1_batches" / "batch_01_state.json").exists())
+
+            print("\n[B7b] 熔断后恢复：复用熔断前那批继续跑")
+            cr = P2Client()
+            okr, msgr, _pr = run_one(tmp_p, cr, "p2-b7-resume")
+            check("B7b 恢复运行完成", okr, msgr)
+            check("B7b 只跑后面的两批（复用第 1 批）",
+                  cr.ran == 2, cr.ran)
+            rcpr = ml.load_receipt(tmp_p)
+            check("B7b 回执标明复用 1 批",
+                  rcpr.get("ok") is True and rcpr.get("resumed_batches") == 1
+                  and rcpr.get("resumed_items") == 1,
+                  (rcpr.get("resumed_batches"), rcpr.get("resumed_items")))
+            check("B7b 最终设定集含三篇素材的角色",
+                  {"角色一", "角色二", "角色三"} <= chars_of(tmp_p),
+                  chars_of(tmp_p))
         finally:
             os.chdir(tmp)
             shutil.rmtree(tmp_p, ignore_errors=True)
+
+        print("\n[B8] 重新归并清理：按未否决素材重读，忽略旧 canon，成功后重冻 canon")
+        tmp_c, raw_c = make_project("nf_p2clean_", 4)
+        try:
+            os.chdir(tmp_c)
+            rdir_c = tmp_c / "data" / "setting"
+            rdir_c.mkdir(parents=True, exist_ok=True)
+            sha4 = ml.sha256_file(raw_c / "角色四.md")
+            ml.decide(tmp_c, [sha4], "reject", "测试清理：不用它",
+                      names={sha4: "角色四.md"})
+            old_c = {
+                "characters": [
+                    {"id": "old1", "name": "角色四", "role": "角色",
+                     "traits": [], "relations": []},
+                    {"id": "old2", "name": "已定稿旧人", "role": "角色",
+                     "traits": [], "relations": []},
+                ],
+                "world": {"locations": [], "factions": [], "magic_system": [],
+                          "items": []},
+                "plot_fragments": [], "timeline": [],
+                "_meta": {"version": 1, "generated_from": ["old"]},
+            }
+            old_c_bytes = (json.dumps(old_c, ensure_ascii=False, indent=2)
+                           + "\n").encode("utf-8")
+            (rdir_c / "setting.json").write_bytes(old_c_bytes)
+            (rdir_c / "canon.json").write_bytes(old_c_bytes)
+            (rdir_c / "materials_manifest.json").write_text(
+                json.dumps({"count": 0, "materials": [],
+                            "_fingerprint": "old-canon-manifest"},
+                           ensure_ascii=False), encoding="utf-8")
+
+            cn = P2Client()
+            ok_n, msg_n, _pn = run_one(tmp_c, cn, "p2-clean-normal")
+            check("B8 普通全量归并：模型漏掉 canon 旧条目 → 失败",
+                  (not ok_n) and "旧条目未保留" in msg_n
+                  and "已定稿旧人" in msg_n, msg_n)
+            check("B8 普通归并失败时设定集/canon 都不动",
+                  (rdir_c / "setting.json").read_bytes() == old_c_bytes
+                  and (rdir_c / "canon.json").read_bytes() == old_c_bytes)
+            check("B8 普通归并的任务确实带了 canon",
+                  any("canon.json" in b for b in cn.task_bodies))
+
+            cc = P2Client()
+            ok_c, msg_c, _pc = run_one(tmp_c, cc, "p2-clean", cleanup=True)
+            check("B8 重新归并清理成功", ok_c, msg_c)
+            rcc = ml.load_receipt(tmp_c)
+            check("B8 回执标 cleanup、模式 full、三篇活跃素材都进模型",
+                  rcc.get("ok") is True and rcc.get("cleanup") is True
+                  and rcc.get("mode") == "full"
+                  and rcc.get("counts", {}).get("pending") == 3,
+                  (rcc.get("cleanup"), rcc.get("mode"), rcc.get("counts")))
+            check("B8 cleanup 的任务不再带 canon 路径",
+                  bool(cc.task_bodies)
+                  and all("canon.json" not in b for b in cc.task_bodies))
+            check("B8 清理后的设定集只剩当前未否决素材",
+                  chars_of(tmp_c) == {"角色一", "角色二", "角色三"},
+                  chars_of(tmp_c))
+            canon_data = json.loads(
+                (rdir_c / "canon.json").read_text(encoding="utf-8"))
+            canon_names = {str(c.get("name") or "")
+                           for c in canon_data.get("characters") or []
+                           if isinstance(c, dict)}
+            check("B8 清理后 canon 按新设定重冻（旧人/已否决都离开）",
+                  {"角色一", "角色二", "角色三"} <= canon_names
+                  and "已定稿旧人" not in canon_names
+                  and "角色四" not in canon_names, canon_names)
+            check("B8 摘要把 cleanup=true 带给界面",
+                  ml.receipt_summary(rcc).get("cleanup") is True)
+        finally:
+            os.chdir(tmp)
+            shutil.rmtree(tmp_c, ignore_errors=True)
     finally:
         llm.INLINE_CHAR_LIMIT = old_limit
         os.chdir(cwd)

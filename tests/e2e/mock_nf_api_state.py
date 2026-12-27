@@ -313,6 +313,7 @@ def chapter_text(n):
     """第 n 章的假正文：一个章标题 + 40 个自然段（每段 66 个汉字，足够量行宽）。"""
     return "## 第%d章 验收章\n\n%s" % (n, "\n\n".join([_MOCK_PARA] * 40))
 MULTI_STARTED = {}   # 多方案 mock job 的起始时刻（逐版进度按秒推进）
+REMG_REQUESTS = []   # 素材页“重新归并/清理”收到的请求（e2e 用 _mock 回查）
 
 # Word 成品模板面板（件五）的**有状态**当前值：POST 改、GET 读，
 # 这样“选模板 → 应用 → 下拉回读新值”在视觉验收里是真链路而不是静态截图。
@@ -1793,6 +1794,9 @@ class Handler(BaseHTTPRequestHandler):
         if p == "/_mock/review_comments":
             return self._send(200, {"ok": True, "comments": REVIEW_COMMENTS})
 
+        if p == "/_mock/material_remerges":
+            return self._send(200, {"ok": True, "remerges": REMG_REQUESTS})
+
         if p == "/_mock/discuss_says":
             # 只给 e2e 用：回查“说出去的那几轮”到底有没有到后端 ——
             # 前端只看 DOM 断不出“发出去了”和“只改了本地草稿”。
@@ -2172,6 +2176,12 @@ class Handler(BaseHTTPRequestHandler):
                                             if idx > 1 else None),
                                  "message": "正在生成第 %d / 3 版" % idx},
                 })
+            if jid.startswith("mock_remerge_"):
+                # 素材页的重新归并/清理是长任务；e2e 只看“按钮发出正确请求”，
+                # 让它保持 running，避免测试继续期间后台刷新把表格换掉。
+                return self._send(200, {"id": jid, "kind": "remerge",
+                                        "state": "running",
+                                        "result": "（mock）重新归并运行中"})
             if jid in FIELD_JOBS:
                 return self._send(200, {"id": jid, "kind": "field_refine",
                                         "state": "ok", "result": FIELD_JOBS[jid]})
@@ -2884,6 +2894,15 @@ class Handler(BaseHTTPRequestHandler):
             if confirm and errors:
                 return self._send(400, dict(rep, error="mock：有解析错误，拒绝写入"))
             return self._send(200, rep)
+        if p == "/materials/remerge":
+            cleanup = bool((body or {}).get("cleanup"))
+            REMG_REQUESTS.append({"cleanup": cleanup})
+            return self._send(202, {
+                "job_id": "mock_remerge_%d" % len(REMG_REQUESTS),
+                "cleanup": cleanup,
+                "message": ("已开始重新归并清理（阶段1）" if cleanup
+                            else "已触发素材重归并（阶段1）"),
+            })
         return self._send(200, {"ok": True, "message": "mock", "job_id": "mockjob1"})
 
 

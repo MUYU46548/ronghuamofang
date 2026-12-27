@@ -2136,7 +2136,7 @@ const refineBusy = ref(false);
    为什么需要：精修 / 多方案这些 job **不走阶段状态机**，界面没有地方自然回传
    “成了还是败了”；旧代码“提交完就完事”，失败也只剩一条会消失的 toast。
    作者 2026-11-25 点完精修看到的是“卡在正在启动…”，而真正的错误没人报。 */
-function watchJob(jid, label) {
+function watchJob(jid, label, onDone) {
   if (!jid) return;
   let polls = 0;
   const timer = setInterval(async () => {
@@ -2160,6 +2160,9 @@ function watchJob(jid, label) {
     clearInterval(timer);
     if (st === "ok") say(label + " 已完成", "ok");
     else say(label + " 失败：" + ((r.data && r.data.result) || "未知错误（看“📋 日志”）"), "bad");
+    if (typeof onDone === "function") {
+      try { await onDone(st, r.data); } catch (e) { /* 回调失败不掩盖任务结果 */ }
+    }
     refresh();
   }, 3000);
 }
@@ -2470,6 +2473,11 @@ const matDecisionReason = ref("");
 // P1（2026-12-27）：AI 初筛报告只读展示；扫描是后台 job，界面轮询。
 const materialScreen = ref(null);
 const matScreenBusy = ref(false);
+// P2 加固：重新归并统一走应用内确认框（不用 window.confirm）；
+// mode=cleanup 是“重新归并清理”——不把旧定稿快照放进提示词。
+const matReMergeDlg = ref({
+  open: false, mode: "normal", agreed: false, busy: false, warn: "",
+});
 
 /* ---------- 条目讨论入口（2026-11-05，试跑第 16 条） ----------
    素材卡 / 设定条目上各一个“讨论”；结论落 data/state/entry_discuss.json，
@@ -2954,14 +2962,37 @@ async function deleteMaterial(name, idx) {
   say("已选中 1 个文件：点批量条里的“确认删除”执行（进回收站，可撤回）");
 }
 
-async function triggerReMerge() {
-  if (!window.confirm(
-      "确定触发素材重归并？\\n\\n将重新扫描 materials/raw/，更新素材清单和设定集（阶段 1）。")) return;
-  const a = await api("/materials/remerge", "POST", {});
-  if (a.status === 202) {
-    say("已触发重新整理（任务号 " + a.data.job_id + "）");
-  } else {
-    say("触发失败: " + (a.data.error || a.status));
+function openReMerge(mode) {
+  matReMergeDlg.value = {
+    open: true,
+    mode: mode === "cleanup" ? "cleanup" : "normal",
+    agreed: false, busy: false, warn: "",
+  };
+}
+
+async function submitReMerge() {
+  const d = matReMergeDlg.value;
+  if (!d.agreed) { d.warn = "请先勾选确认项"; return; }
+  if (d.busy) return;
+  const cleanup = d.mode === "cleanup";
+  d.busy = true;
+  d.warn = "";
+  try {
+    const r = await api("/materials/remerge", "POST", cleanup ? { cleanup: true } : {});
+    if (r.status === 202 && r.data && r.data.job_id) {
+      const jid = r.data.job_id;
+      d.open = false;
+      d.busy = false;
+      const label = cleanup ? "重新归并清理" : "重新归并";
+      say(label + "已开始（任务 " + jid + "）", "ok");
+      watchJob(jid, label, () => loadMaterials());
+    } else {
+      d.busy = false;
+      d.warn = "没启动：" + humanError(r, cleanup ? "重新归并清理" : "重新归并");
+    }
+  } catch (e) {
+    d.busy = false;
+    d.warn = "请求没发出去：" + (e && e.message ? e.message : e);
   }
 }
 
@@ -9681,7 +9712,7 @@ onUnmounted(() => {
                   @click="matUndoLast">
             ↶ 撤回上一步<span v-if="matUndo.length" class="meta">（{{ matUndo.length }}）</span>
           </button>
-          <UiButton variant="primary"  @click="triggerReMerge">触发重归并</UiButton>
+          <UiButton variant="primary"  @click="openReMerge('normal')">触发重归并</UiButton>
           <UiButton  @click="loadMaterials">刷新</UiButton>
         </div>
       </div>
@@ -9794,7 +9825,16 @@ onUnmounted(() => {
                     title="这次只读新增素材；已并入的旧素材不重读">增量</span>
               <span v-if="(materialReceipt.batches || 0) > 1" class="pill st-pending"
                     title="内联输入按批拆分，累计稿逐批续写">分 {{ materialReceipt.batches }} 批</span>
+              <span v-if="materialReceipt.rejected_still_referenced" class="pill st-warn"
+                    :title="'有 ' + materialReceipt.rejected_still_referenced + ' 篇已否决素材仍在设定集里被引用'">
+                已否决仍引用 {{ materialReceipt.rejected_still_referenced }}
+              </span>
               <span class="spacer"></span>
+              <UiButton v-if="materialReceipt.rejected_still_referenced" variant="danger-ghost"
+                        @click="openReMerge('cleanup')"
+                        title="按当前未否决的素材重新归并，清掉仍在设定集里的已否决素材">
+                重新归并清理
+              </UiButton>
               <UiButton @click="materialReceiptOpen = !materialReceiptOpen">
                 {{ materialReceiptOpen ? "收起" : "看明细" }}
               </UiButton>
@@ -9806,9 +9846,15 @@ onUnmounted(() => {
               <div v-if="materialReceipt.reused" class="meta">
                 {{ materialReceipt.reuse_reason || "素材没有变化，这一轮没有重跑归并。" }}
               </div>
+              <div v-if="materialReceipt.cleanup" class="meta">
+                这次是重新归并清理：按当前未否决的素材全量重读，没有沿用旧的定稿快照。
+              </div>
+              <div v-if="(materialReceipt.resumed_batches || 0) > 0" class="meta">
+                本轮有 {{ materialReceipt.resumed_batches }} 批沿用了上次未完成运行的结果（未重复调用模型）。
+              </div>
               <div v-if="materialReceipt.rejected_still_referenced" class="meta"
                    style="color: var(--warn); margin-bottom: 4px;">
-                有 {{ materialReceipt.rejected_still_referenced }} 篇已否决素材仍在设定集里被引用（否决只阻止再进归并，已有条目不会自动删除）。
+                有 {{ materialReceipt.rejected_still_referenced }} 篇已否决素材仍在设定集里被引用（否决只阻止再进归并，已有条目不会自动删除）。可以点“重新归并清理”按当前未否决的素材重读。
               </div>
               <div v-if="(materialReceipt.skipped || []).length">
                 <b>没进模型的</b>
@@ -10458,6 +10504,42 @@ onUnmounted(() => {
       <div class="dialog-actions">
         <UiButton  @click="cancelQuit">取消</UiButton>
         <UiButton variant="danger-ghost"  :disabled="!quitDlg.agreed" @click="confirmQuit">确认退出</UiButton>
+      </div>
+    </div>
+  </div>
+
+  <!-- 素材页“重新归并 / 重新归并清理”（P2 加固）：应用内确认框 + 勾选护栏，不用 window.confirm -->
+  <div v-if="matReMergeDlg.open" class="drawer-mask" @click.self="matReMergeDlg.open = false">
+    <div class="dialog" role="dialog" aria-modal="true"
+         :aria-label="matReMergeDlg.mode === 'cleanup' ? '重新归并清理' : '重新归并'"
+         style="width: min(620px, 92vw);">
+      <h3>{{ matReMergeDlg.mode === 'cleanup' ? '重新归并清理' : '重新归并' }}</h3>
+      <div class="meta" style="line-height: 1.8; margin-bottom: 12px;">
+        <template v-if="matReMergeDlg.mode === 'cleanup'">
+          有 <b>{{ (materialReceipt && materialReceipt.rejected_still_referenced) || 0 }}</b>
+          篇已否决素材仍在设定集里被引用。这次会按当前未否决的素材重新生成设定集（阶段 1）：<br>
+          · 不沿用旧的定稿快照；成功后定稿快照会按新设定更新<br>
+          · 会重新调用模型；已写的大纲 / 章节可能需要重跑
+        </template>
+        <template v-else>
+          将重新扫描素材，按当前素材生成新的设定集（阶段 1）；已有设定集会按新结果替换。会调用模型。
+        </template>
+      </div>
+      <label style="display: flex; gap: 8px; align-items: center; min-height: 28px; margin-bottom: 12px;">
+        <input type="checkbox" v-model="matReMergeDlg.agreed" />
+        <span v-if="matReMergeDlg.mode === 'cleanup'">
+          我明白：会按当前未否决的素材重跑阶段 1，定稿快照也会按新结果更新
+        </span>
+        <span v-else>我明白：会重新生成设定集，已有设定集会按新结果替换</span>
+      </label>
+      <div v-if="matReMergeDlg.warn" class="meta" style="color: var(--bad); margin-top: 8px;">{{ matReMergeDlg.warn }}</div>
+      <div class="dialog-actions">
+        <UiButton @click="matReMergeDlg.open = false">取消</UiButton>
+        <UiButton variant="danger-ghost"
+                  :disabled="!matReMergeDlg.agreed || matReMergeDlg.busy"
+                  @click="submitReMerge">
+          {{ matReMergeDlg.busy ? "处理中…" : (matReMergeDlg.mode === 'cleanup' ? '确认重新归并清理' : '确认重新归并') }}
+        </UiButton>
       </div>
     </div>
   </div>

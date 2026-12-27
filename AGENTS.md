@@ -68,7 +68,7 @@ NovelForge（对外品牌名：**绒花墨坊** / `ronghuamofang`）是基于AI�
 | 索引与实物对账（登记表 vs 盘上实物） | `docs/agents/index-reconcile.md` |
 | 界面改动（截图目检 / 参考稿 / 已踩坑） | `docs/agents/ui-review.md` |
 | 长篇规模能力（评审账本/记忆/卷弧/伏笔/残稿） | `docs/agents/long-form.md` |
-| 素材台账（判否硬排除 / 批量判定 / 进料回执 / 子目录 / AI 初筛 / raw 分批与增量） | `docs/agents/material-ledger.md` |
+| 素材台账（判否硬排除 / 批量判定 / 进料回执 / 子目录 / AI 初筛 / raw 分批与增量 / 必留 / 续跑 / 清理） | `docs/agents/material-ledger.md` |
 | OB37 施工回执 R1–R8（节级/分布型指标/口径表/轮次/回执/词条回流/历法） | `docs/OB37施工回执-落地对照-20261116.md` |
 | 提示词前缀纪律（改 stage*.md 前必读） | `docs/agents/prompt-prefix.md` |
 | 关键路径（数据与产物的真源） | `docs/agents/key-paths.md` |
@@ -283,6 +283,15 @@ localStorage，后端 / MCP / CLI **一处都不读** —— 任何本机进程�
 退回全量（素材有变化时若设定集被手改也退回全量；素材没变时保留手改并复用）；
 只有判否变化时不调用模型。self 引擎仍走整本任务书。
 写入口不变；外部 Agent 可触发归并但不改判定。
+
+**P2 加固（同日）**：每批输出对照上一批/ canon 核 `characters` 与 `world` 的带名条目
+（漏条即该批失败、旧设定集不动）；每批落 `batch_XX_state.json`，下一轮只复用
+输入签名一致且校验/必留通过的批，整轮成功清缓存（成功后显式重归并一定重新调模型）。
+素材页在“已否决仍引用”时给 **重新归并清理**：`POST /materials/remerge {cleanup:true}`
+→ 阶段 1 强制全量且**本轮不把 canon 放进提示词**（成功后按新设定重冻）；普通重归并
+仍沿用 canon。确认框走应用内勾选护栏（不再 `window.confirm`），`engine: self` 下
+cleanup 直接 400。单篇“几万字”不算大：220000 是整包被引用输入合计；AI 初筛的
+>120000 跳过是另一条阈值。
 
 ## 成书提炼（把写完的书变成正典，2026-10-27 集成自 SP-1024）
 

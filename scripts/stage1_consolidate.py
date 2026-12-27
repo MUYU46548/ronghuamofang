@@ -21,6 +21,7 @@ import hashlib
 import json
 import re
 import shutil
+import uuid
 from pathlib import Path
 from datetime import datetime
 
@@ -41,6 +42,15 @@ SCRAPS_INDEX = "data/setting/scraps_index.json"
 SCRAPS_MERGE = "data/setting/scraps_merge.json"
 STAGE1_STATE_PATH = "data/setting/stage1_state.json"
 STAGE1_BATCH_DIR = "data/setting/stage1_batches"
+STAGE1_BATCH_EPOCH = "data/setting/stage1_batches/.epoch"
+# 清理重归并：不把现有 canon 当输入；用一条不存在的路径就能让既有判据
+# （无 canon → 不节流、不写 canon_ref）统一生效，真实的 canon 直到成功
+# 重新冻结前都不动。
+STAGE1_CLEANUP_NO_CANON = "data/setting/.stage1_cleanup_no_canon.json"
+STAGE1_BATCH_CACHE_VERSION = 1
+_WORLD_GROUPS = ("locations", "factions", "magic_system", "items")
+_WORLD_LABELS = {"locations": "地点", "factions": "势力",
+                 "magic_system": "魔法/科技体系", "items": "物品"}
 
 
 def file_md5(path):
@@ -541,6 +551,233 @@ def _active_sha_set(active) -> set:
             for it in (active or []) if str((it or {}).get("sha256") or "").strip()}
 
 
+# ---- P2 加固：批次“旧条目必留”校验 -----------------------------------------
+
+def _entry_base_name(value) -> str:
+    try:
+        from utils.setting_schema import base_name
+        return str(base_name(str(value or ""))).strip().lower()
+    except Exception:                                           # noqa: BLE001
+        return str(value or "").strip().lower()
+
+
+def _setting_identity_index(data) -> dict:
+    """角色/世界条目的可核对身份：`(类别, 名字基名)` → 给人看的标签。"""
+    out = {}
+    if not isinstance(data, dict):
+        return out
+    for c in data.get("characters") or []:
+        if not isinstance(c, dict):
+            continue
+        name = str(c.get("name") or "").strip()
+        key = _entry_base_name(name) or _entry_base_name(c.get("id"))
+        if key:
+            out[("characters", key)] = "角色：" + (name or str(c.get("id") or key))
+    world = data.get("world") if isinstance(data.get("world"), dict) else {}
+    for cat in _WORLD_GROUPS:
+        items = world.get(cat)
+        if not isinstance(items, list):
+            continue
+        label = _WORLD_LABELS[cat]
+        for it in items:
+            if isinstance(it, str):
+                name = it.strip()
+                key = _entry_base_name(name)
+                if key:
+                    out[("world." + cat, key)] = label + "：" + name
+                continue
+            if not isinstance(it, dict):
+                continue
+            name = str(it.get("name") or "").strip()
+            key = _entry_base_name(name) or _entry_base_name(it.get("id"))
+            if key:
+                out[("world." + cat, key)] = label + "：" + (
+                    name or str(it.get("id") or key))
+    return out
+
+
+def _setting_list_counts(data) -> dict:
+    out = {"plot_fragments": 0, "timeline": 0}
+    if isinstance(data, dict):
+        for key in out:
+            val = data.get(key)
+            if isinstance(val, list):
+                out[key] = len(val)
+    return out
+
+
+def _retention_problems(refs, out_path) -> list:
+    """本批输出是否弄丢了累计稿/canon 里的旧条目。返回可操作的句子。"""
+    try:
+        out_data = json.loads(read_text(out_path))
+    except Exception as e:                                      # noqa: BLE001
+        return ["本批输出读不出（%s），无法核对旧条目" % str(e)[:80]]
+    out_index = _setting_identity_index(out_data)
+    out_counts = _setting_list_counts(out_data)
+    problems = []
+    for label, path in refs or []:
+        try:
+            ref_data = json.loads(read_text(path))
+        except Exception as e:                                  # noqa: BLE001
+            problems.append("%s 读不出（%s），无法核对必留条目"
+                            % (label, str(e)[:70]))
+            continue
+        missing = [lab for key, lab in _setting_identity_index(ref_data).items()
+                   if key not in out_index]
+        if missing:
+            shown = "、".join(missing[:8])
+            if len(missing) > 8:
+                shown += " 等 %d 条" % len(missing)
+            problems.append("%s 有 %d 个条目在本批输出里不见了：%s"
+                            % (label, len(missing), shown))
+        ref_counts = _setting_list_counts(ref_data)
+        for key, cat in (("plot_fragments", "剧情碎片"),
+                         ("timeline", "时间线")):
+            if out_counts.get(key, 0) < ref_counts.get(key, 0):
+                problems.append("%s 的%s从 %d 条降到 %d 条"
+                                % (label, cat, ref_counts.get(key, 0),
+                                   out_counts.get(key, 0)))
+    return problems
+
+
+def _retention_refs(base, canon) -> list:
+    """当前这一批必须保留的旧条目来源；同一条路径只核对一次。"""
+    out, seen = [], set()
+    for label, path in (("上一批累计稿", base), ("canon 定稿", canon)):
+        if not path:
+            continue
+        p = Path(path)
+        if not p.exists():
+            continue
+        try:
+            key = str(p.resolve())
+        except OSError:
+            key = str(p)
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append((label, p))
+    return out
+
+
+def _batch_input_signature(body) -> str:
+    """续跑键：完整任务正文 + 所有被引用输入文件的内容。
+
+    任务正文带上模板、状态上下文、批次说明与路径，文件内容单独算 ——
+    任一输入或提示词变化都会让旧批次缓存失效，不会拿旧结果蒙混。
+    """
+    from utils.llm_client import extract_input_paths
+    h = hashlib.sha256()
+    h.update(("stage1-batch-input-v%d\n" % STAGE1_BATCH_CACHE_VERSION).encode("utf-8"))
+    try:
+        ep = Path(STAGE1_BATCH_EPOCH)
+        h.update(b"\nEPOCH:" + (ep.read_text(encoding="utf-8").strip()
+                               if ep.exists() else "").encode("utf-8"))
+    except OSError:
+        pass
+    h.update(str(body).encode("utf-8"))
+    for p, is_dir in extract_input_paths(body):
+        try:
+            if is_dir:
+                for f in sorted(Path(p).glob("*.md")):
+                    h.update(b"\nD:" + str(f).encode("utf-8"))
+                    h.update(_file_content_sha(f).encode("ascii"))
+            else:
+                h.update(b"\nF:" + str(p).encode("utf-8"))
+                h.update(_file_content_sha(Path(p)).encode("ascii"))
+        except Exception:                                       # noqa: BLE001
+            h.update(b"\n?" + str(p).encode("utf-8"))
+    return h.hexdigest()
+
+
+def _batch_state_path(batch_no):
+    return Path(STAGE1_BATCH_DIR) / ("batch_%02d_state.json" % int(batch_no))
+
+
+def _load_batch_state(batch_no):
+    p = _batch_state_path(batch_no)
+    if not p.exists():
+        return None
+    try:
+        data = json.loads(read_text(p))
+        return data if isinstance(data, dict) else None
+    except Exception:                                           # noqa: BLE001
+        return None
+
+
+def _save_batch_state(batch_no, sig, out) -> None:
+    try:
+        p = _batch_state_path(batch_no)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        payload = {
+            "version": STAGE1_BATCH_CACHE_VERSION,
+            "batch": int(batch_no),
+            "input_sig": sig,
+            "output_sha256": _file_content_sha(out),
+            "saved_at": datetime.now().strftime("%Y-%m-%dT%H:%M:%S"),
+        }
+        p.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
+                     encoding="utf-8")
+    except Exception as e:                                      # noqa: BLE001
+        print("[stage1] WARN 批次续跑索引写入失败（不影响本次结果）：%s" % str(e)[:120])
+
+
+def _delete_batch_state(batch_no) -> None:
+    try:
+        _batch_state_path(batch_no).unlink()
+    except OSError:
+        pass
+
+
+def _clear_batch_resume_state() -> None:
+    """整轮成功后清缓存：下一轮显式重归并/清理必须重新调模型。
+
+    同时换一次 epoch 并让 epoch 进批次签名：即使某台机器上删缓存失败，
+    旧 `batch_*_state.json` 的签名也对不上，不会被当成可续跑结果。
+    """
+    try:
+        ep = Path(STAGE1_BATCH_EPOCH)
+        ep.parent.mkdir(parents=True, exist_ok=True)
+        ep.write_text(uuid.uuid4().hex + "\n", encoding="utf-8")
+    except Exception as e:                                      # noqa: BLE001
+        print("[stage1] WARN 批次 epoch 更新失败（旧续跑索引可能作废不了）：%s"
+              % str(e)[:120])
+    try:
+        for p in Path(STAGE1_BATCH_DIR).glob("batch_*_state.json"):
+            try:
+                p.unlink()
+            except OSError as e:
+                print("[stage1] WARN 批次续跑索引删除失败（已用 epoch 作废）：%s: %s"
+                      % (p.name, str(e)[:80]))
+    except OSError as e:
+        print("[stage1] WARN 批次续跑索引清理失败（已用 epoch 作废）：%s"
+              % str(e)[:120])
+
+
+def _batch_cache_reusable(batch_no, sig, out, refs):
+    """返回 `(可复用, 原因列表)`；校验失败/掉了旧条目都不能复用。"""
+    st = _load_batch_state(batch_no)
+    if not st:
+        return False, []
+    if int(st.get("version") or 0) != STAGE1_BATCH_CACHE_VERSION:
+        return False, ["续跑索引版本不符"]
+    if int(st.get("batch") or 0) != int(batch_no):
+        return False, ["续跑索引批次不符"]
+    if str(st.get("input_sig") or "") != sig:
+        return False, ["输入或提示词已变化"]
+    if not Path(out).exists():
+        return False, ["上次批次输出已不在"]
+    if _file_content_sha(out) != str(st.get("output_sha256") or ""):
+        return False, ["上次批次输出被改过"]
+    ok, errors = validate_setting(out)
+    if not ok:
+        return False, ["上次批次输出校验失败：" + "; ".join(errors)]
+    probs = _retention_problems(refs, out)
+    if probs:
+        return False, probs
+    return True, []
+
+
 def _load_stage_state(path=None):
     """读增量状态；没有/损坏返回 None（按全量跑，不拿坏状态跳过素材）。"""
     p = Path(path or STAGE1_STATE_PATH)
@@ -649,6 +886,7 @@ def _batch_note(index, has_more, base_input, canon_exists) -> str:
         lines.append("- 这是本批链的最后一轮；输出的完整设定集就是本轮最终候选。")
     lines += [
         "- 累计稿里本批没有提到的条目要保留，不要删除或改写。",
+        "- 系统会核对本批输出是否保留累计稿 / canon 里已有的条目；漏条会被判失败。",
         "- 本批内遇到冲突时按原规则取更详细/更新的说法；裁不了就保留分歧并写 merge_note。",
         "- 输出写到上方 path_setting 指向的文件，内容是完整设定集。",
     ]
@@ -902,6 +1140,8 @@ def _run_setting_batches(*, client, task_dir, proj, normalized_dir,
     sizes = []
     last_out = None
     receipt["incremental"] = bool(incremental)
+    receipt["resumed_batches"] = int(receipt.get("resumed_batches") or 0)
+    receipt["resumed_items"] = int(receipt.get("resumed_items") or 0)
 
     while remaining:
         batch_no = len(sizes) + 1
@@ -931,11 +1171,6 @@ def _run_setting_batches(*, client, task_dir, proj, normalized_dir,
             batch_manifest = batch_dir / ("batch_%02d_manifest.json" % batch_no)
             _write_manifest(current, [], batch_manifest, None)
             out = batch_dir / ("batch_%02d.json" % batch_no)
-            try:
-                if out.exists():
-                    out.unlink()
-            except OSError:
-                pass
             batch_extra = list(extra_inputs or []) if batch_no == 1 else []
             body = build_setting_task(
                 proj, batch_manifest, normalized_dir,
@@ -969,15 +1204,59 @@ def _run_setting_batches(*, client, task_dir, proj, normalized_dir,
 
         max_inline = max(max_inline, inline_chars)
         max_refs = max(max_refs, inline_refs)
-        name = "stage1_setting_b%02d.md" % batch_no
-        print("[stage1] 分批归并第 %d 批：%d 篇，内联约 %d 字（上限 %d）%s"
-              % (batch_no, len(current), inline_chars, inline_limit,
-                 "，后续还有" if later else "，最后一批"))
-        task = client.write_task(task_dir, name, body)
-        try:
-            result = client.run_task(task)
-        except Exception as e:                                # noqa: BLE001
-            why = "第 %d 批调用异常：%s: %s" % (batch_no, type(e).__name__, e)
+        refs = _retention_refs(base, canon if canon.exists() else None)
+        sig = _batch_input_signature(body)
+        reused_ok, cache_why = _batch_cache_reusable(batch_no, sig, out, refs)
+        cstate = "ok"
+        if reused_ok:
+            print("[stage1] 分批续跑：第 %d 批复用上次已完成结果（%d 篇，未再调用模型）"
+                  % (batch_no, len(current)))
+            receipt["resumed_batches"] += 1
+            receipt["resumed_items"] += len(current)
+        else:
+            if cache_why:
+                print("[stage1] 第 %d 批续跑缓存不可用（%s），重跑本批"
+                      % (batch_no, "；".join(cache_why)[:180]))
+            _delete_batch_state(batch_no)
+            try:
+                if out.exists():
+                    out.unlink()
+            except OSError:
+                pass
+            name = "stage1_setting_b%02d.md" % batch_no
+            print("[stage1] 分批归并第 %d 批：%d 篇，内联约 %d 字（上限 %d）%s"
+                  % (batch_no, len(current), inline_chars, inline_limit,
+                     "，后续还有" if later else "，最后一批"))
+            task = client.write_task(task_dir, name, body)
+            try:
+                result = client.run_task(task)
+            except Exception as e:                            # noqa: BLE001
+                why = "第 %d 批调用异常：%s: %s" % (batch_no, type(e).__name__, e)
+                _mark_batch_failed(receipt_items, current, later, why)
+                receipt["batches"] = len(sizes)
+                receipt["inline_chars"] = max_inline
+                receipt["inline_refs"] = max_refs
+                receipt["inline_limit"] = inline_limit
+                receipt["batch_sizes"] = list(sizes)
+                return False, why, {"batches": len(sizes), "failed_batch": batch_no,
+                                    "incremental": bool(incremental)}
+            if cost and run_id:
+                cstate = cost.charge_cost(run_id, 1, 0, result)
+            if (not isinstance(result, dict)) or result.get("exit_code") != 0:
+                why = "第 %d 批归并子会话失败：%s" % (
+                    batch_no,
+                    error_contract.describe(result if isinstance(result, dict) else {}))
+                _mark_batch_failed(receipt_items, current, later, why)
+                receipt["batches"] = len(sizes)
+                receipt["inline_chars"] = max_inline
+                receipt["inline_refs"] = max_refs
+                receipt["inline_limit"] = inline_limit
+                receipt["batch_sizes"] = list(sizes)
+                return False, why, {"batches": len(sizes), "failed_batch": batch_no,
+                                    "incremental": bool(incremental)}
+        ok, errors = validate_setting(out)
+        if not ok:
+            why = "第 %d 批设定集校验失败：%s" % (batch_no, "; ".join(errors))
             _mark_batch_failed(receipt_items, current, later, why)
             receipt["batches"] = len(sizes)
             receipt["inline_chars"] = max_inline
@@ -986,9 +1265,20 @@ def _run_setting_batches(*, client, task_dir, proj, normalized_dir,
             receipt["batch_sizes"] = list(sizes)
             return False, why, {"batches": len(sizes), "failed_batch": batch_no,
                                 "incremental": bool(incremental)}
-        if cost and run_id:
-            _cstate = cost.charge_cost(run_id, 1, 0, result)
-            if _cstate == "pause":
+        probs = _retention_problems(refs, out)
+        if probs:
+            why = "第 %d 批旧条目未保留：%s" % (batch_no, "；".join(probs))
+            _mark_batch_failed(receipt_items, current, later, why)
+            receipt["batches"] = len(sizes)
+            receipt["inline_chars"] = max_inline
+            receipt["inline_refs"] = max_refs
+            receipt["inline_limit"] = inline_limit
+            receipt["batch_sizes"] = list(sizes)
+            return False, why, {"batches": len(sizes), "failed_batch": batch_no,
+                                "incremental": bool(incremental)}
+        if not reused_ok:
+            _save_batch_state(batch_no, sig, out)
+            if cstate == "pause":
                 from utils.cost_tracker import pause_detail
                 _detail = pause_detail(cost, run_id)
                 why = ("第 %d 批后熔断暂停（%s）：%s" %
@@ -1001,28 +1291,6 @@ def _run_setting_batches(*, client, task_dir, proj, normalized_dir,
                 receipt["batch_sizes"] = list(sizes)
                 return False, why, {"batches": len(sizes), "failed_batch": batch_no,
                                     "incremental": bool(incremental)}
-        if (not isinstance(result, dict)) or result.get("exit_code") != 0:
-            why = "第 %d 批归并子会话失败：%s" % (
-                batch_no, error_contract.describe(result if isinstance(result, dict) else {}))
-            _mark_batch_failed(receipt_items, current, later, why)
-            receipt["batches"] = len(sizes)
-            receipt["inline_chars"] = max_inline
-            receipt["inline_refs"] = max_refs
-            receipt["inline_limit"] = inline_limit
-            receipt["batch_sizes"] = list(sizes)
-            return False, why, {"batches": len(sizes), "failed_batch": batch_no,
-                                "incremental": bool(incremental)}
-        ok, errors = validate_setting(out)
-        if not ok:
-            why = "第 %d 批设定集校验失败：%s" % (batch_no, "; ".join(errors))
-            _mark_batch_failed(receipt_items, current, later, why)
-            receipt["batches"] = len(sizes)
-            receipt["inline_chars"] = max_inline
-            receipt["inline_refs"] = max_refs
-            receipt["inline_limit"] = inline_limit
-            receipt["batch_sizes"] = list(sizes)
-            return False, why, {"batches": len(sizes), "failed_batch": batch_no,
-                                "incremental": bool(incremental)}
         sizes.append(len(current))
         receipt["batches"] = len(sizes)
         last_out = out
@@ -1056,11 +1324,16 @@ def _run_setting_batches(*, client, task_dir, proj, normalized_dir,
 
 
 def run_stage(cfg, proj, progress, db, cost, client=None, task_dir=None, run_id=None,
-              with_scraps=None):
+              with_scraps=None, cleanup=False):
     """阶段1 主流程。
 
     with_scraps: None=按配置（proj.materials.use_scraps，默认 True）；True/False 强制。
     强制 True 但目录为空时自动退化为无碎片流程，不报错。
+
+    cleanup=True（P2 加固）：作者点了“重新归并清理”。强制全量、不把当前
+    canon 放进提示词（提示词里用一条不存在的路径，真实 canon 等成功后才
+    按新设定重冻）；已写进设定集/ canon 的已否决素材因此可以消失。失败时
+    旧设定集与旧 canon 都不动。
     """
     client = client or make_client(cfg, "architect")
     task_dir = task_dir or "data/state/tasks"
@@ -1072,6 +1345,7 @@ def run_stage(cfg, proj, progress, db, cost, client=None, task_dir=None, run_id=
     manifest_path = Path("data/setting/materials_manifest.json")
     normalized_dir = "data/setting/normalized"
     setting_path = Path("data/setting/setting.json")
+    prompt_canon = STAGE1_CLEANUP_NO_CANON if cleanup else "data/setting/canon.json"
 
     # ---- 原始碎片（确定性部分，先跑；不参与 materials/raw 归一化）----
     scraps_index, scraps_batches, scraps_merge_path = None, [], None
@@ -1095,6 +1369,7 @@ def run_stage(cfg, proj, progress, db, cost, client=None, task_dir=None, run_id=
             ok, errors = validate_setting(setting_path)
             if ok:
                 progress.mark_stage_done(1)
+                _clear_batch_resume_state()
                 print("[stage1] 无新素材，复用已有设定集")
                 return True, "stage1 跳过（无素材，复用设定集）"
         progress.set_stage(1, "failed", error="materials/raw 无素材且无既有设定集")
@@ -1113,7 +1388,7 @@ def run_stage(cfg, proj, progress, db, cost, client=None, task_dir=None, run_id=
     rejected_hashes = {str(it.get("sha256") or "").strip().lower()
                        for it in rejected_items if it.get("sha256")}
     pending_paths, throttled_paths, pending_note = _pending_material_paths_detail(
-        normalized_dir, str(setting_path), "data/setting/canon.json", manifest=active)
+        normalized_dir, str(setting_path), prompt_canon, manifest=active)
     print("[stage1] 进料节流：" + pending_note)
     receipt_items = _build_receipt_items(
         materials_dir=materials_dir, scanned=scanned_manifest, removed=removed,
@@ -1126,6 +1401,8 @@ def run_stage(cfg, proj, progress, db, cost, client=None, task_dir=None, run_id=
         "engine": _engine_name(cfg),
         "materials_dir": str(materials_dir),
         "ok": False, "error": "", "reused": False,
+        "cleanup": bool(cleanup),
+        "resumed_batches": 0, "resumed_items": 0,
         "items": receipt_items,
         "counts": _receipt_counts(receipt_items),
     }
@@ -1144,7 +1421,7 @@ def run_stage(cfg, proj, progress, db, cost, client=None, task_dir=None, run_id=
         print("[stage1] " + err)
         return False, "stage1 失败：" + err
 
-    if setting_valid and sig == prev_sig:
+    if setting_valid and sig == prev_sig and not cleanup:
         # 素材无实质变化 → 复用设定集（此前会无条件复用，新素材进不了 setting.json）
         receipt["reused"] = True
         receipt["reuse_reason"] = "素材没有实质变化，沿用上一轮设定集"
@@ -1157,17 +1434,23 @@ def run_stage(cfg, proj, progress, db, cost, client=None, task_dir=None, run_id=
         _finalize_receipt(receipt, setting_path)
         _write_receipt(receipt)
         progress.mark_stage_done(1)
+        _clear_batch_resume_state()
         print(f"[stage1] 素材归一化 {len(active)} 条（去重 {len(removed)} 条"
               + (f"、否决 {len(rejected_items)} 条" if rejected_items else "")
               + "），素材无变化，复用设定集")
         return True, "stage1 完成（素材无变化，复用设定集）"
-    if setting_valid:
+    if cleanup:
+        print("[stage1] 清理重归并：强制全量，本轮不把 canon 快照放进提示词")
+    elif setting_valid:
         print(f"[stage1] 素材有变化（指纹不一致），重新归并设定集")
 
     # ---- P2：增量判断（只新增时，把旧设定当累计稿；其余都退回全量）----
-    state = _load_stage_state()
-    inc_plan, inc_why = _incremental_plan(
-        state, active, rejected_hashes, extra_fp, setting_path, setting_valid, prev_sig)
+    if cleanup:
+        inc_plan, inc_why = None, "清理重归并：按当前未否决素材全量重读，不用旧 canon 快照"
+    else:
+        state = _load_stage_state()
+        inc_plan, inc_why = _incremental_plan(
+            state, active, rejected_hashes, extra_fp, setting_path, setting_valid, prev_sig)
     print("[stage1] 增量判断：" + inc_why)
     incremental_mode = False
     incremental_items = []
@@ -1196,6 +1479,7 @@ def run_stage(cfg, proj, progress, db, cost, client=None, task_dir=None, run_id=
             _finalize_receipt(receipt, setting_path)
             _write_receipt(receipt)
             progress.mark_stage_done(1)
+            _clear_batch_resume_state()
             print("[stage1] 增量：没有新增素材（%d 篇已并入），未调用模型" % len(active))
             return True, "stage1 完成（增量：无新增素材，未调用模型）"
         incremental_mode = True
@@ -1248,7 +1532,7 @@ def run_stage(cfg, proj, progress, db, cost, client=None, task_dir=None, run_id=
         ok_b, msg_b, _info_b = _run_setting_batches(
             client=client, task_dir=task_dir, proj=proj,
             normalized_dir=normalized_dir, pending_items=incremental_items,
-            extra_inputs=[], canon_path="data/setting/canon.json",
+            extra_inputs=[], canon_path=prompt_canon,
             setting_path=setting_path, base_path=setting_path,
             incremental=True, receipt=receipt, receipt_items=receipt_items,
             cost=cost, run_id=run_id)
@@ -1264,7 +1548,8 @@ def run_stage(cfg, proj, progress, db, cost, client=None, task_dir=None, run_id=
         Path(task_dir).mkdir(parents=True, exist_ok=True)
         _write_manifest(active, removed, preview_manifest, sig)
         body = build_setting_task(proj, preview_manifest, normalized_dir,
-                                  extra_inputs=extra_inputs, manifest=active)
+                                  extra_inputs=extra_inputs, manifest=active,
+                                  canon_path=prompt_canon)
         inline_chars, inline_refs, inline_limit = _inline_budget(body)
         receipt["inline_chars"] = inline_chars
         receipt["inline_limit"] = inline_limit
@@ -1287,7 +1572,7 @@ def run_stage(cfg, proj, progress, db, cost, client=None, task_dir=None, run_id=
             ok_b, msg_b, _info_b = _run_setting_batches(
                 client=client, task_dir=task_dir, proj=proj,
                 normalized_dir=normalized_dir, pending_items=pending_items,
-                extra_inputs=extra_inputs, canon_path="data/setting/canon.json",
+                extra_inputs=extra_inputs, canon_path=prompt_canon,
                 setting_path=setting_path, base_path=None,
                 incremental=False, receipt=receipt, receipt_items=receipt_items,
                 cost=cost, run_id=run_id)
@@ -1458,6 +1743,7 @@ def run_stage(cfg, proj, progress, db, cost, client=None, task_dir=None, run_id=
     receipt["error"] = ""
     _finalize_receipt(receipt, setting_path)
     _write_receipt(receipt)
+    _clear_batch_resume_state()
     out = receipt.get("output") or {}
     if out.get("available"):
         c = receipt.get("counts") or {}
