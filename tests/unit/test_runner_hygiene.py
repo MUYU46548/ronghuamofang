@@ -91,8 +91,12 @@ def scan(p):
         if re.search(r"\bFAIL\b\s*(\+=|\.append)|\bFAIL\s*=\s*FAIL\s*\+", body):
             helpers.add(m.group(1))
     helper_calls = sum(len(re.findall(r"\b%s\(" % re.escape(h), code)) - 1 for h in helpers)
+    # unittest 的断言（self.assertEqual / self.assertTrue / self.assertRaises …）也是判定：
+    # 判据 1 已把 unittest 列为合法判定构造，统计判定数时同样要认它。
     n_judge = len(re.findall(r"\bcheck\(|\bok\(", code)) + helper_calls + len(
-        re.findall(r"^\s*assert\b", code, re.M)) + len(re.findall(r"\.append\(\(\s*[\"']", code))
+        re.findall(r"^\s*assert\b", code, re.M)) + len(
+        re.findall(r"\bself\.assert\w+\(", code)) + len(
+        re.findall(r"\.append\(\(\s*[\"']", code))
     return {
         "print_only": bool(PRINT_ONLY_RE.search(code)),
         "exit": bool(EXIT_RE.search(code)),

@@ -15,8 +15,7 @@ import sys
 from pathlib import Path
 
 _SCRIPTS = Path(__file__).resolve().parent
-if str(_SCRIPTS) not in sys.path:
-    sys.path.insert(0, str(_SCRIPTS))
+sys.path.insert(0, str(_SCRIPTS))
 
 from utils import evidence_verify_report as R                      # noqa: E402
 

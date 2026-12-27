@@ -30,8 +30,7 @@ from datetime import datetime
 from pathlib import Path
 
 _SCRIPTS = Path(__file__).resolve().parent
-if str(_SCRIPTS) not in sys.path:
-    sys.path.insert(0, str(_SCRIPTS))
+sys.path.insert(0, str(_SCRIPTS))
 
 
 STATE_FILES = ("foreshadow_status.json", "story_state.json")

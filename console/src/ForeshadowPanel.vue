@@ -22,6 +22,7 @@ import UiBadge from "./components/ui/UiBadge.vue";
 import UiButton from "./components/ui/UiButton.vue";
 import UiTable from "./components/ui/UiTable.vue";
 import { API } from "./apiBase.js";
+import { humanError } from "./humanError.js";
 
 const emit = defineEmits(["say"]);
 
@@ -215,7 +216,7 @@ async function confirmVoid() {
       reason,
     });
     if (r.status !== 200) {
-      voidErr.value = "作废失败：" + (r.data.error || ("HTTP " + r.status));
+      voidErr.value = humanError(r, "作废");
       return;
     }
     emit("say", r.data.message || ("已作废 " + voidTarget.value.id + " 的埋点原句"));
@@ -253,7 +254,7 @@ async function saveEvidence() {
       planted_chapter: chapter ? Number(chapter) : null,
     });
     if (r.status !== 200) {
-      editErr.value = "保存失败：" + (r.data.error || ("HTTP " + r.status));
+      editErr.value = humanError(r, "保存");
       return;
     }
     emit("say", r.data.message || ("已记下 " + cur.id + " 的埋点原句"));

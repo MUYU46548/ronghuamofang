@@ -15,6 +15,7 @@
 import { ref, computed, onMounted } from "vue";
 import { API } from "./apiBase.js";
 import { postJSON } from "./guiApi.js";
+import { humanError } from "./humanError.js";
 import UiButton from "./components/ui/UiButton.vue";
 import UiBadge from "./components/ui/UiBadge.vue";
 import UiEmptyState from "./components/ui/UiEmptyState.vue";
@@ -90,7 +91,7 @@ async function load() {
       data.value = d;
     } else {
       data.value = null;
-      err.value = "读取失败：" + (d.error || ("HTTP " + r.status));
+      err.value = humanError({ status: r.status, data: d }, "读取");
     }
   } catch (e) {
     data.value = null;

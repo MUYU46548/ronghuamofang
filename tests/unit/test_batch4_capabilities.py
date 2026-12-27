@@ -216,9 +216,11 @@ def main():
             check("C22 标题是作者向的一句话", text.startswith("# 讨论："), text[:40])
             for kw in ("让 AI 说这一轮", "让 AI 闭嘴", "候选", "定稿", "压缩老轮次", "没记进讨论"):
                 check("C22 讲了“%s”" % kw, kw in text)
+        help_names = sorted(p.name for p in help_dir.glob("*.md"))
+        idx09 = next((i for i, n in enumerate(help_names) if n.startswith("09-")), -1)
+        idx10 = next((i for i, n in enumerate(help_names) if n.startswith("10-")), -1)
         check("C22 手册目录按文件名排序加载（10- 前缀在 09 之后）",
-              sorted(p.name for p in help_dir.glob("*.md"))[-1].startswith("10-"),
-              sorted(p.name for p in help_dir.glob("*.md"))[-1:])
+              idx09 >= 0 and idx10 > idx09, help_names)
     finally:
         nf_api.ROOT = orig_root
 
