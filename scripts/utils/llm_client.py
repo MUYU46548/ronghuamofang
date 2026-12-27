@@ -54,6 +54,10 @@ ensure_utf8_stdout()
 BS = chr(92)          # 反斜杠字符（源码零字面量纪律）
 NEWLINE = chr(10)     # 换行字符
 
+#: 单次“输入文件”内联的字符上限。stage1 在开跑前用同一个数做超限预检，
+#: 不许超限后只打 WARN 就静默少给模型几篇素材（P0，2026-12-27）。
+INLINE_CHAR_LIMIT = 220000
+
 # 子会话执行边界（2026-11-05，卡片 -015“AI 仍在查看 Hermes 数据目录”第二次出现）：
 # `-t file` 只限制了**工具集**，没限制**路径** —— read_file / search_files 仍能读全局，
 # 而子会话的系统提示带的是 Hermes 自己的身份与技能清单，模型就会去翻
@@ -210,7 +214,7 @@ def format_input_section_error(diag, task_path=None):
     return NEWLINE.join(lines)
 
 
-def inline_inputs(body, char_limit=220000, task_path=None, note=None):
+def inline_inputs(body, char_limit=INLINE_CHAR_LIMIT, task_path=None, note=None):
     """把“输入文件”段引用的文件内容内联进正文。返回 (new_body, [缺失路径])。
 
     **格式不符 = 明确报错**（P1，2026-10-03）：段落里出现“有路径、但解析器不认”的行

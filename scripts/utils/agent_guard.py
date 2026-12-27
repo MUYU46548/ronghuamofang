@@ -160,6 +160,10 @@ FORBIDDEN_IN_AGENT_MODE = frozenset({
     # 但不能替作者签字 —— 否则清单就成了 Agent 自问自答。
     # 端点自身另要求 GUI 双因子（gui_only），这里是第二道闸。
     "/setting/conflict/resolve",
+    # 素材判定（P0，2026-12-27）：采用/存疑/否决一个素材 = 作者决定它进不进
+    # 下一轮归并（否决会被硬排除）。与审批同族 —— 外部 Agent 可以读
+    # /materials/list|receipt，不能替作者签字。端点自身另要求 GUI 双因子。
+    "/materials/decision",
     # 设定引用核对（M10，2026-11-04）：改章后哪些设定条目已经"可能不成立"，
     # 只有作者读过正文才能判断 —— Agent 一条 POST 就能把待核洗成"已核对"，
     # 与代签审批同族。读侧 GET /setting/stale 与机械的 /setting/stale/link
@@ -375,6 +379,7 @@ MONEY_ENDPOINTS = frozenset({
     "/discuss/actions/apply",       # 按建议生成候选（内部转 preview / rewrite）
     "/book_extract/run",            # 拆书（模型读整本）
     "/materials/remerge",           # 素材重归并 = 重跑 stage1
+    "/materials/screen",            # 素材 AI 初筛 = 按批调模型（只产候选）
     "/selftest/chapter",            # 自检“试写一章”：真跑一次 stage4（2026-11-24）
 })
 

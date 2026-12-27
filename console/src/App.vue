@@ -2460,6 +2460,16 @@ const newMaterialOpen = ref(false);
 // 会以为齐了。这里把差异摆在页首 —— 以实物为准，别信登记表。
 const materialReconcile = ref(null);
 const reconcileOpen = ref(false);
+// P0（2026-12-27）：素材台账摘要 + 上次归并回执 + 筛选/批量判定
+const materialReceipt = ref(null);
+const materialLedger = ref(null);
+const materialReceiptOpen = ref(false);
+const matFilter = ref("all");
+const matQuery = ref("");
+const matDecisionReason = ref("");
+// P1（2026-12-27）：AI 初筛报告只读展示；扫描是后台 job，界面轮询。
+const materialScreen = ref(null);
+const matScreenBusy = ref(false);
 
 /* ---------- 条目讨论入口（2026-11-05，试跑第 16 条） ----------
    素材卡 / 设定条目上各一个“讨论”；结论落 data/state/entry_discuss.json，
@@ -2476,6 +2486,8 @@ async function loadMaterials() {
   if (r.status === 200) {
     materials.value = r.data.items || [];
     materialDir.value = r.data.dir || "";
+    materialReceipt.value = r.data.receipt || null;
+    materialLedger.value = r.data.ledger || null;
     materialsLoaded.value = true;
   } else {
     say("加载失败: " + (r.data.error || r.status));
@@ -2486,7 +2498,13 @@ async function loadMaterials() {
   // 阶段 1 会读哪些 / 跳过哪些（不调模型，只读）；失败同样不影响列表。
   const sc = await api("/materials/scan");
   materialScan.value = sc.status === 200 ? sc.data : null;
+  await loadMaterialScreen();  // 上次 AI 初筛报告（P1）；失败不影响列表
   loadMatUndo();       // 可撤回操作清单（失败不影响列表）
+}
+
+async function loadMaterialScreen() {
+  const r = await api("/materials/screen");
+  materialScreen.value = r.status === 200 ? r.data : null;
 }
 
 /* ---------- 素材多选 / 批量搬运 / 撤回（2026-11-05，试跑第 6 条） ----------
@@ -2500,13 +2518,248 @@ const matUndo = ref([]);           // 可撤回的操作（新的在前）
 const matBusy = ref(false);
 const matConfirmDelete = ref(false);
 
+/* ---------- 素材台账：筛选 / 批量判定（P0，2026-12-27） ---------- */
+const matStateCounts = computed(() => {
+  const c = { undecided: 0, adopted: 0, uncertain: 0, rejected: 0 };
+  for (const m of materials.value) {
+    const k = m.state || "undecided";
+    if (k in c) c[k] += 1;
+  }
+  return c;
+});
+const matConflictCount = computed(
+  () => materials.value.filter((m) => (m.conflict_count || 0) > 0).length);
+const matZeroCount = computed(
+  () => materials.value.filter((m) => !!(m.receipt && m.receipt.zero_output)).length);
+const matNotInModelCount = computed(
+  () => materials.value.filter((m) => !!(m.receipt && m.receipt.in_model === false)).length);
+const matNotRunCount = computed(() => materials.value.filter((m) => !m.receipt).length);
+const matNoiseIndex = computed(() => {
+  const idx = new Map();
+  for (const n of ((materialScreen.value && materialScreen.value.noise) || [])) {
+    if (n && n.sha256) idx.set(n.sha256, n);
+  }
+  return idx;
+});
+function matNoiseFor(m) {
+  if (!m) return null;
+  const st = m.state || "undecided";
+  // 已明确采用的素材，AI 的“疑似噪音”建议不再顶在脸上；未判/存疑的才需要作者再判。
+  if (st !== "undecided" && st !== "uncertain") return null;
+  return matNoiseIndex.value.get(m.sha256) || null;
+}
+function matNoiseTitle(m) {
+  const n = matNoiseFor(m);
+  if (!n) return "";
+  const q = String(n.quote || "").trim();
+  return "AI 初筛候选（不是结论）：" + String(n.reason || "疑似低信息噪音")
+    + (q ? "；原文：" + q : "") + "。判不判由你。";
+}
+const matAiNoiseCount = computed(
+  () => materials.value.filter((m) => !!matNoiseFor(m)).length);
+const matScreenCounts = computed(
+  () => (materialScreen.value && materialScreen.value.counts) || {});
+const matFilters = computed(() => [
+  { key: "all", label: "全部", count: materials.value.length },
+  { key: "undecided", label: "未判", count: matStateCounts.value.undecided },
+  { key: "adopted", label: "采用", count: matStateCounts.value.adopted },
+  { key: "uncertain", label: "存疑", count: matStateCounts.value.uncertain },
+  { key: "rejected", label: "否决", count: matStateCounts.value.rejected },
+  { key: "conflict", label: "有冲突", count: matConflictCount.value },
+  { key: "ai_noise", label: "AI 疑似噪音", count: matAiNoiseCount.value },
+  { key: "zero", label: "未进设定集", count: matZeroCount.value },
+  { key: "not_in_model", label: "未进模型", count: matNotInModelCount.value },
+  { key: "not_run", label: "未跑", count: matNotRunCount.value },
+]);
+const matFiltered = computed(() => {
+  const f = matFilter.value;
+  const q = matQuery.value.trim().toLowerCase();
+  return materials.value.filter((m) => {
+    if (q && !String(m.name || "").toLowerCase().includes(q)) return false;
+    if (f === "all") return true;
+    if (["undecided", "adopted", "uncertain", "rejected"].includes(f)) {
+      return (m.state || "undecided") === f;
+    }
+    if (f === "conflict") return (m.conflict_count || 0) > 0;
+    if (f === "ai_noise") return !!matNoiseFor(m);
+    if (f === "zero") return !!(m.receipt && m.receipt.zero_output === true);
+    if (f === "not_in_model") return !!(m.receipt && m.receipt.in_model === false);
+    if (f === "not_run") return !m.receipt;
+    return true;
+  });
+});
+const MAT_STATE_LABELS = { undecided: "未判", adopted: "采用", uncertain: "存疑", rejected: "否决" };
+function matStateLabel(m) {
+  return m.state_label || MAT_STATE_LABELS[m.state || "undecided"] || "未判";
+}
+function matStateClass(m) {
+  return ({ adopted: "st-done", uncertain: "st-gate", rejected: "st-failed" }[m.state] || "st-pending");
+}
+function matStateTitle(m) {
+  const t = [matStateLabel(m)];
+  if (m.state_reason) t.push(m.state_reason);
+  if (m.state_at) t.push(m.state_at);
+  if (m.conflict_count) t.push("待裁决冲突 " + m.conflict_count + " 处");
+  return t.join(" · ");
+}
+function matReceiptStatusLabel(st) {
+  return ({
+    pending: "进了模型", dedup: "重复，已去重", throttled: "已定稿，未重读",
+    incremental: "已并入上一轮（增量）",
+    meta: "元文件，不读", unsupported: "类型不支持", failed: "归一化失败",
+    not_run: "未进本轮", over_budget: "超上限，未进模型",
+    adopted: "采用", uncertain: "存疑", rejected: "否决（未进）",
+  }[st] || st || "未知");
+}
+function matReceiptText(m) {
+  if (!m.receipt) return "未跑";
+  const st = m.receipt.status;
+  if (m.receipt.reused && st === "pending") return "未重跑（素材无变化）";
+  if (st === "pending") {
+    if (m.receipt.zero_output === true) return "进模型 · 未进设定集";
+    if (typeof m.receipt.entries === "number") return "进模型 · 引用 " + m.receipt.entries + " 条";
+    return "进模型";
+  }
+  if (st === "rejected") return "已否决，未进";
+  return matReceiptStatusLabel(st);
+}
+function matReceiptClass(m) {
+  if (!m.receipt) return "st-pending";
+  if (m.receipt.status === "rejected") return "st-failed";
+  if (m.receipt.zero_output === true) return "st-warn";
+  if (m.receipt.status === "pending") return "st-done";
+  return "st-pending";
+}
+function matReceiptTitle(m) {
+  if (!m.receipt) return "上一轮素材归并之后新增或改过，下一轮才会进";
+  const t = [matReceiptStatusLabel(m.receipt.status)];
+  if (m.receipt.reason) t.push(m.receipt.reason);
+  if (typeof m.receipt.entries === "number" && m.receipt.in_model) {
+    t.push("设定集里引用它的条目：" + m.receipt.entries + " 条");
+  }
+  if (m.receipt.samples && m.receipt.samples.length) t.push("例：" + m.receipt.samples.join("；"));
+  return t.join(" · ");
+}
+function matToggleAllVisible() {
+  const names = matFiltered.value.map((m) => m.name);
+  if (!names.length) return;
+  const allOn = names.every((n) => matSel.value.includes(n));
+  if (allOn) {
+    matSel.value = matSel.value.filter((n) => !names.includes(n));
+  } else {
+    matSel.value = Array.from(new Set([...matSel.value, ...names]));
+  }
+}
+async function matDecide(action) {
+  if (!matSel.value.length || matBusy.value) return;
+  const reason = matDecisionReason.value.trim();
+  if (action === "reject" && !reason) {
+    say("否决必须写理由：为什么不用它（无理由的否决留不住）");
+    return;
+  }
+  const selected = materials.value.filter(
+    (m) => matSel.value.includes(m.name) && m.sha256);
+  if (!selected.length) {
+    say("选中的素材缺少 sha256，刷新后再试");
+    return;
+  }
+  const names = {};
+  for (const m of selected) names[m.sha256] = m.name;
+  matBusy.value = true;
+  try {
+    const r = await api("/materials/decision", "POST", {
+      hashes: Object.keys(names), action, reason, names,
+    });
+    if (r.status === 200 && r.data.ok) {
+      const label = { adopt: "标记为采用", uncertain: "标记为存疑",
+        reject: "标记为否决", clear: "清除判定" }[action] || "已判定";
+      const changed = r.data.changed ?? selected.length;
+      const skipped = (r.data.skipped || []).length;
+      say(label + "：" + changed + " 个" + (skipped ? "（" + skipped + " 个无需改动）" : "")
+        + "；只记在素材上，否决在下次归并时生效");
+      matDecisionReason.value = "";
+      matClearSel();
+      await loadMaterials();
+    } else {
+      say("判定失败: " + (r.data.error || r.status));
+    }
+  } catch (e) {
+    say("判定失败: " + (e.message || e));
+  } finally {
+    matBusy.value = false;
+  }
+}
+
+let matScreenTimer = null;
+async function runMaterialScreen() {
+  if (matScreenBusy.value) return;
+  matScreenBusy.value = true;
+  try {
+    const r = await api("/materials/screen", "POST", {});
+    if (r.status === 202 && r.data && r.data.job_id) {
+      say("AI 初筛已开始（任务 " + r.data.job_id + "）—— 只产候选，不改判定", "ok");
+      watchMaterialScreen(r.data.job_id);
+    } else {
+      matScreenBusy.value = false;
+      say("AI 初筛没启动：" + humanError(r, "初筛"), "bad");
+    }
+  } catch (e) {
+    matScreenBusy.value = false;
+    say("AI 初筛请求没发出去：" + (e && e.message ? e.message : e), "bad");
+  }
+}
+function watchMaterialScreen(jid) {
+  if (!jid) { matScreenBusy.value = false; return; }
+  if (matScreenTimer) clearInterval(matScreenTimer);
+  let polls = 0;
+  matScreenTimer = setInterval(async () => {
+    polls += 1;
+    if (polls > 900) {              // 30 分钟兜底：任务丢了也不无限转圈
+      clearInterval(matScreenTimer);
+      matScreenTimer = null;
+      matScreenBusy.value = false;
+      say("AI 初筛等待超时（30 分钟）—— 请查看“📋 日志”", "warn");
+      return;
+    }
+    let r;
+    try { r = await apiOnce("/jobs/" + jid); } catch (e) { return; }
+    if (!r) return;
+    if (r.status === 404) {
+      clearInterval(matScreenTimer);
+      matScreenTimer = null;
+      matScreenBusy.value = false;
+      say("AI 初筛的任务记录已丢失（后端可能重启过）—— 请刷新后再试", "warn");
+      return;
+    }
+    if (r.status !== 200) return;
+    const st = r.data && r.data.state;
+    if (st === "running") return;
+    clearInterval(matScreenTimer);
+    matScreenTimer = null;
+    matScreenBusy.value = false;
+    if (st === "ok") {
+      say(String((r.data && r.data.result) || "AI 初筛完成"), "ok");
+      await loadMaterials();
+    } else {
+      say("AI 初筛失败：" + ((r.data && r.data.result) || "原因不明（看“📋 日志”）"), "bad");
+    }
+  }, 3000);
+}
+function openSettingConflicts() {
+  switchTab("story");
+  nextTick(() => {
+    const el = document.querySelector('[data-panel="setting-closure"]');
+    if (el) el.scrollIntoView({ block: "start" });
+  });
+}
+
 function matIsSel(name) { return matSel.value.includes(name); }
 function matRowClick(m, idx, ev) {
   const shift = !!(ev && ev.shiftKey);
   const meta = !!(ev && (ev.ctrlKey || ev.metaKey));
   if (shift && matLastIdx.value >= 0) {
     const a = Math.min(matLastIdx.value, idx), b = Math.max(matLastIdx.value, idx);
-    const range = materials.value.slice(a, b + 1).map((x) => x.name);
+    const range = matFiltered.value.slice(a, b + 1).map((x) => x.name);
     matSel.value = Array.from(new Set([...matSel.value, ...range]));
     return;
   }
@@ -2523,8 +2776,8 @@ function matRowClick(m, idx, ev) {
   matConfirmDelete.value = false;
 }
 function matSelectAll() {
-  matSel.value = materials.value.map((m) => m.name);
-  matLastIdx.value = materials.value.length - 1;
+  matSel.value = Array.from(new Set([...matSel.value, ...matFiltered.value.map((m) => m.name)]));
+  matLastIdx.value = matFiltered.value.length - 1;
 }
 function matClearSel() { matSel.value = []; matConfirmDelete.value = false; }
 
@@ -2648,8 +2901,9 @@ async function importTavern() {
 async function createMaterial() {
   const name = newMaterialName.value.trim();
   if (!name) return;
-  if (!name.endsWith(".md") && !name.endsWith(".txt")) {
-    say("新建素材须以 .md 或 .txt 结尾");
+  const lower = name.toLowerCase();
+  if (![".md", ".txt", ".markdown"].some((x) => lower.endsWith(x))) {
+    say("新建素材须以 .md / .txt / .markdown 结尾");
     return;
   }
   const a = await api("/materials/new", "POST", { name, content: newMaterialContent.value });
@@ -6431,6 +6685,8 @@ onUnmounted(() => {
   if (askTimer) clearInterval(askTimer);
   askTimer = null;
   clearInterval(timer);
+  if (matScreenTimer) clearInterval(matScreenTimer);
+  matScreenTimer = null;
   document.removeEventListener("click", onDocClickMore, true);
   window.removeEventListener("keydown", onGlobalKey);
   window.removeEventListener("resize", syncTopbarHeight);
@@ -9409,23 +9665,25 @@ onUnmounted(() => {
 
     <!-- 素材管理（A1 P0） -->
     <section v-if="tab === 'materials'" class="card">
-      <div class="card-head">
+      <div class="card-head mat-head">
         <h3>素材管理（materials/raw/）</h3>
-        <span class="meta">{{ materials.length }} 个素材</span>
+        <span class="meta mat-count">{{ materials.length }} 个素材</span>
         <span class="spacer"></span>
-        <UiButton  @click="addMaterial">添加素材</UiButton>
-        <UiButton  @click="importTavern"
-                title="导入酒馆（SillyTavern）角色卡 .png/.json 或世界书 .json，落成 materials/raw 的素材卡；同名不覆盖">导入酒馆资料</UiButton>
-        <UiButton  @click="newMaterialOpen = !newMaterialOpen">新建素材</UiButton>
-        <!-- 撤回（2026-11-05，试跑第 6 条）：作者误拖后“狂按撤回键无效”。
-             这里给一个真的撤回栈：移动搬回原目录、删除从回收站搬回。 -->
-        <button class="mini" :disabled="matBusy || !matUndo.length"
-                :title="matUndo.length ? ('撤回：' + matUndo[0].label + ' ' + matUndo[0].count + ' 个文件') : '暂无可撤回的操作'"
-                @click="matUndoLast">
-          ↶ 撤回上一步<span v-if="matUndo.length" class="meta">（{{ matUndo.length }}）</span>
-        </button>
-        <UiButton variant="primary"  @click="triggerReMerge">触发重归并</UiButton>
-        <UiButton  @click="loadMaterials">刷新</UiButton>
+        <div class="mat-head-actions">
+          <UiButton  @click="addMaterial">添加素材</UiButton>
+          <UiButton  @click="importTavern"
+                  title="导入酒馆（SillyTavern）角色卡 .png/.json 或世界书 .json，落成 materials/raw 的素材卡；同名不覆盖">导入酒馆资料</UiButton>
+          <UiButton  @click="newMaterialOpen = !newMaterialOpen">新建素材</UiButton>
+          <!-- 撤回（2026-11-05，试跑第 6 条）：作者误拖后“狂按撤回键无效”。
+               这里给一个真的撤回栈：移动搬回原目录、删除从回收站搬回。 -->
+          <button class="mini" :disabled="matBusy || !matUndo.length"
+                  :title="matUndo.length ? ('撤回：' + matUndo[0].label + ' ' + matUndo[0].count + ' 个文件') : '暂无可撤回的操作'"
+                  @click="matUndoLast">
+            ↶ 撤回上一步<span v-if="matUndo.length" class="meta">（{{ matUndo.length }}）</span>
+          </button>
+          <UiButton variant="primary"  @click="triggerReMerge">触发重归并</UiButton>
+          <UiButton  @click="loadMaterials">刷新</UiButton>
+        </div>
       </div>
 
       <!-- 索引与实物对账（2026-11-05）：素材目录里常混着 `00_大纲收束索引.md`、
@@ -9504,17 +9762,111 @@ onUnmounted(() => {
           目录: {{ materialDir }}
         </div>
 
+        <!-- 素材台账（P0，2026-12-27）：筛选 + 上次归并。判否只阻止再进归并；
+             未判的素材照常进，不强迫先逐条判一遍。 -->
+        <template v-if="materials.length">
+          <div class="mat-filters" role="group" aria-label="按素材状态筛选">
+            <button v-for="f in matFilters" :key="f.key" type="button"
+                    class="mat-filter" :class="{ on: matFilter === f.key }"
+                    :aria-pressed="matFilter === f.key"
+                    @click="matFilter = f.key">
+              {{ f.label }}<span class="meta">{{ f.count }}</span>
+            </button>
+            <span class="spacer"></span>
+            <input v-model="matQuery" class="text-input mat-query"
+                   placeholder="按文件名筛" aria-label="按文件名筛选素材" />
+          </div>
+          <div v-if="materialReceipt && materialReceipt.available" class="material-receipt">
+            <div class="material-receipt-head">
+              <b>上次归并</b>
+              <span class="pill" :class="materialReceipt.ok ? 'st-done' : 'st-failed'">
+                {{ materialReceipt.ok ? "完成" : "未完成" }}
+              </span>
+              <span class="meta">
+                {{ materialReceipt.generated_at || "时间未知" }} ·
+                <template v-if="materialReceipt.reused">{{ materialReceipt.reuse_reason || "素材无变化，未重跑" }}</template>
+                <template v-else>
+                  进模型 {{ (materialReceipt.counts || {}).pending || 0 }} 篇 · 零产出 {{ materialReceipt.zero_output || 0 }} 篇
+                  <template v-if="materialReceipt.incremental"> · 旧篇 {{ (materialReceipt.counts || {}).incremental || 0 }} 篇未重读</template>
+                </template>
+              </span>
+              <span v-if="materialReceipt.incremental" class="pill st-done"
+                    title="这次只读新增素材；已并入的旧素材不重读">增量</span>
+              <span v-if="(materialReceipt.batches || 0) > 1" class="pill st-pending"
+                    title="内联输入按批拆分，累计稿逐批续写">分 {{ materialReceipt.batches }} 批</span>
+              <span class="spacer"></span>
+              <UiButton @click="materialReceiptOpen = !materialReceiptOpen">
+                {{ materialReceiptOpen ? "收起" : "看明细" }}
+              </UiButton>
+            </div>
+            <div v-if="!materialReceipt.ok" class="meta" style="color:var(--bad); margin-top: 4px;">
+              上次未完成：{{ materialReceipt.error || "原因没记下来" }}
+            </div>
+            <div v-if="materialReceiptOpen" class="material-scan-body">
+              <div v-if="materialReceipt.reused" class="meta">
+                {{ materialReceipt.reuse_reason || "素材没有变化，这一轮没有重跑归并。" }}
+              </div>
+              <div v-if="materialReceipt.rejected_still_referenced" class="meta"
+                   style="color: var(--warn); margin-bottom: 4px;">
+                有 {{ materialReceipt.rejected_still_referenced }} 篇已否决素材仍在设定集里被引用（否决只阻止再进归并，已有条目不会自动删除）。
+              </div>
+              <div v-if="(materialReceipt.skipped || []).length">
+                <b>没进模型的</b>
+                <div v-for="s in materialReceipt.skipped" :key="s.status + ':' + s.name"
+                     class="meta" style="margin-top: 2px;">
+                  · {{ s.name }} —— {{ matReceiptStatusLabel(s.status) }}{{ s.reason ? "：" + s.reason : "" }}
+                </div>
+              </div>
+              <div v-else class="meta">这一轮所有候选素材都进了模型。</div>
+              <div v-if="(materialReceipt.untraced_entries || 0) > 0" class="meta" style="margin-top: 4px;">
+                设定集里有 {{ materialReceipt.untraced_entries }} 条没有可追溯的素材出处。
+              </div>
+            </div>
+          </div>
+          <div v-else class="meta" style="margin-bottom: 10px; line-height: 1.7;">
+            还没有素材归并记录；跑过一次阶段 1 后，这里会写清谁进了模型、谁没进。
+          </div>
+          <div class="mat-ai">
+            <UiButton :disabled="matScreenBusy"
+                      title="按素材量分批调用模型；只列候选，不自动改判定"
+                      @click="runMaterialScreen">
+              {{ matScreenBusy ? "初筛中…" : "AI 初筛素材" }}
+            </UiButton>
+            <template v-if="materialScreen && materialScreen.available">
+              <span class="meta">
+                上次初筛 {{ materialScreen.generated_at || "时间未知" }} ·
+                扫了 {{ matScreenCounts.screened || 0 }} 篇 / {{ matScreenCounts.batches || 0 }} 批 ·
+                冲突候选 {{ matScreenCounts.conflicts || 0 }} 处 ·
+                疑似噪音 {{ matScreenCounts.noise || 0 }} 篇
+              </span>
+              <button v-if="matScreenCounts.conflicts" type="button" class="mini"
+                      @click="openSettingConflicts">去设定页裁决</button>
+              <span v-if="matScreenCounts.oversize_skipped" class="meta"
+                    style="color: var(--warn);">
+                另有 {{ matScreenCounts.oversize_skipped }} 篇太大没扫
+              </span>
+            </template>
+            <span v-else-if="materialScreen && materialScreen.error"
+                  class="meta" style="color: var(--bad);">
+              初筛报告读不出来：{{ materialScreen.error }}
+            </span>
+            <span v-else class="meta">
+              先用 AI 看一遍素材：只列冲突和疑似噪音候选，不自动改判定；素材改过请重扫。
+            </span>
+          </div>
+        </template>
+
       <!-- 新建素材表单 -->
       <div v-if="newMaterialOpen" style="margin-bottom: 16px; padding: 12px; border: 1px solid var(--border); border-radius: 8px;">
         <h4>新建素材</h4>
         <div class="art-row" style="margin: 8px 0;">
           <span class="art-label">文件名</span>
-          <input v-model="newMaterialName" class="text-input" placeholder="如：新角色_角色卡.md" />
+          <input v-model="newMaterialName" class="text-input" placeholder="如：新角色_角色卡.md（可写 分类/文件名.md）" />
         </div>
         <textarea class="prompt-text" style="min-height: 120px;" v-model="newMaterialContent"
                   spellcheck="false" placeholder="素材正文（Markdown / 纯文本）"></textarea>
         <div class="provider-row" style="margin-top: 6px;">
-          <span class="meta">须以 .md 或 .txt 结尾</span>
+          <span class="meta">须以 .md / .txt / .markdown 结尾</span>
           <span class="spacer"></span>
           <UiButton  @click="newMaterialOpen = false">取消</UiButton>
           <UiButton variant="primary"  @click="createMaterial">创建</UiButton>
@@ -9551,46 +9903,75 @@ onUnmounted(() => {
       </div>
       <!-- 批量操作条（2026-11-05）：选中才有，写明“会搬去哪”，不再拖完才知道扔错 -->
       <div v-if="matSel.length" class="mat-batch">
-        <b>已选 {{ matSel.length }} 个</b>
-        <span class="meta">点选 / Ctrl 加选 / Shift 连选</span>
-        <span class="spacer"></span>
-        <UiButton  :disabled="matBusy" @click="matMove('scraps')"
-                title="搬到 materials/original_scraps/（碎片：自由命名、私人数据）">→ 移到碎片（只存档）</UiButton>
-        <UiButton  :disabled="matBusy" @click="matMove('cards')"
-                title="搬到 materials/raw/（素材：阶段 1 整理素材时会被读）">→ 移到素材（阶段 1 会读）</UiButton>
-        <UiButton variant="danger-ghost"  :disabled="matBusy" @click="matDeleteBatch"
-                :title="matConfirmDelete ? '再点一次确认删除（进回收站，可撤回）' : '第一次点是选中确认，再点一次才真删'">{{ matConfirmDelete ? "确认删除（可撤回）" : "删除" }}</UiButton>
-        <UiButton  :disabled="matBusy" @click="matClearSel">取消选择</UiButton>
+        <div class="mat-batch-row">
+          <b>已选 {{ matSel.length }} 个</b>
+          <span class="meta">点选 / Ctrl 加选 / Shift 连选</span>
+          <span class="spacer"></span>
+          <UiButton  :disabled="matBusy" @click="matMove('scraps')"
+                  title="搬到 materials/original_scraps/（碎片：自由命名、私人数据）">→ 移到碎片（只存档）</UiButton>
+          <UiButton  :disabled="matBusy" @click="matMove('cards')"
+                  title="搬到 materials/raw/（素材：阶段 1 整理素材时会被读）">→ 移到素材（阶段 1 会读）</UiButton>
+          <UiButton variant="danger-ghost"  :disabled="matBusy" @click="matDeleteBatch"
+                  :title="matConfirmDelete ? '再点一次确认删除（进回收站，可撤回）' : '第一次点是选中确认，再点一次才真删'">{{ matConfirmDelete ? "确认删除（可撤回）" : "删除" }}</UiButton>
+          <UiButton  :disabled="matBusy" @click="matClearSel">取消选择</UiButton>
+        </div>
+        <div class="mat-batch-decide">
+          <span class="meta">判定（只记在素材上；否决的不会再进归并）</span>
+          <input v-model="matDecisionReason" class="text-input"
+                 placeholder="理由（否决必填）" aria-label="素材判定理由" />
+          <UiButton :disabled="matBusy" @click="matDecide('adopt')">标为采用</UiButton>
+          <UiButton :disabled="matBusy" @click="matDecide('uncertain')">标为存疑</UiButton>
+          <UiButton variant="danger-ghost" :disabled="matBusy" @click="matDecide('reject')">否决所选</UiButton>
+          <UiButton :disabled="matBusy" @click="matDecide('clear')">清除判定</UiButton>
+        </div>
       </div>
 
-      <table v-if="materials.length" class="cost-table">
+      <div v-if="materials.length && !matFiltered.length" class="empty">
+        没有符合当前筛选的素材。把上面的筛选改回“全部”，或清空文件名搜索。
+      </div>
+
+      <table v-if="matFiltered.length" class="cost-table mat-table">
         <thead>
           <tr>
             <th style="width: 28px;">
-              <input type="checkbox" :checked="matSel.length === materials.length && materials.length > 0"
-                     title="全选" @change="matSel.length === materials.length ? matClearSel() : matSelectAll()" />
+              <input type="checkbox"
+                     :checked="matFiltered.length > 0 && matFiltered.every((m) => matIsSel(m.name))"
+                     title="全选当前筛选结果" @change="matToggleAllVisible" />
             </th>
-            <th>名称</th><th>类型</th><th>大小</th><th>修改时间</th><th>操作</th>
+            <th>名称</th><th>判定</th><th>上次归并</th><th>操作</th>
           </tr>
         </thead>
         <tbody>
-          <tr v-for="(m, idx) in materials" :key="m.name"
+          <tr v-for="(m, idx) in matFiltered" :key="m.name"
               class="mat-row" :class="{ 'is-sel': matIsSel(m.name) }"
               @click="matRowClick(m, idx, $event)">
             <td>
               <input type="checkbox" :checked="matIsSel(m.name)"
                      @click.stop="matRowClick(m, idx, $event)" />
             </td>
-            <td><span style="margin-right: 6px;">{{ materialIcon(m) }}</span>{{ m.name }}</td>
-            <td>{{ materialKindLabel(m) }}{{ m.ext }}</td>
-            <td>{{ fmtBytes(m.size) }}</td>
-            <td>{{ m.modified }}</td>
             <td>
-              <UiButton v-if="m.kind === 'text'"  @click.stop="openMaterialEdit(m.name)">编辑</UiButton>
-              <UiButton  @click.stop="openEntryDiscuss('materials', m.name, '素材')"
+              <div class="mat-name">
+                <span><span style="margin-right: 6px;">{{ materialIcon(m) }}</span>{{ m.name }}</span>
+                <span class="meta">{{ materialKindLabel(m) }}{{ m.ext }} · {{ fmtBytes(m.size) }} · {{ m.modified }}</span>
+              </div>
+            </td>
+            <td>
+              <div class="mat-state-cell">
+                <span class="pill" :class="matStateClass(m)" :title="matStateTitle(m)">{{ matStateLabel(m) }}</span>
+                <span v-if="m.conflict_count" class="pill st-warn"
+                      title="机器裁不了的分歧，去“设定 → 素材裁决”裁">冲突 {{ m.conflict_count }}</span>
+                <span v-if="matNoiseFor(m)" class="pill st-warn" :title="matNoiseTitle(m)">AI 疑似噪音</span>
+              </div>
+            </td>
+            <td>
+              <span class="pill" :class="matReceiptClass(m)" :title="matReceiptTitle(m)">{{ matReceiptText(m) }}</span>
+            </td>
+            <td>
+              <UiButton v-if="m.editable !== false && m.kind === 'text'" @click.stop="openMaterialEdit(m.name)">编辑</UiButton>
+              <UiButton @click.stop="openEntryDiscuss('materials', m.name, '素材')"
                       title="对这份素材开讨论：结论先单独存着（不会自动进提示词）">讨论</UiButton>
-              <UiButton  @click.stop="openArtifact('materials/raw/' + m.name)">打开</UiButton>
-              <UiButton variant="danger-ghost"  @click.stop="deleteMaterial(m.name, idx)">删除</UiButton>
+              <UiButton @click.stop="openArtifact('materials/raw/' + m.name)">打开</UiButton>
+              <UiButton variant="danger-ghost" @click.stop="deleteMaterial(m.name, idx)">删除</UiButton>
             </td>
           </tr>
         </tbody>

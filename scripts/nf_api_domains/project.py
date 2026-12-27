@@ -2225,6 +2225,7 @@ _AGENT_PATH_NOTES = {
     "/plan/drop": "规划拍板四态 —— 同上",
     "/plan/revive": "规划拍板四态 —— 同上",
     "/chapters/paragraph/apply": "采用段落候选 —— 会把候选写进正文，这一版进不进书归作者",
+    "/materials/decision": "素材判定 —— 采用/否决决定它进不进下一轮素材归并，判否归作者",
 }
 
 

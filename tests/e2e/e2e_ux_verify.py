@@ -2804,14 +2804,91 @@ def test_materials_tab(browser):
         page.wait_for_timeout(300)
         body = page.locator(".material-scan").inner_text()
         check("说明写成“不要求模板格式”", "不要求模板格式" in body, body[:240])
-        check("计数与清单一致（会读 2 / 跳过 1）",
-              "会读 2 篇" in body and "跳过 1 篇" in body, body[:240])
+        check("计数与清单一致（会读 2 / 跳过 2）",
+              "会读 2 篇" in body and "跳过 2 篇" in body, body[:240])
         check("清单列出文件名与跳过原因",
               "角色卡_阿岚.md" in body and "README.md" in body
-              and "元文件" in body, body[:300])
+              and "元文件" in body and "旧设定_废弃.md" in body
+              and "作者已判否" in body, body[:300])
         check("素材页没有把“结构化卡片”这种内部词摆在按钮上",
               page.locator("nav.tabs button", has_text="结构化卡片").count() == 0)
         shot(page, "materials_scan")
+        # 表格本体（改前/改后同一视口、同一 mock 数据）。在页内滚动，不整页拉伸。
+        page.locator("table.cost-table").first.scroll_into_view_if_needed()
+        page.wait_for_timeout(250)
+        shot(page, "materials_table")
+
+        # ---- 素材台账（P0，2026-12-27）：筛选 / 上次归并 / 状态列 ----
+        check("素材页出现“上次归并”摘要",
+              page.locator(".material-receipt").count() >= 1
+              and "进模型 1 篇" in page.locator(".material-receipt").first.inner_text(),
+              page.locator(".material-receipt").count())
+        p2_rcpt = page.locator(".material-receipt").first.inner_text()
+        check("P2 回执摘要显示增量 / 分 2 批 / 旧篇未重读",
+              "增量" in p2_rcpt and "分 2 批" in p2_rcpt
+              and "旧篇 1 篇未重读" in p2_rcpt, p2_rcpt[:260])
+        check("状态筛选条齐全（含未进设定集/未进模型）",
+              page.locator(".mat-filter").count() >= 9
+              and "未进设定集" in page.locator(".mat-filters").inner_text()
+              and "未进模型" in page.locator(".mat-filters").inner_text(),
+              page.locator(".mat-filter").count())
+        ai_text = page.locator(".mat-ai").first.inner_text()
+        check("素材页有 AI 初筛入口与上次结果",
+              "AI 初筛素材" in ai_text and "冲突候选 1 处" in ai_text
+              and "疑似噪音 1 篇" in ai_text, ai_text[:240])
+        check("状态筛选条含 AI 疑似噪音（P1）",
+              "AI 疑似噪音" in page.locator(".mat-filters").inner_text()
+              and page.locator(".mat-filter").count() >= 10,
+              page.locator(".mat-filters").inner_text()[:240])
+        noise_row = page.locator("table.mat-table tbody tr", has_text="场景_渡口.md").first
+        check("场景_渡口行带 AI 疑似噪音标记",
+              "AI 疑似噪音" in noise_row.inner_text(), noise_row.inner_text()[:200])
+        table_text = page.locator("table.mat-table").inner_text()
+        check("素材表有“判定 / 上次归并”两列",
+              "判定" in table_text and "上次归并" in table_text, table_text[:200])
+        check("四个状态都展示出来",
+              all(x in table_text for x in ("采用", "存疑", "否决", "未判")),
+              table_text[:300])
+        older_row = page.locator("table.mat-table tbody tr",
+                                 has_text="角色卡_阿岚.md").first
+        check("P2 旧素材行显示“已并入上一轮（增量）”",
+              "已并入上一轮（增量）" in older_row.inner_text(),
+              older_row.inner_text()[:200])
+        page.locator(".mat-filter", has_text="未进设定集").first.click()
+        page.wait_for_timeout(200)
+        rows = page.locator("table.mat-table tbody tr")
+        check("筛选“未进设定集”只剩 1 条", rows.count() == 1, rows.count())
+        filtered = page.locator("table.mat-table").inner_text()
+        check("筛出的是零产出那条（场景_渡口）",
+              "场景_渡口.md" in filtered and "角色卡_阿岚.md" not in filtered,
+              filtered[:200])
+        page.locator(".mat-filter", has_text="全部").first.click()
+        page.wait_for_timeout(200)
+        page.locator(".mat-filter", has_text="AI 疑似噪音").first.click()
+        page.wait_for_timeout(200)
+        airows = page.locator("table.mat-table tbody tr")
+        check("筛选“AI 疑似噪音”只剩 1 条", airows.count() == 1, airows.count())
+        ai_filtered = page.locator("table.mat-table").inner_text()
+        check("筛出的是 AI 标了噪音的那条（场景_渡口）",
+              "场景_渡口.md" in ai_filtered and "角色卡_阿岚.md" not in ai_filtered,
+              ai_filtered[:200])
+        page.locator(".mat-filter", has_text="全部").first.click()
+        page.wait_for_timeout(200)
+        page.locator("table.mat-table tbody tr .mat-name").first.click()
+        page.wait_for_timeout(200)
+        check("选中后出现批量判定入口", page.locator(".mat-batch-decide").count() == 1)
+        check("判定留了理由输入框（否决没理由会被后端拒）",
+              page.locator(".mat-batch-decide input").count() == 1)
+        page.locator(".mat-batch button", has_text="取消选择").click()
+        page.wait_for_timeout(150)
+        page.set_viewport_size({"width": 980, "height": 800})
+        page.wait_for_timeout(250)
+        page.locator(".mat-filters").scroll_into_view_if_needed()
+        page.wait_for_timeout(200)
+        check("980 宽素材页无横向溢出",
+              page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 2"))
+        shot(page, "materials_980")
+        page.set_viewport_size({"width": 1440, "height": 940})
         mine = [x for x in bad if "/materials/scan" in x]
         check("素材页 /materials/scan 没有 4xx/5xx", not mine, mine[:3])
     finally:

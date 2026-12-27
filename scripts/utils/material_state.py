@@ -121,9 +121,19 @@ def collect_cards(materials_dir=None):
     if not d.is_dir():
         return []
     out = []
-    for f in sorted(d.glob("*.md")):
+    # P0（2026-12-27）：素材可能按子目录分类。递归扫，但跳过 `_` / `.` 开头的
+    # 子目录（备份/隐藏）—— 与 stage1 `utils.meta_detect.iter_material_files`
+    # 的目录边界一致。`file` 记**相对路径**，冲突清单才分得清同名文件。
+    for f in sorted(d.rglob("*.md")):
+        try:
+            rel = f.relative_to(d)
+        except ValueError:
+            continue
+        if any(part.startswith(("_", ".")) for part in rel.parts[:-1]):
+            continue
         c = parse_card(f)
         if c:
+            c["file"] = rel.as_posix()
             out.append(c)
     return out
 
@@ -791,14 +801,29 @@ def _prev_conflicts_subsection(prev_audit):
     return lines
 
 
-def status_context_section(tombstone_path=None, audit_path=None):
-    """归并提示词的**唯一**状态小节：墓碑（不得复活）+ 上一轮待裁决分歧（继承）。
+def _author_decisions_subsection(root="."):
+    """作者在素材裁决面板拍过的板 → 下一轮归并必须按它办。"""
+    try:
+        from utils.manual_conflicts import prompt_section
+        return prompt_section(root)
+    except Exception as e:                                    # noqa: BLE001
+        print("[material_state] WARN 已裁决清单读取失败（本轮不带入）：" + str(e)[:140])
+        return []
 
-    无墓碑也无历史 → 返回空串（不往提示词里塞空标题）。
+
+def status_context_section(tombstone_path=None, audit_path=None, manual_root=None):
+    """归并提示词的**唯一**状态小节：墓碑（不得复活）+ 上一轮待裁决分歧（继承）
+    + 作者已裁决的说法。
+
+    `manual_root` 只在调用方明确给出时才读 `decision_ledger.json`（生产入口
+    `build_setting_task` 传 `.`；单测传显式路径，避免读到用户工作区的账本）。
+    无墓碑、无历史、无裁决 → 返回空串（不往提示词里塞空标题）。
     """
     lines = _tombstones_subsection(tombstone_path)
     prev = load_audit(audit_path)
     lines += _prev_conflicts_subsection(prev)
+    if manual_root is not None:
+        lines += _author_decisions_subsection(manual_root)
     if not lines:
         return ""
     head = ["## 素材状态（由系统确定性维护，必须遵守）", ""]

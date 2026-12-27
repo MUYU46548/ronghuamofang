@@ -52,6 +52,7 @@ AGENT_WHY = {
     "/plan/write": "规划拍板四态 —— 同上",
     "/plan/drop": "规划拍板四态 —— 同上",
     "/plan/revive": "规划拍板四态 —— 同上",
+    "/materials/decision": "素材判定 —— 采用/否决决定它进不进下一轮素材归并，判否归作者",
 }
 
 
@@ -998,6 +999,7 @@ class Handler(BaseHTTPRequestHandler):
                     {"id": "B1", "source": "manual", "name": "糜生", "field": "年龄",
                      "severity": "review", "question": "糜生多大？", "current": "四十七岁",
                      "suggestion": "四十七。正文那句话带场景。",
+                     "origin": "ai-screen",
                      "values": [
                          {"value": "四十七岁", "file": "白鹭线设定2.md", "excerpt": "四十七岁"},
                          {"value": "42 岁", "file": "角色名册_草.md", "excerpt": "42 岁"},
@@ -1523,26 +1525,130 @@ class Handler(BaseHTTPRequestHandler):
             # 2026-11-28：清单与 /materials/scan 必须说同一件事 —— 原来这里 items 为空、
             # scan 却说“会读 2 篇”，截图一放出来就是“0 个素材 / 会读 2 篇”自相矛盾
             # （作者刚为“界面必改”驳回，别让验收证据本身先打架）。
-            return self._send(200, {"count": 3, "dir": "materials/raw", "items": [
-                {"name": "角色卡_阿岚.md", "size": 2048, "modified": "2026-01-01 00:00:00",
-                 "kind": "text", "ext": ".md"},
-                {"name": "场景_渡口.md", "size": 1024, "modified": "2026-01-01 00:00:00",
-                 "kind": "text", "ext": ".md"},
-                {"name": "README.md", "size": 256, "modified": "2026-01-01 00:00:00",
-                 "kind": "text", "ext": ".md"},
-            ]})
+            # 2026-12-27（素材台账 P0）：四个状态各一条 + 回执（零产出 / 已否决
+            # 仍在设定集引用）。界面截图要能看见“状态列、筛选、上次归并”。
+            items = [
+                {"name": "角色卡_阿岚.md", "size": 2048,
+                 "modified": "2026-01-01 00:00:00", "kind": "text", "ext": ".md",
+                 "sha256": "a" * 64, "editable": True,
+                 "state": "adopted", "state_label": "采用",
+                 "state_reason": "作者定稿，保留", "state_at": "2026-01-01T00:00:00",
+                 "state_history": 1, "conflict_count": 0,
+                "receipt": {"status": "incremental",
+                            "reason": "已在上一轮并入（增量，不重读原文）",
+                            "in_model": False,
+                            "reused": False, "entries": 2,
+                            "samples": ["characters: 阿岚"],
+                            "zero_output": False}},
+                {"name": "场景_渡口.md", "size": 1024,
+                 "modified": "2026-01-01 00:00:00", "kind": "text", "ext": ".md",
+                 "sha256": "b" * 64, "editable": True,
+                 "state": "uncertain", "state_label": "存疑",
+                 "state_reason": "与后文说法待核", "state_at": "2026-01-01T00:00:00",
+                 "state_history": 1, "conflict_count": 1,
+                 "receipt": {"status": "pending", "reason": "", "in_model": True,
+                             "reused": False, "entries": 0, "samples": [],
+                             "zero_output": True}},
+                {"name": "旧设定_废弃.md", "size": 512,
+                 "modified": "2026-01-01 00:00:00", "kind": "text", "ext": ".md",
+                 "sha256": "c" * 64, "editable": True,
+                 "state": "rejected", "state_label": "否决",
+                 "state_reason": "与正典冲突，不用", "state_at": "2026-01-01T00:00:00",
+                 "state_history": 2, "conflict_count": 0,
+                 "receipt": {"status": "rejected",
+                             "reason": "作者已否决：与正典冲突，不用",
+                             "in_model": False, "reused": False, "entries": 1,
+                             "samples": ["characters: 旧名"], "zero_output": False}},
+                {"name": "README.md", "size": 256,
+                 "modified": "2026-01-01 00:00:00", "kind": "text", "ext": ".md",
+                 "sha256": "d" * 64, "editable": True,
+                 "state": "undecided", "state_label": "未判",
+                 "state_reason": "", "state_at": "", "state_history": 0,
+                 "conflict_count": 0,
+                 "receipt": {"status": "meta",
+                             "reason": "元文件（登记 / 说明 / 索引类，不参与归并）",
+                             "in_model": False, "reused": False, "entries": 0,
+                             "samples": [], "zero_output": False}},
+            ]
+            return self._send(200, {
+                "count": 4, "dir": "materials/raw", "items": items,
+                "ledger": {
+                    "states": {"undecided": 1, "adopted": 1, "uncertain": 1,
+                               "rejected": 1},
+                    "updated_at": "2026-01-01T00:00:00",
+                },
+                "receipt": {
+                    "available": True, "ok": True, "error": "", "reused": False,
+                    "mode": "incremental", "incremental": True,
+                    "batches": 2, "reuse_reason": "",
+                    "generated_at": "2026-01-01 00:00:00",
+                    "updated_at": "2026-01-01 00:00:00", "run_id": "mock",
+                    "counts": {"total": 4, "pending": 1, "incremental": 1,
+                               "rejected": 1, "meta": 1},
+                    "output_available": True, "zero_output": 1,
+                    "rejected_still_referenced": 1, "untraced_entries": 1,
+                    "skipped": [
+                        {"name": "角色卡_阿岚.md", "status": "incremental",
+                         "reason": "已在上一轮并入（增量，不重读原文）"},
+                        {"name": "README.md", "status": "meta",
+                         "reason": "元文件（登记 / 说明 / 索引类，不参与归并）"},
+                        {"name": "旧设定_废弃.md", "status": "rejected",
+                         "reason": "作者已否决：与正典冲突，不用"},
+                    ],
+                    "skipped_total": 3,
+                },
+            })
         if p == "/materials/scan":
             # 阶段 1 读入预览（2026-11-27）：界面不该让用户猜“我这篇算不算卡片”。
             return self._send(200, {
                 "ok": True, "dir": "materials/raw",
                 "read_count": 2,
                 "read": ["角色卡_阿岚.md", "场景_渡口.md"],
-                "skip_count": 1,
-                "skipped": [{"name": "README.md",
-                             "reason": "元文件（登记 / 说明 / 索引类，不参与归并）"}],
+                "skip_count": 2,
+                "skipped": [
+                    {"name": "README.md",
+                     "reason": "元文件（登记 / 说明 / 索引类，不参与归并）"},
+                    {"name": "旧设定_废弃.md",
+                     "reason": "作者已判否（不进阶段 1）"},
+                ],
                 "warnings": [],
                 "hint": ("阶段 1 只读这里列出的 .md / .txt / .markdown / .docx，"
                          "不要求模板格式；原始碎片不会直接进归并。"),
+            })
+        if p == "/materials/screen":
+            # P1（2026-12-27）：AI 初筛展示用。只读候选：冲突进了设定页待裁，
+            # 噪音挂在“场景_渡口”（存疑）上，给界面一个可见的“AI 疑似噪音”筛选。
+            return self._send(200, {
+                "ok": True, "available": True,
+                "generated_at": "2026-01-01 00:00:00",
+                "counts": {"materials": 2, "screened": 2, "batches": 1,
+                           "conflicts": 1, "noise": 1, "queued_conflicts": 1,
+                           "dropped": 0, "over_limit": 0, "oversize_skipped": 0,
+                           "rejected": 1, "meta": 1, "unsupported": 0, "failed": 0},
+                "conflicts": [{
+                    "id": "ai-mock-1", "name": "渡口", "field": "船靠岸的时辰",
+                    "question": "渡口的船每天什么时候靠岸？",
+                    "values": [
+                        {"value": "酉时", "file": "角色卡_阿岚.md",
+                         "excerpt": "渡口的船每天酉时靠岸。"},
+                        {"value": "卯时", "file": "场景_渡口.md",
+                         "excerpt": "渡口的船每天卯时靠岸。"}],
+                    "suggestion": "偏向酉时", "reason": "两份素材说法不同",
+                    "batch": 1}],
+                "noise": [{
+                    "sha256": "b" * 64, "rel": "场景_渡口.md",
+                    "reason": "只有一句场景描述，缺少能推进故事的设定",
+                    "quote": "渡口在傍晚起雾。", "batch": 1}],
+                "batches": [{"index": 1,
+                             "files": ["角色卡_阿岚.md", "场景_渡口.md"],
+                             "chars": 3072, "conflicts": 1, "noise": 1}],
+                "skipped": [],
+                "scope": {"materials": [
+                    {"rel": "角色卡_阿岚.md", "sha256": "a" * 64, "words": 900},
+                    {"rel": "场景_渡口.md", "sha256": "b" * 64, "words": 400}],
+                    "rejected": ["旧设定_废弃.md"]},
+                "tokens": {"input": 2000, "output": 300},
+                "cost_yuan": 0,
             })
         if p == "/materials/reconcile":
             # 素材页顶部横幅的数据源（零 token 对账）。mock 环境没有登记表 →

@@ -121,6 +121,7 @@ def as_conflicts(root) -> list:
             "current": str(c.get("current") or ""),
             "values": vals,
             "decided": c.get("decided") if isinstance(c.get("decided"), dict) else None,
+            "origin": str(c.get("origin") or ""),
         })
     return out
 
@@ -139,6 +140,57 @@ def ledger_latest(root) -> dict:
         if isinstance(e, dict) and e.get("id"):
             latest[str(e["id"])] = e
     return latest
+
+
+def prompt_section(root=".", limit: int = 40) -> list:
+    """把作者已裁决的说法渲染成归并提示词小节。
+
+    为什么：`resolve()` 只记账，不重建设定集。下一轮归并如果不带这些裁决，
+    模型会照着素材里的旧说法再写一遍，作者刚拍完的板等于没拍。
+    边界：这是**给模型的约束**，不是确定性写回；设定集里的值仍要重跑归并才会变。
+    """
+    latest = ledger_latest(root)
+    if not latest:
+        return []
+    entries = sorted(latest.values(), key=lambda e: str(e.get("at") or ""))
+    total = len(entries)
+    entries = entries[-max(1, int(limit)):]
+    lines = [
+        "### 作者已裁决的说法（优先于素材里的候选，不得自行推翻）", "",
+        "以下字段作者已经拍板。归并时按裁决办；没有新的强证据，不要改回另一种说法。",
+        "裁决说“都不采用”的，不得从别的素材再拼一个值填回去；确有新证据才可在 "
+        "`merge_note` 里记下分歧、保留双方。", "",
+    ]
+    for e in entries:
+        name = str(e.get("name") or "（未命名）")
+        field = str(e.get("field") or "（未写字段）")
+        chosen = str(e.get("chosen") or "")
+        reason = str(e.get("reason") or "").strip()
+        if chosen == REJECT:
+            verdict = "这些说法都不采用（不要自己另编一个填上）"
+        elif chosen == KEEP:
+            verdict = "保持设定集现状（不要按候选改）"
+        else:
+            verdict = f"采用“{chosen}”"
+        vals = []
+        for v in e.get("values") or []:
+            raw = v.get("value") if isinstance(v, dict) else v
+            raw = str(raw or "").strip()
+            if raw:
+                vals.append(raw[:80])
+        tail = ""
+        if vals:
+            tail = "；原候选：" + " ｜ ".join(vals[:4])
+        if len(vals) > 4:
+            tail += f" 等 {len(vals)} 个"
+        lines.append(f"- 《{name}》· {field}：{verdict}"
+                     + (f"；理由：{reason[:160]}" if reason else "")
+                     + tail)
+    if total > len(entries):
+        lines.append(f"（另有 {total - len(entries)} 条较早裁决未列出；"
+                     f"全量见 {ledger_path(root).as_posix()}）")
+    lines.append("")
+    return lines
 
 
 def resolve(root, cid: str, chosen: str, reason: str) -> tuple:
@@ -184,4 +236,5 @@ def resolve(root, cid: str, chosen: str, reason: str) -> tuple:
     save(root, data)
     return True, {"ok": True, "entry": entry,
                   "stats": stats(root),
-                  "note": "已记账。设定集里的值没有自动改 —— 要不要跟着改，是下一步的事。"}
+                  "note": "已记账。下一轮素材归并的提示词会带上这条裁决；设定集里的值"
+                          "没有自动改 —— 要让裁决落到设定集，到素材页点“触发重归并”。"}

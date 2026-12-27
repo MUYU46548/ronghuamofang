@@ -661,7 +661,42 @@ class FakeClient:
         # 所以这里**从消息里抄一句正文**当引文（正文用固定标记包着）。
         # 抄不到正文（这一章还没写）就走 outline 类证据 —— 与真客户端的
         # “没有正文时不许引原文”同一口径。
-        if ("## 固定章节版本" in blob and "## 作者勾选的对照资料" in blob
+        if ("## 本批素材" in blob and "素材初筛助手" in blob
+                and '"conflicts"' in blob and '"noise"' in blob):
+            # 素材 AI 初筛（P1，2026-12-27）：从提示词里真实抽文件标签与首句，
+            # 让“引文必须命中原文”的校验在离线下也有正例走通。
+            files = re.findall(
+                r"<<<素材开始：(.*?)>>>\n(.*?)\n<<<素材结束：\1>>>", blob, re.S)
+            conflicts = []
+            if len(files) >= 2:
+                f1, t1 = files[0]
+                f2, t2 = files[1]
+                q1 = next((s.strip() for s in t1.splitlines() if s.strip()), "")
+                q2 = next((s.strip() for s in t2.splitlines() if s.strip()), "")
+                if q1 and q2 and q1 != q2:
+                    conflicts.append({
+                        "name": "（假客户端）候选",
+                        "field": "说法",
+                        "question": "这两份素材的同一件事说法不同，作者要选哪一版？",
+                        "values": [
+                            {"value": q1[:30], "file": f1, "quote": q1},
+                            {"value": q2[:30], "file": f2, "quote": q2},
+                        ],
+                        "suggestion": "（假客户端）仅供参考",
+                        "reason": "（假客户端）从两份文件各抄了首句",
+                    })
+            noise = []
+            if files:
+                f1, t1 = files[0]
+                q1 = next((s.strip() for s in t1.splitlines() if s.strip()), "")
+                if q1:
+                    noise.append({
+                        "file": f1,
+                        "reason": "（假客户端）首句不足以当设定",
+                        "quote": q1,
+                    })
+            payload = {"conflicts": conflicts, "noise": noise}
+        elif ("## 固定章节版本" in blob and "## 作者勾选的对照资料" in blob
                 and "== 本章正文开始 ==" in blob):
             # 章后检查（2026-12-23 卡 4 接线）：从提示词里抄勾选资料的编号与正文首句，
             # 每类有勾选就返回 1 条疑点（引文逐字命中、start 对得上），供 HTTP/e2e 离线验。

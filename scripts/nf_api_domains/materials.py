@@ -29,9 +29,126 @@ def handle_materials_list(h):
     try:
         from utils.materials_manager import MaterialsManager
         mm = MaterialsManager(api.ROOT / "materials" / "raw")
-        return 200, mm.list_materials()
+        data = mm.list_materials()
+        # P0（2026-12-27）：把作者判定（台账）、上次归并回执、待裁决冲突
+        # 与文件行合并成一张表。只读；不写台账、不写素材。
+        from utils import material_ledger as ml
+        meta = ml.annotate_rows(api.ROOT, data.get("items") or [])
+        data["items"] = meta["items"]
+        data["ledger"] = meta["ledger"]
+        data["receipt"] = meta["receipt"]
+        return 200, data
     except Exception as e:                                  # noqa: BLE001
         return 500, {"error": type(e).__name__ + ": " + str(e)[:200]}
+
+
+def handle_materials_receipt(h):
+    """GET /materials/receipt → 上一轮阶段 1 进料回执（只读）。
+
+    `/materials/list` 已经带精简摘要；这里给全量（含 coverage/items），供
+    CLI/Agent/界面展开查看。没有回执 = available:false，不冒充"一切正常"。
+    """
+    try:
+        from utils import material_ledger as ml
+        r = ml.load_receipt(api.ROOT)
+        if not r:
+            return 200, {"ok": True, "available": False,
+                         "hint": "还没有阶段 1 的进料回执（跑过一次素材归并后才有）"}
+        return 200, {"ok": True, "available": True, "receipt": r,
+                     "summary": ml.receipt_summary(r)}
+    except Exception as e:                                  # noqa: BLE001
+        return 500, {"ok": False, "error": type(e).__name__ + ": " + str(e)[:200]}
+
+
+def handle_materials_decision(h, body):
+    """POST /materials/decision → 作者批量判定素材（GUI-only）。
+
+    body: `{hashes:[sha256,...], action:"adopt"|"uncertain"|"reject"|"clear",
+           reason:"...", names:{sha256: 文件名}}`
+
+    为什么 GUI-only：一条素材要不要用 = 作者的创作决定，与审批同族。外部 Agent
+    可以读 `/materials/list` 与 `/materials/receipt`，不能替作者签字。
+    """
+    from nf_api_domains.project import _gui_only
+    guard = _gui_only(h, "素材判定")
+    if guard:
+        return guard
+    body = body if isinstance(body, dict) else {}
+    try:
+        from utils import material_ledger as ml
+        res = ml.decide(api.ROOT, body.get("hashes"), body.get("action"),
+                        reason=body.get("reason") or "",
+                        names=body.get("names") if isinstance(body.get("names"), dict) else {})
+        if not res.get("ok"):
+            return 400, res
+        return 200, res
+    except Exception as e:                                  # noqa: BLE001
+        return 500, {"ok": False, "error": type(e).__name__ + ": " + str(e)[:200]}
+
+
+def handle_materials_screen(h):
+    """GET /materials/screen → 上一次 AI 初筛报告（只读）。
+
+    没有报告就 `available:false`；文件损坏也 `available:false` 但带 `error`，
+    不把损坏冒充"还没扫过"。
+    """
+    try:
+        from utils import material_screen as ms
+        p = ms.screen_path(api.ROOT)
+        if not p.exists():
+            return 200, {"ok": True, "available": False,
+                         "hint": "还没做过素材 AI 初筛"}
+        data = ms.load_screen(api.ROOT)
+        if data is None:
+            return 200, {"ok": False, "available": False,
+                         "error": "上次初筛报告解析失败（文件在，但读不出）；可重扫一次覆盖"}
+        data = dict(data)
+        data["available"] = True
+        data["ok"] = True
+        return 200, data
+    except Exception as e:                                  # noqa: BLE001
+        return 500, {"ok": False, "available": False,
+                     "error": type(e).__name__ + ": " + str(e)[:200]}
+
+
+def handle_materials_screen_start(h, body):
+    """POST /materials/screen → 起一个后台 AI 初筛任务（只产候选）。
+
+    先查模型通道：`engine: self` 没有模型通道，直接 400，不排一个注定失败的
+    job。真正产出后，冲突候选进 `manual_conflicts.json` 待裁；噪音候选只进
+    `material_screen.json`，等作者在素材页自己判。
+    """
+    try:
+        cfg, proj = api.load_all()
+        if not proj:
+            return 400, {"ok": False,
+                         "error": "工作区还没初始化，先建项目再初筛素材"}
+        try:
+            api._client_for_env(cfg, "architect")
+        except Exception as e:                              # noqa: BLE001
+            return 400, {"ok": False,
+                         "error": "AI 初筛要调用模型，当前引擎不可用：" +
+                                  type(e).__name__ + ": " + str(e)[:240]}
+
+        def _run():
+            from utils import material_screen as ms
+            from utils.db import RunDB
+            db = RunDB(api.ROOT / "logs" / "runs.db")
+            try:
+                client = api._client_for_env(cfg, "architect")
+                ok, msg, _payload = ms.screen_materials(
+                    cfg=cfg, proj=proj, client=client, root=str(api.ROOT), db=db)
+                return ok, msg
+            finally:
+                db.close()
+
+        jid, err = api.start_job("material_screen", _run)
+        if err:
+            return 409, {"ok": False, "error": err}
+        return 202, {"ok": True, "job_id": jid,
+                     "message": "素材 AI 初筛已开始；只产候选，不改判定"}
+    except Exception as e:                                  # noqa: BLE001
+        return 500, {"ok": False, "error": type(e).__name__ + ": " + str(e)[:200]}
 
 
 def handle_materials_read(h, name):
@@ -82,6 +199,31 @@ def handle_materials_scan(h):
         out["ok"] = True
         out["hint"] = ("阶段 1 只读这里列出的 .md / .txt / .markdown / .docx，"
                        "不要求模板格式；原始碎片不会直接进归并。")
+        # 台账里被作者判否的素材不算“会读”：它们在 stage1 进料前就被硬排除。
+        # 不然界面会一边说“会读 N 篇”，一边在列表里标着“否决”。
+        try:
+            from utils import material_ledger as ml
+            rejected = ml.rejected_hashes(api.ROOT)
+            if rejected:
+                raw = api.ROOT / "materials" / "raw"
+                still_read, moved = [], []
+                for rel in out.get("read") or []:
+                    try:
+                        sha = ml.sha256_file(raw / rel)
+                    except Exception:                           # noqa: BLE001
+                        sha = ""
+                    if sha and sha in rejected:
+                        moved.append({"name": rel, "reason": "作者已判否（不进阶段 1）"})
+                    else:
+                        still_read.append(rel)
+                out["read"] = still_read
+                out["read_count"] = len(still_read)
+                out["skipped"] = list(out.get("skipped") or []) + moved
+                out["skip_count"] = len(out["skipped"])
+                out["hint"] += " 已判否的素材记在“跳过”里，不会进阶段 1。"
+        except Exception as e:                              # noqa: BLE001
+            out.setdefault("warnings", []).append(
+                "台账读取失败（会读/跳过未扣除判否）：" + type(e).__name__ + ": " + str(e)[:120])
         return 200, out
     except Exception as e:                                  # noqa: BLE001
         return 500, {"ok": False, "error": type(e).__name__ + ": " + str(e)[:200]}
@@ -346,6 +488,10 @@ ROUTES = (
     ("POST", "/materials/undo", handle_materials_undo),
     ("GET", "/materials/reconcile", handle_materials_reconcile),
     ("GET", "/materials/scan", handle_materials_scan),
+    ("GET", "/materials/receipt", handle_materials_receipt),
+    ("GET", "/materials/screen", handle_materials_screen),
+    ("POST", "/materials/screen", handle_materials_screen_start),
+    ("POST", "/materials/decision", handle_materials_decision),
     ("GET", "/materials/read/{name}", handle_materials_read),
     ("GET", "/scraps/list", handle_scraps_list),
     ("GET", "/scraps/read", handle_scraps_read),

@@ -20,7 +20,9 @@ import difflib
 import hashlib
 import json
 import re
+import shutil
 from pathlib import Path
+from datetime import datetime
 
 import sys
 import os
@@ -37,6 +39,8 @@ DEDUP_SIMILARITY = 0.9
 SCRAPS_DIR_DEFAULT = "materials/original_scraps"
 SCRAPS_INDEX = "data/setting/scraps_index.json"
 SCRAPS_MERGE = "data/setting/scraps_merge.json"
+STAGE1_STATE_PATH = "data/setting/stage1_state.json"
+STAGE1_BATCH_DIR = "data/setting/stage1_batches"
 
 
 def file_md5(path):
@@ -47,22 +51,59 @@ def file_md5(path):
     return h.hexdigest()
 
 
-def normalize_docx(path, out_dir):
+def normalize_docx(path, out_dir, out_path=None):
     """提取 docx 文本为 Markdown 文件。"""
     from docx import Document
     doc = Document(str(path))
     paras = [p.text.strip() for p in doc.paragraphs if p.text.strip()]
-    out = out_dir / (path.stem + ".md")
+    out = Path(out_path) if out_path else (Path(out_dir) / (path.stem + ".md"))
     write_text(out, "\n\n".join(paras) + "\n")
     return out
 
 
-def normalize_plain(path, out_dir):
+def normalize_plain(path, out_dir, out_path=None):
     """txt/md 原文归一为 UTF-8 Markdown（编码回退链）。"""
     content = read_text(path)
-    out = out_dir / (path.stem + ".md")
+    out = Path(out_path) if out_path else (Path(out_dir) / (path.stem + ".md"))
     write_text(out, content)
     return out
+
+
+def _normalized_target(rel: str, out_dir, used=None) -> Path:
+    """归一化文件的落点名。子目录用 `__` 拍平，避免同名 `stem.md` 互相覆盖。
+
+    例：`角色/苏芷.md` → `角色__苏芷.md`。极端情况下拍平后仍撞名（例如顶层
+    真有个 `角色__苏芷.md`），加 8 位路径哈希区分，仍然是确定性的。
+    """
+    p = Path(str(rel).replace("\\", "/"))
+    parts = [x for x in list(p.parent.parts) + [p.stem] if x not in ("", ".")]
+    flat = "__".join(parts) or "material"
+    name = flat + ".md"
+    if used is not None:
+        if name in used:
+            h = hashlib.sha1(str(rel).replace("\\", "/").encode("utf-8")).hexdigest()[:8]
+            name = flat + "__" + h + ".md"
+        used.add(name)
+    return Path(out_dir) / name
+
+
+def _rel_posix(path, base) -> str:
+    try:
+        return Path(path).resolve().relative_to(Path(base).resolve()).as_posix()
+    except Exception:                                         # noqa: BLE001
+        return Path(str(path)).name
+
+
+def _sha256_of(path) -> str:
+    from utils.material_ledger import sha256_file
+    return sha256_file(path)
+
+
+def _safe_sha256_of(path) -> str:
+    try:
+        return _sha256_of(path) if path else ""
+    except Exception:                                         # noqa: BLE001
+        return ""
 
 
 # 元文件判据与素材扫描规则统一住在 utils/meta_detect（单一实现）：
@@ -71,36 +112,72 @@ def normalize_plain(path, out_dir):
 _is_meta_file = is_meta_file
 
 
-def scan_materials(materials_dir, normalized_dir):
+def scan_materials(materials_dir, normalized_dir, report=None):
     """扫描并归一化素材，返回清单 list[dict]。PDF 警告跳过。
 
     过滤规则（后缀 / `_` 子目录 / 元文件）全部来自 `utils.meta_detect` ——
     与 `index_reconcile` 共用同一份判据。这里只负责“归一化 + 清单”。
+
+    report（可选 dict）：把**没进 manifest 的文件**也交出去，供进料回执使用：
+      meta / unsupported / failed / warnings
     """
     materials_dir = Path(materials_dir)
     normalized_dir = Path(normalized_dir)
     normalized_dir.mkdir(parents=True, exist_ok=True)
     manifest = []
     files, warnings, skipped_meta = iter_material_files(materials_dir)
+    if report is not None:
+        report.setdefault("meta", [])
+        report.setdefault("unsupported", [])
+        report.setdefault("failed", [])
+        report.setdefault("warnings", [])
+        report["warnings"].extend(warnings)
+        for meta in skipped_meta:
+            report["meta"].append({"source": str(meta),
+                                   "name": _rel_posix(meta, materials_dir)})
+        # 阶段 1 不读、但盘上真实存在的文件也要列出来（不许“看不见 = 不存在”）
+        for p in sorted(materials_dir.rglob("*")):
+            if not p.is_file():
+                continue
+            rel = _rel_posix(p, materials_dir)
+            if any(part.startswith(("_", ".")) for part in Path(rel).parts[:-1]):
+                continue
+            if p.suffix.lower() not in SUPPORTED_EXTS:
+                report["unsupported"].append({
+                    "source": str(p), "name": rel,
+                    "reason": ("PDF 暂不支持" if p.suffix.lower() == ".pdf"
+                               else "类型不支持（阶段 1 只读 .md/.txt/.markdown/.docx）"),
+                })
     for w in warnings:
         print(f"[WARN] {w}")
     # 跳过时打印，不静默 —— 用户要知道哪些没被吃。
     for meta in skipped_meta:
         print(f"[SKIP] 元文件（登记/说明类，不进归并）: {meta.name}")
+    used = set()
     for path in files:
         try:
+            rel = _rel_posix(path, materials_dir)
+            out = _normalized_target(rel, normalized_dir, used)
             if path.suffix.lower() == ".docx":
-                out = normalize_docx(path, normalized_dir)
+                out = normalize_docx(path, normalized_dir, out_path=out)
             else:
-                out = normalize_plain(path, normalized_dir)
+                out = normalize_plain(path, normalized_dir, out_path=out)
             manifest.append({
                 "source": str(path),
                 "normalized": str(out),
                 "name": path.stem,
+                "normalized_name": out.stem,
+                "original_name": path.stem,
+                "rel": rel,
+                "sha256": _sha256_of(path),
                 "words": len(re.sub(r"\s+", "", read_text(out))),
             })
         except Exception as e:
             print(f"[WARN] 归一化失败 {path.name}: {e}")
+            if report is not None:
+                report["failed"].append({"source": str(path),
+                                         "name": _rel_posix(path, materials_dir),
+                                         "reason": str(e)[:200]})
     return manifest
 
 
@@ -172,8 +249,89 @@ def _load_prev_fingerprint(manifest_path):
         return None
 
 
+def _norm_source_token(s) -> str:
+    s = str(s or "").strip().strip("`'\"“”‘’《》")
+    s = s.replace("\\", "/")
+    s = re.sub(r"\s+", "", s)
+    for ext in (".markdown", ".md", ".txt", ".docx", ".doc"):
+        if s.lower().endswith(ext):
+            s = s[:-len(ext)]
+            break
+    return s.lower()
+
+
+def _intake_aliases(item, orig_counts) -> set:
+    """一份清单条目可能被 setting 的 `source` 用哪些名字指到。"""
+    aliases = set()
+    name = str(item.get("name") or "").strip()
+    if name and orig_counts.get(name, 0) <= 1:
+        aliases.add(name)
+    rel = str(item.get("rel") or item.get("source") or "").replace("\\", "/")
+    if rel:
+        p = Path(rel)
+        aliases.add(p.as_posix())
+        aliases.add(p.with_suffix("").as_posix())
+        aliases.add(p.with_suffix("").as_posix().replace("/", "__"))
+    orig = str(item.get("original_name") or "").strip()
+    if orig and orig_counts.get(orig, 0) <= 1:
+        aliases.add(orig)
+    norm = Path(str(item.get("normalized") or "")).stem
+    if norm:
+        aliases.add(norm)
+    return {_norm_source_token(a) for a in aliases if _norm_source_token(a)}
+
+
+def _pending_material_paths_detail(normalized_dir, setting_path="data/setting/setting.json",
+                                   canon_path="data/setting/canon.json", manifest=None):
+    """同 `_pending_material_paths`，但额外返回被节流（已定稿）的路径。"""
+    d = Path(normalized_dir)
+    if manifest is None:
+        all_files = sorted(f for f in d.glob("*.md") if f.is_file())
+    else:
+        all_files = [Path(it.get("normalized")) for it in manifest
+                     if isinstance(it, dict) and it.get("normalized")]
+    if not all_files:
+        return [], [], "没有待归并素材"
+    if not Path(canon_path).exists():
+        return all_files, [], "无 canon 快照（定稿无承载）→ 全量素材进 prompt（不节流）"
+    sp = Path(setting_path)
+    if not sp.exists():
+        return all_files, [], "首轮（无上一轮设定集）→ 全量素材进 prompt"
+    try:
+        from utils.material_state import adopted_sources
+        setting = json.loads(read_text(sp))
+        adopted = adopted_sources(setting)
+    except Exception as e:                                    # noqa: BLE001
+        return all_files, [], "节流判据计算失败（%s）→ 退回全量" % type(e).__name__
+    if not adopted:
+        return all_files, [], "上轮条目无 adopted 标注（首轮/旧数据）→ 全量素材进 prompt"
+    adopted_norm = {_norm_source_token(x) for x in adopted if _norm_source_token(x)}
+    if manifest is None:
+        kept = [f for f in all_files if f.stem not in adopted]
+        return kept, [f for f in all_files if f.stem in adopted], (
+            "排除 %d 个已定稿素材（adopted），保留 %d 个" % (
+                len(all_files) - len(kept), len(kept)))
+    # 清单模式：用全部别名匹配，避免子目录同名卡把另一个也误节流（宁多勿漏）
+    orig_counts = {}
+    for it in manifest:
+        o = str((it or {}).get("original_name") or "").strip()
+        if o:
+            orig_counts[o] = orig_counts.get(o, 0) + 1
+    kept, throttled = [], []
+    for it in manifest:
+        if not isinstance(it, dict) or not it.get("normalized"):
+            continue
+        f = Path(it["normalized"])
+        if _intake_aliases(it, orig_counts) & adopted_norm:
+            throttled.append(f)
+        else:
+            kept.append(f)
+    return kept, throttled, "排除 %d 个已定稿素材（adopted），保留 %d 个" % (
+        len(throttled), len(kept))
+
+
 def _pending_material_paths(normalized_dir, setting_path="data/setting/setting.json",
-                            canon_path="data/setting/canon.json"):
+                            canon_path="data/setting/canon.json", manifest=None):
     """B1 进料节流：算出“本轮仍要交给模型看”的素材文件（绝对路径），并给出说明。
 
     判据 = **上一轮 stage1 收尾时 `apply_status` 写进 setting 条目的 `status`**：
@@ -193,29 +351,16 @@ def _pending_material_paths(normalized_dir, setting_path="data/setting/setting.j
     旧数据/首轮：条目没有 status → `adopted_sources` 返回空 → **全量进**（宁多勿漏）。
     任何异常同样退回全量：节流是优化，绝不能把“省 token”变成“丢素材”。
     """
-    d = Path(normalized_dir)
-    all_files = sorted(f for f in d.glob("*.md") if f.is_file())
-    if not Path(canon_path).exists():
-        return all_files, "无 canon 快照（定稿无承载）→ 全量素材进 prompt（不节流）"
-    sp = Path(setting_path)
-    if not sp.exists():
-        return all_files, "首轮（无上一轮设定集）→ 全量素材进 prompt"
-    try:
-        from utils.material_state import adopted_sources
-        setting = json.loads(read_text(sp))
-        adopted = adopted_sources(setting)
-    except Exception as e:                                    # noqa: BLE001
-        return all_files, "节流判据计算失败（%s）→ 退回全量" % type(e).__name__
-    if not adopted:
-        return all_files, "上轮条目无 adopted 标注（首轮/旧数据）→ 全量素材进 prompt"
-    kept = [f for f in all_files if f.stem not in adopted]
-    return kept, "排除 %d 个已定稿素材（adopted），保留 %d 个" % (
-        len(all_files) - len(kept), len(kept))
+    kept, _throttled, note = _pending_material_paths_detail(
+        normalized_dir, setting_path, canon_path, manifest=manifest)
+    return kept, note
 
 
 def build_setting_task(proj, manifest_path, normalized_dir, extra_inputs=(),
                        canon_path="data/setting/canon.json",
-                       setting_path="data/setting/setting.json"):
+                       setting_path="data/setting/setting.json",
+                       manifest=None, pending_override=None,
+                       base_input=None, batch_note=""):
     """构建设定集归并任务。extra_inputs 为额外输入文件（如碎片提炼结果）。
 
     B1 进料节流（2026-10-03）：**不再引用整个归一化目录**。
@@ -228,7 +373,12 @@ def build_setting_task(proj, manifest_path, normalized_dir, extra_inputs=(),
     """
     from utils.material_state import status_context_section
     canon = Path(canon_path)
-    pending, note = _pending_material_paths(normalized_dir, setting_path, canon_path)
+    if pending_override is not None:
+        pending = [Path(p) for p in pending_override]
+        note = "分批归并：本批 %d 篇（不再按 canon 节流，批次由调用方划定）" % len(pending)
+    else:
+        pending, note = _pending_material_paths(normalized_dir, setting_path, canon_path,
+                                                manifest=manifest)
     print("[stage1] 进料节流：" + note)
     pending_block = ("\n".join("- %s" % f.resolve() for f in pending)
                      or "- （本轮无未定稿素材：新增为 0，只需按 canon 核对定稿一致性）")
@@ -237,7 +387,13 @@ def build_setting_task(proj, manifest_path, normalized_dir, extra_inputs=(),
         canon_ref = ("- 已定稿设定（canon 快照）: %s\n"
                      "  （上一轮已拍板的**定稿**，勿重复推导，只需把新素材并入；"
                      "与新素材冲突时以 canon 为准）" % canon.resolve())
-    extra = "\n".join("- 碎片提炼结果: %s" % Path(p).resolve() for p in extra_inputs if p)
+    extra_lines = ["- 碎片提炼结果: %s" % Path(p).resolve()
+                   for p in extra_inputs if p]
+    if base_input:
+        extra_lines.append(
+            "- 上一轮/上一批累计稿（未定稿中间稿，只用于续写累计；不是新的作者定稿）: %s"
+            % Path(base_input).resolve())
+    extra = "\n".join(extra_lines)
     _, body = load_template("stage1_materials.md", {
         "path_manifest": Path(manifest_path).resolve(),
         "path_setting": Path(setting_path).resolve(),
@@ -245,9 +401,347 @@ def build_setting_task(proj, manifest_path, normalized_dir, extra_inputs=(),
         "canon_ref": canon_ref,
         "extra_inputs": extra,
         # A3 唯一状态入口：墓碑（不得复活）+ 上一轮待裁决分歧（多回合继承）
-        "status_context": status_context_section(),
+            "status_context": status_context_section(manual_root="."),
     })
+    if batch_note:
+        body = body.rstrip() + "\n\n" + batch_note.strip() + "\n"
     return body
+
+
+# --------------------------------------------------------------------------
+# 素材台账（P0，2026-12-27）：判否硬排除 + 进料回执
+# --------------------------------------------------------------------------
+
+def _ledger_split(manifest, root="."):
+    """按作者台账把“已否决”的素材从归并输入里剔掉。返回 (active, rejected, ledger)。"""
+    try:
+        from utils import material_ledger as ml
+        rejected_sha = ml.rejected_hashes(root)
+    except Exception as e:                                    # noqa: BLE001
+        print("[stage1] WARN 素材台账读取失败（本轮按无否决继续）：%s" % (str(e)[:120],))
+        return list(manifest), [], {}
+    if not rejected_sha:
+        return list(manifest), [], {}
+    active, rejected = [], []
+    for it in manifest:
+        sha = str((it or {}).get("sha256") or "").strip().lower()
+        if sha and sha in rejected_sha:
+            rejected.append(it)
+        else:
+            active.append(it)
+    return active, rejected, ml.load(root)
+
+
+def _receipt_counts(items) -> dict:
+    keys = ("pending", "dedup", "rejected", "throttled", "incremental", "meta",
+            "unsupported", "failed", "not_run", "over_budget")
+    out = {k: 0 for k in keys}
+    for it in items or []:
+        st = str(it.get("status") or "")
+        out[st] = out.get(st, 0) + 1
+    out["total"] = len(items or [])
+    return out
+
+
+def _build_receipt_items(*, materials_dir, scanned, removed, pending_paths,
+                         throttled_paths, rejected_hashes, scan_report, ledger,
+                         incremental_paths=()):
+    """把“盘上所有候选”逐个归类。每份文件在回执里只出现一次。"""
+    scanned = list(scanned or [])
+    removed_sources = {str(it.get("source") or "") for it in (removed or [])}
+    pending_norm = {str(Path(p).resolve()) for p in (pending_paths or [])}
+    throttled_norm = {str(Path(p).resolve()) for p in (throttled_paths or [])}
+    incremental_norm = {str(Path(p).resolve()) for p in (incremental_paths or [])}
+    ledger_entries = (ledger or {}).get("entries") or {}
+    items = []
+    seen_sources = set()
+    for it in scanned:
+        src = str(it.get("source") or "")
+        if src:
+            seen_sources.add(src)
+        sha = str(it.get("sha256") or "").strip().lower() or _safe_sha256_of(src)
+        norm = str(Path(it.get("normalized")).resolve()) if it.get("normalized") else ""
+        status, reason = "not_run", "未进入本轮任务"
+        if sha and sha in (rejected_hashes or set()):
+            e = ledger_entries.get(sha) if isinstance(ledger_entries, dict) else None
+            status = "rejected"
+            reason = "作者已否决：" + str((e or {}).get("reason") or "（未写理由）")
+        elif src in removed_sources:
+            status, reason = "dedup", "内容重复（已去重）"
+        elif norm in incremental_norm:
+            status, reason = "incremental", "已在上一轮并入（增量，不重读原文）"
+        elif norm in throttled_norm:
+            status, reason = "throttled", "已定稿（由 canon 承担，本轮不重读原文）"
+        elif norm in pending_norm:
+            status, reason = "pending", ""
+        items.append({
+            "name": it.get("rel") or _rel_posix(src, materials_dir),
+            "source": src,
+            "normalized": str(it.get("normalized") or ""),
+            "sha256": sha,
+            "words": it.get("words") or 0,
+            "status": status,
+            "reason": reason,
+            "in_model": status == "pending",
+        })
+    for group, status, default_reason in (
+        ("meta", "meta", "元文件（登记/说明/索引类，阶段 1 不读）"),
+        ("unsupported", "unsupported", "类型不支持（阶段 1 只读 .md/.txt/.markdown/.docx）"),
+        ("failed", "failed", "归一化失败"),
+    ):
+        for x in (scan_report or {}).get(group) or []:
+            src = str(x.get("source") or "")
+            if src and src in seen_sources:
+                continue
+            if src:
+                seen_sources.add(src)
+            items.append({
+                "name": x.get("name") or _rel_posix(src, materials_dir),
+                "source": src,
+                "normalized": "",
+                "sha256": _safe_sha256_of(src),
+                "words": 0,
+                "status": status,
+                "reason": str(x.get("reason") or default_reason),
+                "in_model": False,
+            })
+    return items
+
+
+def _inline_budget(body):
+    """按 inline_inputs 的同一口径估“输入文件”总字符数（含每个文件的头）。"""
+    from utils.llm_client import INLINE_CHAR_LIMIT, extract_input_paths
+    refs = extract_input_paths(body)
+    total = 0
+    for p, is_dir in refs:
+        try:
+            if is_dir:
+                for f in sorted(Path(p).glob("*.md")):
+                    total += len(read_text(f)) + len(str(f)) + 32
+            else:
+                total += len(read_text(Path(p))) + len(str(p)) + 32
+        except Exception:                                     # noqa: BLE001
+            continue
+    return total, len(refs), INLINE_CHAR_LIMIT
+
+
+def _file_content_sha(path) -> str:
+    h = hashlib.sha256()
+    try:
+        with open(path, "rb") as f:
+            for chunk in iter(lambda: f.read(1 << 20), b""):
+                h.update(chunk)
+        return h.hexdigest()
+    except OSError:
+        return ""
+
+
+def _active_sha_set(active) -> set:
+    return {str((it or {}).get("sha256") or "").strip().lower()
+            for it in (active or []) if str((it or {}).get("sha256") or "").strip()}
+
+
+def _load_stage_state(path=None):
+    """读增量状态；没有/损坏返回 None（按全量跑，不拿坏状态跳过素材）。"""
+    p = Path(path or STAGE1_STATE_PATH)
+    if not p.exists():
+        return None
+    try:
+        data = json.loads(read_text(p))
+        return data if isinstance(data, dict) else None
+    except Exception as e:                                    # noqa: BLE001
+        print("[stage1] WARN 增量状态读取失败（本轮按全量）：%s" % str(e)[:120])
+        return None
+
+
+def _write_stage_state(active, extra_fp, run_id, setting_path, path=None) -> bool:
+    """写“本轮已并入的内容 sha”。只该在设定集最终落盘后调用。
+
+    只记内容 sha（不记路径）：改名/移动不丢，改内容自然成新 sha。
+    写入失败只 WARN —— 状态是省钱的优化，不能让已经成功的设定集变失败。
+    """
+    p = Path(path or STAGE1_STATE_PATH)
+    try:
+        state = {
+            "version": 1,
+            "updated_at": datetime.now().strftime("%Y-%m-%dT%H:%M:%S"),
+            "run_id": run_id or "",
+            "setting_sha256": _file_content_sha(setting_path),
+            "extra_fp": list(extra_fp or []),
+            "shas": sorted(_active_sha_set(active)),
+        }
+        write_text(p, json.dumps(state, ensure_ascii=False, indent=2) + "\n")
+        return True
+    except Exception as e:                                    # noqa: BLE001
+        print("[stage1] WARN 增量状态写入失败（下次按全量）：%s" % str(e)[:140])
+        return False
+
+
+def _incremental_plan(state, active, rejected_hashes, extra_fp,
+                      setting_path, setting_valid, prev_sig):
+    """只处理新增、其余已并入时返回计划；任何不一致都退回全量（宁多不漏）。"""
+    if not setting_valid:
+        return None, "没有上一轮有效设定集"
+    if not prev_sig:
+        return None, "没有上一轮指纹（首跑或已清指纹，需全量归并）"
+    if not state:
+        return None, "没有上一轮增量状态"
+    want_sha = _file_content_sha(setting_path)
+    if not want_sha or str(state.get("setting_sha256") or "") != want_sha:
+        return None, "设定集内容已被改动（与状态不一致）"
+    old_extra = [str(x) for x in (state.get("extra_fp") or [])]
+    now_extra = [str(x) for x in (extra_fp or [])]
+    if old_extra != now_extra:
+        return None, "碎片内容变了"
+    prev = {str(x).strip().lower() for x in (state.get("shas") or []) if str(x).strip()}
+    cur = _active_sha_set(active)
+    rejected = {str(x).strip().lower() for x in (rejected_hashes or set())
+                if str(x).strip()}
+    new = cur - prev
+    removed = prev - cur - rejected
+    if removed:
+        return None, "有素材被改动或删除（%d 个旧 sha 已不在活跃集里）" % len(removed)
+    return {"new_shas": new, "unchanged_shas": cur & prev, "prev_shas": prev}, (
+        "只读新增 %d 篇；已并入 %d 篇不重读" % (len(new), len(cur & prev)))
+
+
+def _items_with_shas(active, shas):
+    wanted = {str(x).strip().lower() for x in (shas or [])}
+    return [it for it in (active or [])
+            if str((it or {}).get("sha256") or "").strip().lower() in wanted]
+
+
+def _items_for_paths(active, paths):
+    wanted = {str(Path(p).resolve()) for p in (paths or []) if p}
+    return [it for it in (active or [])
+            if it.get("normalized")
+            and str(Path(it.get("normalized")).resolve()) in wanted]
+
+
+def _text_len(path) -> int:
+    try:
+        return len(read_text(path))
+    except Exception:                                         # noqa: BLE001
+        return 0
+
+
+def _batch_note(index, has_more, base_input, canon_exists) -> str:
+    """给多轮归并追加的指令；只写“怎么续写”，不碰 prompts/ 模板前缀。"""
+    lines = [
+        "## 分批归并说明（系统追加）",
+        "",
+        "- 本轮按素材量分批归并，这是第 %d 批。" % index,
+    ]
+    if base_input:
+        lines.append(
+            "- 上方列出的“上一轮/上一批累计稿”是本轮累计到现在的中间稿，"
+            "不是作者新拍板，也不是 canon。请先读它，把本批素材合并进去。")
+    else:
+        lines.append("- 这是本轮第一批，还没有累计稿；请直接按本批素材生成完整设定集。")
+    if canon_exists:
+        lines.append(
+            "- 上方如果还列有 canon 快照，canon 仍是作者已拍板的定稿；"
+            "本批素材和累计稿都不能推翻它。")
+    if has_more:
+        lines.append(
+            "- 后面还有批次：本批输出会作为下一批的累计稿。请写出完整设定集，不要只写本批片段。")
+    else:
+        lines.append("- 这是本批链的最后一轮；输出的完整设定集就是本轮最终候选。")
+    lines += [
+        "- 累计稿里本批没有提到的条目要保留，不要删除或改写。",
+        "- 本批内遇到冲突时按原规则取更详细/更新的说法；裁不了就保留分歧并写 merge_note。",
+        "- 输出写到上方 path_setting 指向的文件，内容是完整设定集。",
+    ]
+    return "\n".join(lines)
+
+
+def _mark_batch_not_sent(receipt_items, current_items, later_items, reason):
+    """预检失败（本批还没送模型）时，把本批和后续批次如实标出来。"""
+    cur = {str(Path(it.get("normalized")).resolve()) for it in (current_items or [])
+           if it.get("normalized")}
+    nxt = {str(Path(it.get("normalized")).resolve()) for it in (later_items or [])
+           if it.get("normalized")}
+    for ri in receipt_items or []:
+        if ri.get("status") not in ("pending",):
+            continue
+        norm = str(Path(ri.get("normalized")).resolve()) if ri.get("normalized") else ""
+        if norm in cur:
+            ri["status"] = "over_budget"
+            ri["in_model"] = False
+            ri["reason"] = reason
+        elif norm in nxt:
+            ri["status"] = "not_run"
+            ri["in_model"] = False
+            ri["reason"] = "前面批次未过内联上限，本批尚未送到模型"
+
+
+def _mark_batch_failed(receipt_items, current_items, later_items, reason):
+    """模型调用/校验失败时：本批已送到模型（保留 pending），后面的标 not_run。"""
+    cur = {str(Path(it.get("normalized")).resolve()) for it in (current_items or [])
+           if it.get("normalized")}
+    nxt = {str(Path(it.get("normalized")).resolve()) for it in (later_items or [])
+           if it.get("normalized")}
+    for ri in receipt_items or []:
+        if ri.get("status") not in ("pending",):
+            continue
+        norm = str(Path(ri.get("normalized")).resolve()) if ri.get("normalized") else ""
+        if norm in cur:
+            ri["reason"] = reason
+        elif norm in nxt:
+            ri["status"] = "not_run"
+            ri["in_model"] = False
+            ri["reason"] = "前面批次失败，本批尚未送到模型"
+
+
+def _finalize_receipt(receipt, setting_path):
+    """把“素材 → 设定条目”的覆盖关系补进回执；读不到设定集就说不可用。"""
+    try:
+        from utils import material_ledger as ml
+        setting = json.loads(read_text(setting_path))
+        items = receipt.get("items") or []
+        covered, untraced, total = ml.coverage(setting, items)
+        zero, zero_names, still, still_names = [], [], [], []
+        for it in items:
+            sha = str(it.get("sha256") or "")
+            if not sha:
+                continue
+            n = int((covered.get(sha) or {}).get("count", 0) or 0)
+            if it.get("status") == "pending" and n == 0:
+                zero.append(sha)
+                zero_names.append(it.get("name") or sha[:8])
+            if it.get("status") == "rejected" and n > 0:
+                still.append(sha)
+                still_names.append(it.get("name") or sha[:8])
+        receipt["output"] = {
+            "available": True,
+            "setting_entries": total,
+            "untraced_entries": untraced,
+            "coverage": covered,
+            "zero_output": zero,
+            "zero_output_names": zero_names,
+            "rejected_still_referenced": still,
+            "rejected_still_referenced_names": still_names,
+        }
+    except Exception as e:                                    # noqa: BLE001
+        receipt["output"] = {"available": False,
+                             "error": type(e).__name__ + ": " + str(e)[:200]}
+    return receipt
+
+
+def _write_receipt(receipt):
+    try:
+        from utils import material_ledger as ml
+        ml.write_receipt(".", receipt)
+    except Exception as e:                                    # noqa: BLE001
+        print("[stage1] WARN 进料回执写盘失败（不阻断归并）：%s" % (str(e)[:140],))
+
+
+def _engine_name(cfg) -> str:
+    try:
+        from utils.engine import resolve_engine
+        return str(resolve_engine(cfg or {}) or "")
+    except Exception:                                         # noqa: BLE001
+        return ""
 
 
 # --------------------------------------------------------------------------
@@ -380,6 +874,187 @@ def validate_setting(path):
     return True, []
 
 
+def _run_setting_batches(*, client, task_dir, proj, normalized_dir,
+                         pending_items, extra_inputs, canon_path,
+                         setting_path, base_path, incremental,
+                         receipt, receipt_items, cost, run_id):
+    """把待归并素材按内联预算分批送模型；全部成功才替换 setting_path。
+
+    返回 (ok, msg, info)。失败时旧设定集不动；回执里“已送/未送”按批如实标。
+    """
+    from utils.llm_client import INLINE_CHAR_LIMIT
+    from utils import error_contract
+
+    remaining = list(pending_items or [])
+    if not remaining:
+        return False, "没有可分批的待归并素材", {
+            "batches": 0, "incremental": bool(incremental)}
+
+    batch_dir = Path(STAGE1_BATCH_DIR)
+    batch_dir.mkdir(parents=True, exist_ok=True)
+    task_dir = Path(task_dir)
+    task_dir.mkdir(parents=True, exist_ok=True)
+    canon = Path(canon_path)
+    base = Path(base_path) if base_path else None
+    out_setting = Path(setting_path)
+    max_inline = 0
+    max_refs = 0
+    sizes = []
+    last_out = None
+    receipt["incremental"] = bool(incremental)
+
+    while remaining:
+        batch_no = len(sizes) + 1
+        # 预算粗选：先把累计稿/ canon / 碎片等“每批固定输入”扣掉，
+        # 再贪心塞本批素材；实际值仍由 _inline_budget 复核（宁少勿漏）。
+        fixed = 12000
+        if base is not None:
+            fixed += _text_len(base) + 500
+        if canon.exists():
+            fixed += _text_len(canon) + 500
+        if batch_no == 1:
+            for p in extra_inputs or []:
+                fixed += _text_len(p) + 500
+        available = max(0, INLINE_CHAR_LIMIT - fixed)
+        k, used = 0, 0
+        for it in remaining:
+            n = _text_len((it or {}).get("normalized")) + 900
+            if k and used + n > available:
+                break
+            used += n
+            k += 1
+        k = max(1, k)
+
+        while True:
+            current = remaining[:k]
+            later = remaining[k:]
+            batch_manifest = batch_dir / ("batch_%02d_manifest.json" % batch_no)
+            _write_manifest(current, [], batch_manifest, None)
+            out = batch_dir / ("batch_%02d.json" % batch_no)
+            try:
+                if out.exists():
+                    out.unlink()
+            except OSError:
+                pass
+            batch_extra = list(extra_inputs or []) if batch_no == 1 else []
+            body = build_setting_task(
+                proj, batch_manifest, normalized_dir,
+                extra_inputs=batch_extra,
+                canon_path=canon,
+                setting_path=out,
+                manifest=None,
+                pending_override=[it.get("normalized") for it in current],
+                base_input=base,
+                batch_note=_batch_note(batch_no, bool(later), base, canon.exists()),
+            )
+            inline_chars, inline_refs, inline_limit = _inline_budget(body)
+            if inline_chars <= inline_limit:
+                break
+            if k > 1:
+                k -= 1
+                continue
+            reason = ("第 %d 批只有 1 篇素材，加上累计稿/ canon / 指令后约 %d 字，"
+                      "仍超过单次内联上限 %d 字（会静默少给模型输入）；"
+                      "请拆分这篇素材或减少单篇体积" % (batch_no, inline_chars, inline_limit))
+            _mark_batch_not_sent(receipt_items, current, later, reason)
+            receipt["batches"] = len(sizes)
+            receipt["inline_chars"] = inline_chars
+            receipt["inline_refs"] = inline_refs
+            receipt["inline_limit"] = inline_limit
+            receipt["batch_sizes"] = list(sizes)
+            return False, reason, {
+                "batches": len(sizes), "failed_batch": batch_no,
+                "incremental": bool(incremental), "precheck": True,
+                "inline_chars": inline_chars}
+
+        max_inline = max(max_inline, inline_chars)
+        max_refs = max(max_refs, inline_refs)
+        name = "stage1_setting_b%02d.md" % batch_no
+        print("[stage1] 分批归并第 %d 批：%d 篇，内联约 %d 字（上限 %d）%s"
+              % (batch_no, len(current), inline_chars, inline_limit,
+                 "，后续还有" if later else "，最后一批"))
+        task = client.write_task(task_dir, name, body)
+        try:
+            result = client.run_task(task)
+        except Exception as e:                                # noqa: BLE001
+            why = "第 %d 批调用异常：%s: %s" % (batch_no, type(e).__name__, e)
+            _mark_batch_failed(receipt_items, current, later, why)
+            receipt["batches"] = len(sizes)
+            receipt["inline_chars"] = max_inline
+            receipt["inline_refs"] = max_refs
+            receipt["inline_limit"] = inline_limit
+            receipt["batch_sizes"] = list(sizes)
+            return False, why, {"batches": len(sizes), "failed_batch": batch_no,
+                                "incremental": bool(incremental)}
+        if cost and run_id:
+            _cstate = cost.charge_cost(run_id, 1, 0, result)
+            if _cstate == "pause":
+                from utils.cost_tracker import pause_detail
+                _detail = pause_detail(cost, run_id)
+                why = ("第 %d 批后熔断暂停（%s）：%s" %
+                       (batch_no, _detail.get("reason"), _detail.get("message")))
+                _mark_batch_failed(receipt_items, current, later, why)
+                receipt["batches"] = len(sizes)
+                receipt["inline_chars"] = max_inline
+                receipt["inline_refs"] = max_refs
+                receipt["inline_limit"] = inline_limit
+                receipt["batch_sizes"] = list(sizes)
+                return False, why, {"batches": len(sizes), "failed_batch": batch_no,
+                                    "incremental": bool(incremental)}
+        if (not isinstance(result, dict)) or result.get("exit_code") != 0:
+            why = "第 %d 批归并子会话失败：%s" % (
+                batch_no, error_contract.describe(result if isinstance(result, dict) else {}))
+            _mark_batch_failed(receipt_items, current, later, why)
+            receipt["batches"] = len(sizes)
+            receipt["inline_chars"] = max_inline
+            receipt["inline_refs"] = max_refs
+            receipt["inline_limit"] = inline_limit
+            receipt["batch_sizes"] = list(sizes)
+            return False, why, {"batches": len(sizes), "failed_batch": batch_no,
+                                "incremental": bool(incremental)}
+        ok, errors = validate_setting(out)
+        if not ok:
+            why = "第 %d 批设定集校验失败：%s" % (batch_no, "; ".join(errors))
+            _mark_batch_failed(receipt_items, current, later, why)
+            receipt["batches"] = len(sizes)
+            receipt["inline_chars"] = max_inline
+            receipt["inline_refs"] = max_refs
+            receipt["inline_limit"] = inline_limit
+            receipt["batch_sizes"] = list(sizes)
+            return False, why, {"batches": len(sizes), "failed_batch": batch_no,
+                                "incremental": bool(incremental)}
+        sizes.append(len(current))
+        receipt["batches"] = len(sizes)
+        last_out = out
+        base = out
+        remaining = later
+
+    # 全部批次跑完才替换正式设定集（旧文件在失败时保持原样）。
+    tmp = out_setting.with_name(out_setting.name + ".batch.tmp")
+    try:
+        tmp.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(last_out, tmp)
+        tmp.replace(out_setting)
+    except Exception as e:                                    # noqa: BLE001
+        try:
+            if tmp.exists():
+                tmp.unlink()
+        except OSError:
+            pass
+        return False, "分批结果落盘失败：%s: %s" % (type(e).__name__, e), {
+            "batches": len(sizes), "incremental": bool(incremental)}
+
+    receipt["batches"] = len(sizes)
+    receipt["batch_sizes"] = list(sizes)
+    receipt["inline_chars"] = max_inline
+    receipt["inline_refs"] = max_refs
+    receipt["inline_limit"] = inline_limit
+    print("[stage1] 分批归并完成：%d 批（%s），最终设定集 → %s"
+          % (len(sizes), "、".join(str(x) for x in sizes), out_setting))
+    return True, "", {"batches": len(sizes), "incremental": bool(incremental),
+                      "inline_chars": max_inline, "batch_sizes": list(sizes)}
+
+
 def run_stage(cfg, proj, progress, db, cost, client=None, task_dir=None, run_id=None,
               with_scraps=None):
     """阶段1 主流程。
@@ -412,7 +1087,8 @@ def run_stage(cfg, proj, progress, db, cost, client=None, task_dir=None, run_id=
         else:
             print("[stage1] 未发现原始碎片（%s），按无碎片流程继续" % scraps_dir)
 
-    manifest = scan_materials(materials_dir, normalized_dir)
+    scan_report = {}
+    manifest = scan_materials(materials_dir, normalized_dir, report=scan_report)
     if not manifest and not scraps_index:
         # 允许无新素材但已有设定集的场景（重跑设定阶段）
         if setting_path.exists():
@@ -427,30 +1103,135 @@ def run_stage(cfg, proj, progress, db, cost, client=None, task_dir=None, run_id=
         print("[stage1] materials/raw 无素材卡，仅用原始碎片归并设定集"
               "（建议之后把碎片提炼进 materials/raw/ 再重跑）")
 
+    scanned_manifest = list(manifest)
     manifest, removed = dedup(manifest)
     # 碎片内容指纹一并计入：改碎片 → 指纹变 → 触发重归并
     extra_fp = [scraps_index["content_fingerprint"]] if scraps_index else []
-    sig = manifest_fingerprint(manifest, extra_fingerprints=extra_fp)
+
+    # ---- 素材台账（P0）：作者否决的素材不再进归并输入 ----
+    active, rejected_items, ledger = _ledger_split(manifest)
+    rejected_hashes = {str(it.get("sha256") or "").strip().lower()
+                       for it in rejected_items if it.get("sha256")}
+    pending_paths, throttled_paths, pending_note = _pending_material_paths_detail(
+        normalized_dir, str(setting_path), "data/setting/canon.json", manifest=active)
+    print("[stage1] 进料节流：" + pending_note)
+    receipt_items = _build_receipt_items(
+        materials_dir=materials_dir, scanned=scanned_manifest, removed=removed,
+        pending_paths=pending_paths, throttled_paths=throttled_paths,
+        rejected_hashes=rejected_hashes, scan_report=scan_report, ledger=ledger)
+    receipt = {
+        "version": 1,
+        "generated_at": datetime.now().strftime("%Y-%m-%dT%H:%M:%S"),
+        "run_id": run_id or "",
+        "engine": _engine_name(cfg),
+        "materials_dir": str(materials_dir),
+        "ok": False, "error": "", "reused": False,
+        "items": receipt_items,
+        "counts": _receipt_counts(receipt_items),
+    }
+
+    sig = manifest_fingerprint(active, extra_fingerprints=extra_fp)
     prev_sig = _load_prev_fingerprint(manifest_path)
-    _write_manifest(manifest, removed, manifest_path, sig)
     setting_valid = setting_path.exists() and validate_setting(setting_path)[0]
+
+    if not active and rejected_items:
+        err = ("素材全部被作者判否（%d 篇），没有可归并素材；本次未调用模型，设定集未改动"
+               % len(rejected_items))
+        receipt["error"] = err
+        receipt["counts"] = _receipt_counts(receipt_items)
+        _write_receipt(receipt)
+        progress.set_stage(1, "failed", error=err)
+        print("[stage1] " + err)
+        return False, "stage1 失败：" + err
 
     if setting_valid and sig == prev_sig:
         # 素材无实质变化 → 复用设定集（此前会无条件复用，新素材进不了 setting.json）
+        receipt["reused"] = True
+        receipt["reuse_reason"] = "素材没有实质变化，沿用上一轮设定集"
+        receipt["mode"] = "reuse"
+        receipt["incremental"] = False
+        receipt["batches"] = 0
+        receipt["ok"] = True
+        _write_manifest(active, removed, manifest_path, sig)
+        _write_stage_state(active, extra_fp, run_id, setting_path)
+        _finalize_receipt(receipt, setting_path)
+        _write_receipt(receipt)
         progress.mark_stage_done(1)
-        print(f"[stage1] 素材归一化 {len(manifest)} 条（去重 {len(removed)} 条），素材无变化，复用设定集")
+        print(f"[stage1] 素材归一化 {len(active)} 条（去重 {len(removed)} 条"
+              + (f"、否决 {len(rejected_items)} 条" if rejected_items else "")
+              + "），素材无变化，复用设定集")
         return True, "stage1 完成（素材无变化，复用设定集）"
     if setting_valid:
         print(f"[stage1] 素材有变化（指纹不一致），重新归并设定集")
 
+    # ---- P2：增量判断（只新增时，把旧设定当累计稿；其余都退回全量）----
+    state = _load_stage_state()
+    inc_plan, inc_why = _incremental_plan(
+        state, active, rejected_hashes, extra_fp, setting_path, setting_valid, prev_sig)
+    print("[stage1] 增量判断：" + inc_why)
+    incremental_mode = False
+    incremental_items = []
+    if inc_plan is not None:
+        new_items = _items_with_shas(active, inc_plan["new_shas"])
+        unchanged_items = _items_with_shas(active, inc_plan["unchanged_shas"])
+        unchanged_paths = [Path(it.get("normalized")) for it in unchanged_items
+                           if it.get("normalized")]
+        if not new_items:
+            receipt_items = _build_receipt_items(
+                materials_dir=materials_dir, scanned=scanned_manifest, removed=removed,
+                pending_paths=[], throttled_paths=[],
+                rejected_hashes=rejected_hashes, scan_report=scan_report, ledger=ledger,
+                incremental_paths=unchanged_paths)
+            receipt["items"] = receipt_items
+            receipt["counts"] = _receipt_counts(receipt_items)
+            receipt["reused"] = True
+            receipt["reuse_reason"] = ("没有新增素材；已并入的素材保持原样，"
+                                       "本次未调用模型")
+            receipt["mode"] = "incremental-noop"
+            receipt["incremental"] = True
+            receipt["batches"] = 0
+            receipt["ok"] = True
+            _write_manifest(active, removed, manifest_path, sig)
+            _write_stage_state(active, extra_fp, run_id, setting_path)
+            _finalize_receipt(receipt, setting_path)
+            _write_receipt(receipt)
+            progress.mark_stage_done(1)
+            print("[stage1] 增量：没有新增素材（%d 篇已并入），未调用模型" % len(active))
+            return True, "stage1 完成（增量：无新增素材，未调用模型）"
+        incremental_mode = True
+        incremental_items = new_items
+        pending_paths = [Path(it.get("normalized")) for it in new_items
+                         if it.get("normalized")]
+        throttled_paths = []
+        receipt_items = _build_receipt_items(
+            materials_dir=materials_dir, scanned=scanned_manifest, removed=removed,
+            pending_paths=pending_paths, throttled_paths=[],
+            rejected_hashes=rejected_hashes, scan_report=scan_report, ledger=ledger,
+            incremental_paths=unchanged_paths)
+        receipt["items"] = receipt_items
+        receipt["counts"] = _receipt_counts(receipt_items)
+        receipt["mode"] = "incremental"
+        receipt["incremental"] = True
+        print("[stage1] 增量：只读新增 %d 篇；已并入 %d 篇不重读"
+              % (len(new_items), len(unchanged_items)))
+    else:
+        receipt["mode"] = "full"
+        receipt["incremental"] = False
+
     # ---- 碎片提炼（LLM）：结果作为额外输入喂给归并任务 ----
     extra_inputs = []
-    if scraps_index and scraps_batches:
+    if incremental_mode:
+        if scraps_index:
+            print("[stage1] 增量：碎片内容未变，已由累计稿承载，本轮不重复提炼")
+    elif scraps_index and scraps_batches:
         ok_s, msg_s, scraps_merge_path = run_scraps_merge(
             client, task_dir, SCRAPS_INDEX, scraps_dir, scraps_batches,
             merge_path=SCRAPS_MERGE, cost=cost, run_id=run_id)
         print("[stage1] %s" % msg_s)
         if not ok_s:
+            receipt["error"] = msg_s
+            receipt["counts"] = _receipt_counts(receipt_items)
+            _write_receipt(receipt)
             progress.set_stage(1, "failed", error=msg_s)
             return False, "stage1 碎片提炼失败: " + msg_s
         if scraps_merge_path and Path(scraps_merge_path).exists():
@@ -463,23 +1244,83 @@ def run_stage(cfg, proj, progress, db, cost, client=None, task_dir=None, run_id=
             except Exception:
                 pass
 
-    task = client.write_task(task_dir, "stage1_setting.md",
-                             build_setting_task(proj, manifest_path, normalized_dir,
-                                                extra_inputs=extra_inputs))
-    result = client.run_task(task)
-    if cost and run_id:
-        cost.charge_cost(run_id, 1, 0, result)
-    if result["exit_code"] != 0:
-        # 失败原因带出来（2026-11-03 错误契约）：旧版只写"子会话退出码非零"，
-        # llm_client 抓到的 stderr 报文整条丢掉 —— 排障只能猜。
-        from utils import error_contract
-        _why = error_contract.describe(result)
-        progress.set_stage(1, "failed", error=_why)
-        return False, "stage1 归并子会话失败：" + _why
-    ok, errors = validate_setting(setting_path)
-    if not ok:
-        progress.set_stage(1, "failed", error="; ".join(errors))
-        return False, "stage1 设定集校验失败: " + "; ".join(errors)
+    if incremental_mode:
+        ok_b, msg_b, _info_b = _run_setting_batches(
+            client=client, task_dir=task_dir, proj=proj,
+            normalized_dir=normalized_dir, pending_items=incremental_items,
+            extra_inputs=[], canon_path="data/setting/canon.json",
+            setting_path=setting_path, base_path=setting_path,
+            incremental=True, receipt=receipt, receipt_items=receipt_items,
+            cost=cost, run_id=run_id)
+        if not ok_b:
+            receipt["error"] = msg_b
+            receipt["counts"] = _receipt_counts(receipt_items)
+            _write_receipt(receipt)
+            progress.set_stage(1, "failed", error=msg_b)
+            print("[stage1] " + msg_b)
+            return False, "stage1 增量失败：" + msg_b
+    else:
+        preview_manifest = Path(task_dir) / "stage1_materials_preview.json"
+        Path(task_dir).mkdir(parents=True, exist_ok=True)
+        _write_manifest(active, removed, preview_manifest, sig)
+        body = build_setting_task(proj, preview_manifest, normalized_dir,
+                                  extra_inputs=extra_inputs, manifest=active)
+        inline_chars, inline_refs, inline_limit = _inline_budget(body)
+        receipt["inline_chars"] = inline_chars
+        receipt["inline_limit"] = inline_limit
+        receipt["inline_refs"] = inline_refs
+        if inline_chars > inline_limit:
+            pending_items = _items_for_paths(active, pending_paths)
+            if len(pending_items) != len(pending_paths):
+                print("[stage1] WARN 待归并清单映射数不一致：%d/%d，按清单条目继续"
+                      % (len(pending_items), len(pending_paths)))
+            if not pending_items:
+                err = ("待归并输入约 %d 字，超过单次内联上限 %d 字，"
+                       "且没有可按文件分批的待归并素材（可能是碎片/canon 过大）；"
+                       "本次未调用模型" % (inline_chars, inline_limit))
+                receipt["error"] = err
+                receipt["counts"] = _receipt_counts(receipt_items)
+                _write_receipt(receipt)
+                progress.set_stage(1, "failed", error=err)
+                print("[stage1] " + err)
+                return False, "stage1 失败：" + err
+            ok_b, msg_b, _info_b = _run_setting_batches(
+                client=client, task_dir=task_dir, proj=proj,
+                normalized_dir=normalized_dir, pending_items=pending_items,
+                extra_inputs=extra_inputs, canon_path="data/setting/canon.json",
+                setting_path=setting_path, base_path=None,
+                incremental=False, receipt=receipt, receipt_items=receipt_items,
+                cost=cost, run_id=run_id)
+            if not ok_b:
+                receipt["error"] = msg_b
+                receipt["counts"] = _receipt_counts(receipt_items)
+                _write_receipt(receipt)
+                progress.set_stage(1, "failed", error=msg_b)
+                print("[stage1] " + msg_b)
+                return False, "stage1 失败：" + msg_b
+        else:
+            receipt["batches"] = 1
+            task = client.write_task(task_dir, "stage1_setting.md", body)
+            result = client.run_task(task)
+            if cost and run_id:
+                cost.charge_cost(run_id, 1, 0, result)
+            if result["exit_code"] != 0:
+                # 失败原因带出来（2026-11-03 错误契约）：旧版只写"子会话退出码非零"，
+                # llm_client 抓到的 stderr 报文整条丢掉 —— 排障只能猜。
+                from utils import error_contract
+                _why = error_contract.describe(result)
+                receipt["error"] = _why
+                receipt["counts"] = _receipt_counts(receipt_items)
+                _write_receipt(receipt)
+                progress.set_stage(1, "failed", error=_why)
+                return False, "stage1 归并子会话失败：" + _why
+            ok, errors = validate_setting(setting_path)
+            if not ok:
+                receipt["error"] = "; ".join(errors)
+                receipt["counts"] = _receipt_counts(receipt_items)
+                _write_receipt(receipt)
+                progress.set_stage(1, "failed", error="; ".join(errors))
+                return False, "stage1 设定集校验失败: " + "; ".join(errors)
 
     # ---- 方案 C：设定集与大纲的重合度（2026-10-19）----
     # 判据：拿用户自己写的 user_outline **反查**设定集里的每个专名。
@@ -517,6 +1358,9 @@ def run_stage(cfg, proj, progress, db, cost, client=None, task_dir=None, run_id=
         print("[stage1] WARN 重合度检查失败（不阻断归并）：%s: %s"
               % (type(e).__name__, e))
     if coh_report and coh_report.get("verdict") == "block":
+        receipt["error"] = "设定集与大纲不配套：" + "；".join(coh_report.get("reasons") or [])
+        receipt["counts"] = _receipt_counts(receipt_items)
+        _write_receipt(receipt)
         progress.set_stage(1, "failed",
                            error="设定集与大纲不配套：" + "；".join(coh_report.get("reasons") or []))
         return False, ("stage1 失败：设定集与大纲不配套（多半是素材卡换错了书）—— 见 "
@@ -604,11 +1448,32 @@ def run_stage(cfg, proj, progress, db, cost, client=None, task_dir=None, run_id=
     except Exception as e:
         print(f"[WARN] vault_links 生成失败（不影响归并结果）: {e}")
 
+    try:
+        _write_manifest(active, removed, manifest_path, sig)
+    except Exception as e:                                    # noqa: BLE001
+        print("[stage1] WARN 素材清单写入失败（下次会全量重跑）：%s: %s"
+              % (type(e).__name__, e))
+    _write_stage_state(active, extra_fp, run_id, setting_path)
+    receipt["ok"] = True
+    receipt["error"] = ""
+    _finalize_receipt(receipt, setting_path)
+    _write_receipt(receipt)
+    out = receipt.get("output") or {}
+    if out.get("available"):
+        c = receipt.get("counts") or {}
+        print("[stage1] 进料回执：进模型 %d 篇 · 跳过 %d 篇 · 未进设定集 %d 篇 → %s"
+              % (c.get("pending", 0),
+                 int(c.get("total", 0)) - int(c.get("pending", 0)),
+                 len(out.get("zero_output") or []),
+                 "data/setting/stage1_receipt.json"))
+
     if a3_warnings:
         progress.set_stage(1, "done", warning="；".join(a3_warnings))
     else:
         progress.mark_stage_done(1)
-    print(f"[stage1] 素材归一化 {len(manifest)} 条（去重 {len(removed)} 条），设定集生成完成")
+    print(f"[stage1] 素材归一化 {len(active)} 条（去重 {len(removed)} 条"
+          + (f"、否决 {len(rejected_items)} 条" if rejected_items else "")
+          + "），设定集生成完成")
     msg = "stage1 完成"
     if a3_warnings:
         msg += "｜⚠️ " + "；".join(a3_warnings)
@@ -750,10 +1615,15 @@ def emit_tasks(cfg, proj, progress=None, task_dir=None, with_scraps=None, **_):
             "materials/raw 没有素材（%s），也没有既有设定集：请先放素材。" % materials_dir))
 
     manifest, removed = dedup(manifest)
+    active, rejected_items, _ledger = _ledger_split(manifest)
+    if not active and rejected_items:
+        return st.summarize(1, [], blocked=(
+            "materials/raw 的素材全部被作者判否（%d 篇）—— 没有可归并素材。"
+            % len(rejected_items)))
     extra_fp = [scraps_index["content_fingerprint"]] if scraps_index else []
-    sig = manifest_fingerprint(manifest, extra_fingerprints=extra_fp)
+    sig = manifest_fingerprint(active, extra_fingerprints=extra_fp)
     prev_sig = _load_prev_fingerprint(manifest_path)
-    _write_manifest(manifest, removed, manifest_path, sig)
+    _write_manifest(active, removed, manifest_path, sig)
 
     from utils import product_gate as pg
     setting_valid = setting_path.exists() and validate_setting(setting_path)[0]
@@ -768,11 +1638,13 @@ def emit_tasks(cfg, proj, progress=None, task_dir=None, with_scraps=None, **_):
     extra_inputs = []
     if Path(SCRAPS_MERGE).exists():
         extra_inputs.append(SCRAPS_MERGE)
-    body = build_setting_task(proj, manifest_path, normalized_dir, extra_inputs=extra_inputs)
+    body = build_setting_task(proj, manifest_path, normalized_dir,
+                              extra_inputs=extra_inputs, manifest=active)
     task = st.write_task(
         1, "setting.md", body, [pg.pending_rel(1, SELF_TARGET)], SELF_CRITERIA,
-        note=("素材 %d 条（去重 %d 条）；产物写候选区，作者批准后才会被采用"
-              % (len(manifest), len(removed))),
+        note=("素材 %d 条（去重 %d 条%s）；产物写候选区，作者批准后才会被采用"
+              % (len(active), len(removed),
+                 ("、否决 %d 条" % len(rejected_items)) if rejected_items else "")),
         task_dir=task_dir, stage_name="素材归并（设定集）")
     return st.summarize(1, [task],
                         hint="设定集写完重跑即可（会做有效性校验与状态标注）。")
@@ -811,10 +1683,14 @@ def main():
     removed = []
     if not args.no_dedup:
         manifest, removed = dedup(manifest)
+    active, rejected_items, _ledger = _ledger_split(manifest)
+    manifest = active
     extra_fp = [scraps_index["content_fingerprint"]] if scraps_index else []
     _write_manifest(manifest, removed, args.out,
                     manifest_fingerprint(manifest, extra_fingerprints=extra_fp))
     print(f"素材归一化: {len(manifest)} 条保留, {len(removed)} 条去重移除")
+    if rejected_items:
+        print(f"素材台账: {len(rejected_items)} 条已被作者否决（不进归并）")
     print(f"清单输出: {args.out}")
     return 0 if (manifest or scraps_index) else 1
 

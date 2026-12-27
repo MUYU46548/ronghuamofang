@@ -22,6 +22,7 @@
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import time
 from pathlib import Path
@@ -40,18 +41,29 @@ def _p(root, rel):
     return (Path(root) if root else Path(".")) / rel
 
 
-def safe_name(name):
-    """只允许裸文件名。返回 (ok, 原因)。"""
-    n = str(name or "").strip()
+def normalize_rel(name):
+    """接受 raw/ 或 scraps/ 下的**相对路径**；返回 (ok, 规范化路径或原因)。
+
+    P0（2026-12-27）：素材上到几百条时会用子目录分类。允许 `分类/卡.md`，
+    但仍拒绝绝对路径、盘符、`..` 和空名 —— 越界红线不变。
+    """
+    n = str(name or "").strip().replace("\\", "/")
     if not n:
         return False, "空文件名"
-    if "/" in n or "\\" in n:
-        return False, "含路径分隔符（只接受裸文件名）"
-    if n in (".", "..") or n.startswith(".."):
-        return False, "非法文件名"
-    if Path(n).is_absolute() or (len(n) > 1 and n[1] == ":"):
+    if n.startswith("/") or re.match(r"^[A-Za-z]:", n):
         return False, "绝对路径不被接受"
-    return True, ""
+    parts = [p for p in n.split("/") if p not in ("", ".")]
+    if not parts or any(p == ".." for p in parts):
+        return False, "非法文件名"
+    if any("\x00" in p for p in parts):
+        return False, "非法文件名"
+    return True, "/".join(parts)
+
+
+def safe_name(name):
+    """旧的二值入口（只判合不合法）。返回 (ok, 原因)。"""
+    ok, val = normalize_rel(name)
+    return ok, ("" if ok else val)
 
 
 def _load(root):
@@ -99,11 +111,11 @@ def move_many(root, names, to, allow_overwrite=False):
     # 源目录：从另一个容器搬（不猜“当前在哪”，按文件实际存在的那一侧找）
     moved, skipped = [], []
     for raw_name in names or []:
-        ok, why = safe_name(raw_name)
+        ok, val = normalize_rel(raw_name)
         if not ok:
-            skipped.append({"name": str(raw_name)[:60], "reason": why})
+            skipped.append({"name": str(raw_name)[:60], "reason": val})
             continue
-        name = str(raw_name).strip()
+        name = val
         src = None
         for kind, rel in KIND_DIRS.items():
             cand = _p(root, rel) / name
@@ -117,12 +129,12 @@ def move_many(root, names, to, allow_overwrite=False):
         if kind == to:
             skipped.append({"name": name, "reason": "已经在" + KIND_LABEL[to]})
             continue
-        dst = dst_dir / name
+        dst = dst_dir / Path(*name.split("/"))
         if dst.exists() and not allow_overwrite:
             skipped.append({"name": name, "reason": "目标已存在同名文件（不覆盖）"})
             continue
         try:
-            dst_dir.mkdir(parents=True, exist_ok=True)
+            dst.parent.mkdir(parents=True, exist_ok=True)
             shutil.move(str(src_path), str(dst))
         except OSError as e:
             skipped.append({"name": name, "reason": "移动失败：%s" % e})
@@ -147,11 +159,11 @@ def delete_many(root, names):
     trash_dir = _p(root, TRASH) / stamp
     moved, skipped = [], []
     for raw_name in names or []:
-        ok, why = safe_name(raw_name)
+        ok, val = normalize_rel(raw_name)
         if not ok:
-            skipped.append({"name": str(raw_name)[:60], "reason": why})
+            skipped.append({"name": str(raw_name)[:60], "reason": val})
             continue
-        name = str(raw_name).strip()
+        name = val
         src = None
         for kind, rel in KIND_DIRS.items():
             cand = _p(root, rel) / name
@@ -162,9 +174,9 @@ def delete_many(root, names):
             skipped.append({"name": name, "reason": "找不到这个素材"})
             continue
         rel, src_path = src
-        dst = trash_dir / name
+        dst = trash_dir / Path(*name.split("/"))
         try:
-            trash_dir.mkdir(parents=True, exist_ok=True)
+            dst.parent.mkdir(parents=True, exist_ok=True)
             shutil.move(str(src_path), str(dst))
         except OSError as e:
             skipped.append({"name": name, "reason": "删除失败：%s" % e})
@@ -195,15 +207,16 @@ def undo_last(root):
     undone, skipped = [], []
     for it in entry.get("items") or []:
         name = it.get("name")
-        ok, why = safe_name(name)
+        ok, val = normalize_rel(name)
         if not ok:
-            skipped.append({"name": str(name)[:60], "reason": why})
+            skipped.append({"name": str(name)[:60], "reason": val})
             continue
+        name = val
         cur_rel = it.get("to")          # 现在在哪
         back_rel = it.get("from")       # 回到哪
-        cur = _p(root, cur_rel) / name
+        cur = _p(root, cur_rel) / Path(*name.split("/"))
         back_dir = _p(root, back_rel)
-        back = back_dir / name
+        back = back_dir / Path(*name.split("/"))
         if not cur.is_file():
             skipped.append({"name": name, "reason": "当前位置找不到文件（可能已被手工搬走）"})
             continue
@@ -211,7 +224,7 @@ def undo_last(root):
             skipped.append({"name": name, "reason": "原位置已有同名文件（不覆盖）"})
             continue
         try:
-            back_dir.mkdir(parents=True, exist_ok=True)
+            back.parent.mkdir(parents=True, exist_ok=True)
             shutil.move(str(cur), str(back))
         except OSError as e:
             skipped.append({"name": name, "reason": "撤回失败：%s" % e})

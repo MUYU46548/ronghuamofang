@@ -2435,13 +2435,13 @@ body {
 /* 素材批量条（2026-11-05）：粘在列表上方，选中才出现 */
 .mat-batch {
   display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
-  margin: 10px 0; padding: 8px 10px; border-radius: 8px;
+  margin: 12px 0; padding: 8px 12px; border-radius: 8px;
   border: 1px solid rgba(155, 143, 196, 0.45);
   background: rgba(155, 143, 196, 0.10);
 }
 /* 阶段 1 会读哪些（2026-11-27）：不用“卡片/碎片”考用户，直接给清单 */
 .material-scan {
-  margin: 0 0 12px; padding: 10px 12px; border-radius: 8px;
+  margin: 0 0 12px; padding: 12px; border-radius: 8px;
   border: 1px solid var(--border); background: var(--card);
 }
 .material-scan-head {
@@ -2458,6 +2458,59 @@ body {
 .mat-row { cursor: pointer; }
 .mat-row:hover { background: rgba(155, 143, 196, 0.06); }
 .mat-row.is-sel { background: rgba(155, 143, 196, 0.16); }
+/* 素材台账（P0，2026-12-27）：筛选条 + 上次归并 + 状态列 */
+.mat-head { flex-wrap: wrap; gap: 8px 12px; }
+.mat-head h3 { flex: 1 1 240px; min-width: 0; }
+.mat-count { white-space: nowrap; }
+.mat-head-actions {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.mat-ai {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
+  margin: 0 0 12px;
+}
+.mat-filters {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
+  margin: 0 0 12px;
+}
+.mat-filter {
+  display: inline-flex; align-items: center; gap: 4px;
+  min-height: 28px; padding: 4px 12px; border-radius: 999px;
+  border: 1px solid var(--border); background: var(--card);
+  color: var(--muted-foreground); font-size: 12px; cursor: pointer;
+}
+.mat-filter:hover { border-color: var(--accent); color: var(--ink); }
+.mat-filter:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.mat-filter.on {
+  background: var(--accent-soft); border-color: var(--accent);
+  color: var(--ink-accent); font-weight: 600;
+}
+.mat-filter .meta { font-size: 12px; color: var(--muted); }
+.mat-query { width: 176px; }
+.material-receipt {
+  margin: 0 0 12px; padding: 12px; border-radius: 8px;
+  border: 1px solid var(--border); background: var(--card);
+}
+.material-receipt-head {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+}
+.mat-batch-row {
+  flex-basis: 100%; display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+}
+.mat-batch-decide {
+  flex-basis: 100%; display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  padding-top: 8px; border-top: 1px dashed var(--border);
+}
+.mat-batch-decide .text-input { flex: 1 1 220px; min-width: 180px; }
+.mat-name { display: flex; flex-direction: column; gap: 4px; }
+.mat-name .meta { font-size: 12px; }
+.mat-state-cell { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
+.mat-table td { vertical-align: top; }
+@media (max-width: 1400px) {
+  .mat-head .spacer { display: none; }
+  .mat-head-actions { flex: 1 1 100%; justify-content: flex-start; }
+}
 /* 知识库扫描三态里的“启用了但没配目录”（2026-11-05）：说人话，别用报错红 */
 .vault-state-warn {
   padding: 8px 10px; border-left: 2px solid var(--warn);

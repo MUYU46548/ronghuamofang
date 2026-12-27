@@ -10,7 +10,7 @@
 - M1 造 12 个文件 → 选 8 个批量移动 → 撤回 → 8 个都回到原目录（逐个比对路径）
 - M2 撤回后 **mtime 不被改写**（搬家用 rename 语义，不是重写）
 - M3 删除进回收站（不是真删）→ 撤回能搬回
-- M4 路径穿越（`../x`、`a/b`、绝对路径）一律拒收
+- M4 路径穿越（`../x`、绝对路径、盘符）一律拒收；相对子目录合法（见 test_materials_nested.py）
 - M5 目标已有同名文件 → 拒收那一条并给原因，不覆盖
 - M6 一步撤回不了（文件已被手工搬走）时**整步不落账**，并如实报错
 
@@ -90,8 +90,8 @@ def main():
         check("撤回删除成功", ok4 and len(res4["undone"]) == 2, res4)
         check("两个都回来了", (raw / names[8]).exists() and (raw / names[9]).exists())
 
-        print("\n[M4] 路径穿越被拒")
-        ok5, res5 = ops.move_many(tmp, ["../evil.md", "a/b.md", "C:\\x.md", ".."], "scraps")
+        print("\n[M4] 路径穿越被拒（相对子目录另由 test_materials_nested.py 验）")
+        ok5, res5 = ops.move_many(tmp, ["../evil.md", "../evil2.md", "C:\\x.md", ".."], "scraps")
         check("四个都被拒", len(res5["skipped"]) == 4, res5["skipped"])
         check("没有任何文件被搬走", len(list(scraps.glob("*.md"))) == 0)
         check("拒收理由说人话",

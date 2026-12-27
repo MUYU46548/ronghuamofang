@@ -62,12 +62,15 @@
         <div class="meta">
           这些是从你的设定稿、名词表、角色名册里读出来的：同一件事有两种说法。
           每条选一版，或者保持设定集现状。<b>裁决只记账，不会自动改设定集</b>——改不改是下一步。
+          带“AI 初筛”的只是机器候选，以源文件为准。
         </div>
         <div v-for="m in manual" :key="m.id" class="my-2 rounded-[var(--r-sm)] border border-[var(--border)] bg-[var(--field-inset)] px-3 py-2.5">
           <div class="row-wrap">
             <b class="text-[color:var(--ink)]">{{ m.name }}</b>
             <UiBadge variant="neutral">{{ m.field }}</UiBadge>
             <span class="text-[length:var(--fs-ui)] text-[color:var(--muted)]">#{{ m.id }}</span>
+            <span v-if="m.origin === 'ai-screen'" class="meta"
+                  title="机器初筛的候选，不是定论；请照源文件核对">AI 初筛</span>
             <span v-if="m.current" class="meta ml-2">设定集现在：{{ m.current }}</span>
           </div>
           <div v-if="m.question" class="my-1.5 text-[length:var(--fs-ui)] leading-[1.7] text-[color:var(--ink)]">{{ m.question }}</div>
@@ -77,7 +80,9 @@
             <span v-if="v.file" class="meta flex-1">{{ v.file }}</span>
             <UiButton :disabled="!!resolving" @click="startResolve(m, v.value)">选这版</UiButton>
           </div>
-          <div v-if="m.suggestion" class="meta my-1.5">整理者的建议：{{ m.suggestion }}（可以推翻）</div>
+          <div v-if="m.suggestion" class="meta my-1.5">
+            {{ m.origin === "ai-screen" ? "机器初筛的建议" : "整理者的建议" }}：{{ m.suggestion }}（可以推翻）
+          </div>
           <div v-if="m.decided"
                class="mt-1.5 rounded-[var(--r-sm)] border-l-[3px] border-[var(--ok)] bg-[var(--field-dim)] px-2.5 py-1.5 text-[length:var(--fs-ui)] leading-[1.7] text-[color:var(--ink)]">
             已裁决：<b>{{ chosenLabel(m.decided.chosen) }}</b>（{{ m.decided.at }}）—— {{ m.decided.reason }}

@@ -3336,6 +3336,12 @@ class Handler(BaseHTTPRequestHandler):
         elif p == "/materials/scan":
             # 阶段 1 会读哪些 / 跳过哪些（零 token，只读）：不让用户猜“算不算卡片”。
             self._send(*_dom(dom_materials.handle_materials_scan(self)))
+        elif p == "/materials/receipt":
+            # 上一轮阶段 1 进料回执（P0，2026-12-27）：读入/跳过/零产出。
+            self._send(*_dom(dom_materials.handle_materials_receipt(self)))
+        elif p == "/materials/screen":
+            # 上一次 AI 初筛报告（P1，2026-12-27）：只读候选，不是判定。
+            self._send(*_dom(dom_materials.handle_materials_screen(self)))
         elif p.startswith("/materials/read/"):
             # 实现已迁至 nf_api_domains.materials（P2 拆分）；此处只做转发。
             self._send(*_dom(dom_materials.handle_materials_read(
@@ -4895,6 +4901,13 @@ class Handler(BaseHTTPRequestHandler):
                     self._send(400, {"ok": False, "error": type(e).__name__ + ": " + str(e)[:200]})
             elif p == "/materials/save":
                 self._send(*_dom(dom_materials_write.handle_materials_save(self, body)))
+            elif p == "/materials/decision":
+                # 作者批量判定素材（P0，2026-12-27）：采用/存疑/否决/清除。
+                # 端点内部 GUI 双因子；外部 Agent 只能读 list/receipt。
+                self._send(*_dom(dom_materials.handle_materials_decision(self, body)))
+            elif p == "/materials/screen":
+                # 起一个后台 AI 初筛（P1）：只产冲突/噪音候选；不自动判否。
+                self._send(*_dom(dom_materials.handle_materials_screen_start(self, body)))
             elif p == "/materials/delete":
                 # 删除素材（body: {name} 或 {names:[...], confirm:true}）
                 # 2026-11-05：改走归档回收站（可撤回）；单条沿用老形状。
