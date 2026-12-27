@@ -28,8 +28,9 @@
 2. 打开 `http://localhost:5180/#/showroom`（也可直接开上面六块地址之一）。
 3. 顶部“主题”下拉切 10 套主题；上一块 / 下一块按 `catalog → editor → review → ledger → run → settings` 走。
 4. 控件目录里也能直接点 10 个主题按钮切主题（与下拉同一状态）。
-5. 说明：本机 5180 曾被同机的司天 dev 服务占用时会启动失败（`strictPort`）；不要杀别人的进程，
-   可换空闲端口验证（例如 `vite --config vite.config.js --port 5181`）。验收截图即按同配置在空闲端口跑出。
+5. 端口：5180 只是默认；被别的 dev 服务占用时**直接换一个空闲端口**（不要杀别人的进程），例如在 `console/` 下
+   `node node_modules/vite/bin/vite.js --config vite.config.js --port 5181 --strictPort`，再打开
+   `http://localhost:5181/#/showroom`。`tests/e2e/e2e_showroom.py` 默认自起随机空闲端口，不依赖 5180。
 
 ## 怎么照抄
 
@@ -57,6 +58,10 @@
    - 独立项目若原样复用仓库的 `tailwind.config.js` / `postcss.config.js`（它们是 CommonJS
      `module.exports`），临时 `package.json` **不要写 `"type": "module"`**，否则 Vite 报
      `module is not defined in ES module scope`；要么保持 CJS，要么把配置改成 ESM / 改名 `.cjs`。
+   - `console/src/style.css` 的 `.brand-mark` 引用 `./assets/logo-light.svg` / `logo-dark.svg`：
+     独立工程不用 `.brand-mark` 就不必带 `console/src/assets/`；要用就把 `console/src/assets/` 一并复制
+     （缺了只是控制台 404，不影响块渲染）。复用仓库 `node_modules` 时把 Vite 的 `cacheDir` 指到临时目录
+     （或复制依赖），否则预构建缓存会写回 `console/node_modules/.vite/`。
    - 主题类挂在 `<html>`：`theme-<id>`，暗色再加 `is-dark`（`themes.js` 的 `setShowroomTheme` 已处理；
      自己搭时至少要给 `<html>` 挂上）。纸墨轨的 6 个令牌每套主题都有；系统宋体栈不打包字体。
    - 字号四档：18（标题）/ 15（纸墨正文、卡片标题）/ 13（工具界面）/ 12（辅助）；
@@ -110,7 +115,12 @@ createApp(EditorBlock).mount("#app");
   - 10 套主题各出编辑台 + 控件目录：20 张（与上合并去重后新增 16 张）→ 共 30 张；
     另附 2 张 `catalog-full-*`（1280 宽 × 1200 高，用来看长页下半部分；不进 1280×800 最小集）与
     1 张 `catalog-dialog-paper-purple.png`（纸墨弹窗打开态）。
+  - `states/`：10 套主题 ×（控件目录“更多”ghost 按钮的悬停 / 按下）= 20 张。
 - `docs/showroom/验收记录-20261227.md`：看过哪些图、机器扫结果、回归结果、未验项如实登记。
-- `docs/showroom/TRIAL_20261227.md` + `docs/showroom/trials/`：干净子会话盲抄“编辑台”的记录与 1280×800 深浅截图。
+  - `tests/e2e/e2e_showroom.py`：10 套主题 × 6 块 + 两个弹窗打开态（字号 / 间距 / 对比度 / 可点区 / 空态），
+    10 套主题 × 6 块的焦点 Tab 走查 + 两个弹窗打开态的焦点走查（焦点进弹窗并在弹窗内循环），
+    每主题悬停 / 按下 / 过渡 / 加载动画（含 `prefers-reduced-motion`），全轮 console error 为 0。
+- `docs/showroom/TRIAL_20261227.md` + `docs/showroom/trials/`：干净子会话盲抄的记录与 1280×800 截图：
+  第 1/2 轮“编辑台”深浅两张；第 3 轮六块 × 10 套主题 60 张（`trials/blocks-20261227/`，报告 `blind-copy-blocks-REPORT.md`）。
 
 样板房不是产品功能：不接真实数据 / 接口、不保存项目；不挂进旧 `App.vue` 的菜单或设置；生产构建不得包含它。

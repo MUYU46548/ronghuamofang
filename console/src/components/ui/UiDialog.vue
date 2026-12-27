@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 
 defineOptions({ inheritAttrs: false });
 
@@ -12,6 +12,8 @@ const props = defineProps({
   variant: { type: String, default: "default" },
 });
 const emit = defineEmits(["update:modelValue"]);
+const boxEl = ref(null);
+let lastFocused = null;
 
 const isTool = computed(() => props.variant === "tool");
 const isPaper = computed(() => props.variant === "paper");
@@ -63,8 +65,50 @@ const footCls = computed(() => {
 function close() {
   emit("update:modelValue", false);
 }
+
+function focusables() {
+  const root = boxEl.value;
+  if (!root) return [];
+  return Array.from(root.querySelectorAll(
+    'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), ' +
+    'textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+  )).filter((el) => {
+    const cs = getComputedStyle(el);
+    if (cs.display === "none" || cs.visibility === "hidden") return false;
+    const r = el.getBoundingClientRect();
+    return r.width > 0 && r.height > 0;
+  });
+}
+
+// 焦点进出（2026-12-27）：打开时把焦点移进弹窗、Tab 在弹窗内循环、关闭时还给原触发元素。
+watch(() => props.modelValue, (open) => {
+  if (open) {
+    lastFocused = document.activeElement;
+    nextTick(() => {
+      const f = focusables();
+      if (f[0] && f[0].focus) f[0].focus();
+    });
+  } else if (lastFocused && lastFocused.focus) {
+    try { lastFocused.focus(); } catch { /* 触发元素已不在文档里 */ }
+    lastFocused = null;
+  }
+});
+
 function onKey(e) {
-  if (e.key === "Escape" && props.modelValue) close();
+  if (!props.modelValue) return;
+  if (e.key === "Escape") { close(); return; }
+  if (e.key !== "Tab") return;
+  const f = focusables();
+  if (!f.length) { e.preventDefault(); return; }
+  const root = boxEl.value;
+  const active = document.activeElement;
+  const inside = !!(root && active && root.contains(active));
+  if (e.shiftKey) {
+    if (!inside || active === f[0]) { e.preventDefault(); f[f.length - 1].focus(); }
+  } else if (!inside || active === f[f.length - 1]) {
+    e.preventDefault();
+    f[0].focus();
+  }
 }
 onMounted(() => window.addEventListener("keydown", onKey));
 onBeforeUnmount(() => window.removeEventListener("keydown", onKey));
@@ -76,7 +120,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKey));
          class="fixed inset-0 z-[90] flex items-center justify-center bg-[var(--scrim)] p-4"
          @click.self="close">
       <div :class="boxCls" role="dialog" aria-modal="true" :aria-label="title || '弹窗'"
-           :style="{ maxWidth: width }">
+           :style="{ maxWidth: width }" ref="boxEl">
         <div :class="headCls">
           <h3 :class="titleCls">{{ title }}</h3>
           <button type="button" :class="closeCls"
