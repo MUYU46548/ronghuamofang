@@ -228,6 +228,10 @@ def test_spawn_guards():
               env.get("NF_ROOT") == str(root), env.get("NF_ROOT"))
         check("D2c cwd=项目根", captured.get("kw", {}).get("cwd") == str(root),
               captured.get("kw", {}).get("cwd"))
+        check("D2d 代拉时告诉 nf_api 父进程 pid（桥退出它自停）",
+              "--parent-pid" in captured.get("cmd", [])
+              and str(os.getpid()) in [str(x) for x in captured.get("cmd", [])],
+              captured.get("cmd"))
 
 
 def test_backend_gate_lazy():

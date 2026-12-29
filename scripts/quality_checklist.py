@@ -72,6 +72,17 @@ def check_degeneration(text, chapter_no):
     return issues
 
 
+def check_forbidden_phrases(text, chapter_no):
+    """OB35 用户点名的禁忌句/垃圾句：出现即失败（不许只警告）。"""
+    try:
+        from utils.forbidden_phrases import issues as _fp_issues
+        return _fp_issues(text, "第%d章" % chapter_no)
+    except Exception as e:                                    # noqa: BLE001
+        # 读不到/跑不起来不许当成“通过”（S-09）
+        return ["第%d章 禁忌句检查没跑起来（%s: %s）—— 不当作通过"
+                % (chapter_no, type(e).__name__, str(e)[:120])]
+
+
 def check_consistency(text, chapter_no, setting, require_character=True):
     """检查3：角色一致性。
 
@@ -260,6 +271,7 @@ def main():
         issues = []
         issues.extend(check_structure(chapter_file, ch))
         issues.extend(check_degeneration(text, ch))
+        issues.extend(check_forbidden_phrases(text, ch))
         issues.extend(check_consistency(text, ch, SETTING,
                                         require_character=_require_character))
         issues.extend(check_word_count(text, ch, PROJECT))

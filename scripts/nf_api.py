@@ -194,6 +194,7 @@ try:
     from nf_api_domains import scraps_write as dom_scraps_write  # noqa: E402 (碎片写侧：保存/删除/提升)
     from nf_api_domains import review_actions as dom_review_actions  # noqa: E402 (批注/决策/批量精修/自动重写)
     from nf_api_domains import sandbox as dom_sandbox      # noqa: E402
+    from nf_api_domains import writeback as dom_writeback  # noqa: E402 (成品回写 2026-12-27)
     from nf_api_domains import setting_state as dom_setting_state  # noqa: E402
     from nf_api_domains import factory as dom_factory      # noqa: E402 (0.6.7 出厂/用户数据分治)
     from nf_api_domains import book_extract as dom_book_extract      # noqa: E402 (0.7.13 成书提炼：书 → 正典)
@@ -235,6 +236,7 @@ except Exception as _dom_err:                            # noqa: BLE001
     dom_project = None
     dom_runtime = None
     dom_sandbox = None
+    dom_writeback = None
     dom_setting_state = None
     dom_refine = None
     dom_factory = None
@@ -483,6 +485,9 @@ NEEDS_MODEL_ENDPOINTS = frozenset({
     # 与其它“要模型”的按钮同族，必须在这里前置拦下并说清楚。
     "/review/run",              # 章节审查（reviewer 模型逐章找缺陷）
     "/chapter_check/run",       # 章后检查（卡 4，单轮 checker 模型；2026-12-23 接线）
+    # 成品回写（2026-12-27）：起批出清单 / 放行按模板生成草稿都要调模型。
+    "/writeback/create",
+    "/writeback/release",
     "/batch_refine/run",        # 批量精修（polisher 模型按决策改稿）
     # 讨论 AI 轮（2026-11-16，C13）：**不在**本清单。
     # 它在 self 下有自己的分支（出任务书 → 执行方写产物 → 再点一次收编），
@@ -3150,6 +3155,24 @@ class Handler(BaseHTTPRequestHandler):
         elif p == "/sandbox/file":
             # 沙盒产物只读预览（审核“通过”前必须能看清真实内容，否则是盲签）。
             self._send(*_dom(dom_sandbox.handle_sandbox_file(self)))
+        elif p == "/writeback/state":
+            # 成品回写（2026-12-27）：批次列表 + 当前批次（只读）。
+            self._send(*_dom(dom_writeback.handle_writeback_state(self)))
+        elif p == "/writeback/queue":
+            # 三栏审稿视图：批次 + 草稿正文 + 与现库差异（只读）。
+            self._send(*_dom(dom_writeback.handle_writeback_queue(self)))
+        elif p == "/writeback/vault/reference":
+            # 审稿右栏：同类别已有 + 索引页 + 现库词条（只读）。
+            self._send(*_dom(dom_writeback.handle_writeback_vault_ref(self)))
+        elif p == "/writeback/vault/search":
+            # 全库只读搜索（跳过隐藏/模板/沙盒目录）。
+            self._send(*_dom(dom_writeback.handle_writeback_vault_search(self)))
+        elif p == "/writeback/vault/page":
+            # 只读打开库内一页（双链/索引页跳转用）。
+            self._send(*_dom(dom_writeback.handle_writeback_vault_page(self)))
+        elif p == "/writeback/vault/resolve":
+            # 把 [[目标]] 解析成库内页面（按文件名/标题/别名；只读）。
+            self._send(*_dom(dom_writeback.handle_writeback_vault_resolve(self)))
         elif p == "/factory/list":
             # 出厂内容盘点（清单 + 样例逐字节命中）；只读，实现在域模块。
             self._send(*_dom(dom_factory.handle_factory_list(self)))
@@ -3940,6 +3963,19 @@ class Handler(BaseHTTPRequestHandler):
                     overwrite=bool(body.get("overwrite")),
                     interactive=False)     # HTTP 没有 stdin：不给 yes 就只出清单
                 payload = {k: v for k, v in res.items() if k != "chapters"}
+                # 2026-12-29（卡 b6957860 P2-1）：导入 docx 时只读标点体检（不写盘）。
+                # 只对确实存在的 .docx 跑；读不到/跑不起来就 unknown，不冒充通过。
+                try:
+                    _pdoc = Path(path)
+                    if _pdoc.suffix.lower() == ".docx" and _pdoc.is_file():
+                        from utils.docx_punct import gui_check as _punct_gui_check
+                        payload["punct_check"] = _punct_gui_check(str(_pdoc))
+                except Exception as _pe:                      # noqa: BLE001
+                    payload["punct_check"] = {
+                        "state": "unknown",
+                        "text": "标点体检没跑起来（不代表没问题）：%s: %s"
+                                % (type(_pe).__name__, str(_pe)[:120]),
+                    }
                 self._send(200 if res.get("ok") else 400, payload)
             elif p == "/costs/rates":
                 # 定价表保存（GUI 定价编辑器写入）。
@@ -4207,6 +4243,24 @@ class Handler(BaseHTTPRequestHandler):
                 # 不写不删沙盒文件、绝不碰 vault —— 决策权始终在用户手里。
                 # 必须把已读的 body 传进去：请求体是一次性流，handler 再读会挂死。
                 self._send(*_dom(dom_sandbox.handle_sandbox_review(self, body)))
+            elif p == "/writeback/create":
+                # 成品回写起批：读成品 Word + 模板目录 → 模型出候选清单（不写草稿）。
+                self._send(*_dom(dom_writeback.handle_writeback_create(self, body)))
+            elif p == "/writeback/list/save":
+                # 改清单条目/档位/模板列（人的动作；GUI 双因子）。
+                self._send(*_dom(dom_writeback.handle_writeback_save_list(self, body)))
+            elif p == "/writeback/release":
+                # 清单放行：按所选模板生成草稿（人的动作；GUI 双因子）。
+                self._send(*_dom(dom_writeback.handle_writeback_release(self, body)))
+            elif p == "/writeback/draft/save":
+                # 手改草稿（结构回检过才写；sha256 变自动回待审）。
+                self._send(*_dom(dom_writeback.handle_writeback_save_draft(self, body)))
+            elif p == "/writeback/review":
+                # 审稿通过/驳回/退回待审（人的动作；通过才落库内沙盒）。
+                self._send(*_dom(dom_writeback.handle_writeback_review(self, body)))
+            elif p == "/writeback/revision/add":
+                # 新增修订建议（文件/改前/改后/理由/出处；同队列）。
+                self._send(*_dom(dom_writeback.handle_writeback_revision_add(self, body)))
             elif p == "/discuss/open":
                 # 开讨论：写 data/discuss/NN/<主题>.md（只追加，不碰正文）
                 self._send(*_dom(dom_thread.handle_discuss_open(self, body)))
@@ -5118,6 +5172,8 @@ def main():
                         help="数据根目录（覆盖 NF_ROOT）")
     parser.add_argument("--allow-fake", action="store_true",
                         help="测试模式：stage/refine 用 FakeClient（无 LLM）")
+    parser.add_argument("--parent-pid", type=int, default=0,
+                        help="由 MCP 桥代拉时传入：父进程退出后本服务自停")
     args = parser.parse_args()
     # ---- 项目根存在性校验（2026-10-11 工单 P0-3）----
     # NF_ROOT / --root 指向不存在的目录 → 启动即人话报错退出。不拦的实测后果：
@@ -5201,6 +5257,12 @@ def main():
     print("[nf_api] 端点: /health /state /about /agent/runs /models /stage/{n}/run /stages/run /import/docx /stage/skip /logs/tail /stream/{job_id} /stop /jobs/{id} /approve /reject /refine/* /outline/* /snapshot /costs/prompts/* /config/style_notes /materials/* /project/*")
     if mcp_started:
         print(f"[nf_api] MCP 工具: {', '.join(t['name'] for t in __import__('nf_mcp').MCP_TOOLS)}")
+    if args.parent_pid:
+        try:
+            from utils.parent_watch import start_parent_watchdog
+            start_parent_watchdog(args.parent_pid)
+        except Exception as _e:                             # noqa: BLE001
+            print(f"[nf_api] 父进程回收未启用（不影响服务）: {_e}")
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:

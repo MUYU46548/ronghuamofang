@@ -374,6 +374,12 @@ def main():
                 txt = prev.inner_text()
                 check("清单含切分模式与章数", "切分模式" in txt and "3 章" in txt, txt[:180])
                 check("清单明示确认前不落盘", "确认前一个文件都不会写" in txt, txt[:180])
+                pc = prev.locator(".import-punct")
+                check("标点体检上屏（只读）", pc.count() == 1,
+                      pc.inner_text()[:160] if pc.count() else "无")
+                if pc.count():
+                    check("干净 docx 标点体检为正常", "正常" in pc.inner_text(),
+                          pc.inner_text()[:160])
             check("预检阶段**没有**落盘（红线2）",
                   not (ws / "data" / "chapters" / "raw").exists())
             ux.shot(page, "FREE6_import_preview")

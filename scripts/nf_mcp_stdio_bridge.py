@@ -346,8 +346,11 @@ def _spawn_nf_api(root, api_script=None, popen=None):
             | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200)
     else:
         kwargs["start_new_session"] = True
+    # 2026-12-29（卡 f0d45854）：告诉 nf_api 自己的父进程是谁 —— 桥退出后
+    # nf_api 会自停，不再“人死了还在呼吸”。桌面端拉起的 nf_api 不传这个参数。
+    cmd = [sys.executable, str(api_script), "--parent-pid", str(os.getpid())]
     try:
-        p = (popen or subprocess.Popen)([sys.executable, str(api_script)], **kwargs)
+        p = (popen or subprocess.Popen)(cmd, **kwargs)
     except OSError as e:
         _log("自启动失败（拉起 nf_api 时出错）: %s" % e)
         return None

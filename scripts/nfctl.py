@@ -2223,6 +2223,10 @@ def main(argv=None):
     p_api = sub.add_parser("api", parents=[common], help="只读转发 GET 到 nf_api")
     p_api.add_argument("path", help="如 /state、/health、/outline/trend、/costs/summary")
     p_api.add_argument("--port", type=int, default=API_PORT)
+    p_wb = sub.add_parser("setting-writeback", parents=[common],
+                          help="成品回写：查看批次状态 / 检查模板目录（只读；放行与审稿只在界面）")
+    p_wb.add_argument("--batch", default="", help="只看某个批次")
+    p_wb.add_argument("--templates", default="", help="检查这个模板目录里每份模板能否切槽")
     p_mc = sub.add_parser("model-check", parents=[common],
                           help="模型/供应商切换通道自检（换模型前跑，防切完哑火）")
     p_mc.add_argument("provider", nargs="?", default=None,
@@ -2255,6 +2259,20 @@ def main(argv=None):
     sub.add_parser("doc-audit", parents=[common],
                    help="设定集 + 大纲体检：同名说法不一/空字段/只有名字/时间线乱序/大纲里的人地"
                         "不在设定里（只读，不调模型）")
+    p_punct = sub.add_parser("punct", parents=[common],
+                             help="成品 docx 标点体检/清洗：默认 --check 只判会看错，"
+                                  "--strict 才把混排可拆算脏")
+    p_punct.add_argument("file", help="要处理的 .docx 路径")
+    p_punct.add_argument("--check", action="store_true",
+                         help="只体检不写盘；会看错/残留退出码 1")
+    p_punct.add_argument("--strict", action="store_true",
+                         help="严格体检：混排 run 未拆也算脏（CI/发版用）")
+    p_punct.add_argument("--font", default=None, help="强制指定中文字体")
+    p_punct.add_argument("--out", default=None,
+                         help="输出路径（默认同目录 <名>（标点修订）.docx）")
+    p_punct.add_argument("--no-font", action="store_true", help="只洗形态，不碰字体")
+    p_punct.add_argument("--show-changes", action="store_true",
+                         help="打印改写样例（最多 12 段）")
     p_rel = sub.add_parser("release-check", parents=[common],
                            help="发版前必跑：质量门 + 全量测试 + MCP 真机握手 + e2e 视觉验收 + 产物核验")
     p_rel.add_argument("--skip-e2e", action="store_true",
@@ -2593,6 +2611,25 @@ def main(argv=None):
         # error 级命中 → 退出码 1；warn/info 不算红（不拿“疑似”当判决）。
         return 0 if not data["counts"]["error"] else 1
 
+    if args.cmd == "punct":
+        # 成品 docx 标点体检/清洗（2026-12-29）：转发唯一实现 utils.docx_punct.main，
+        # 不在 nfctl 里复制规则；--check 默认只判“会看错”，--strict 才算混排可拆。
+        from utils.docx_punct import main as _docx_punct_main
+        _argv = [args.file]
+        if args.check:
+            _argv.append("--check")
+        if args.strict:
+            _argv.append("--strict")
+        if args.font:
+            _argv += ["--font", args.font]
+        if args.out:
+            _argv += ["--out", args.out]
+        if args.no_font:
+            _argv.append("--no-font")
+        if args.show_changes:
+            _argv.append("--show-changes")
+        return _docx_punct_main(_argv)
+
     if args.cmd == "reconcile":
         from utils.index_reconcile import reconcile
         proj = _read_yaml(root / "config" / "project.yaml", {}) or {}
@@ -2603,6 +2640,43 @@ def main(argv=None):
               else render_reconcile(data))
         # 不一致 → 退出码 1：Agent 能据此判断“素材没齐”，不必自己解析文本。
         return 0 if data["verdict"] != "mismatch" else 1
+
+    if args.cmd == "setting-writeback":
+        from utils import setting_writeback as wb
+        if args.templates:
+            from pathlib import Path as _P
+            tdir = _P(args.templates)
+            rows = []
+            for name in wb.list_template_files(tdir):
+                try:
+                    tpl, sha = wb.load_template(tdir, name)
+                    rows.append({"name": name, "ok": True, "slots": len(tpl["slots"]),
+                                 "sha256": sha})
+                except Exception as e:                  # noqa: BLE001
+                    rows.append({"name": name, "ok": False, "error": str(e)})
+            out = {"ok": bool(rows) and all(x["ok"] for x in rows),
+                   "template_dir": str(tdir), "templates": rows}
+            if as_json:
+                print(json.dumps(out, ensure_ascii=False, indent=2))
+            else:
+                print("[setting-writeback] 模板目录：" + str(tdir))
+                if not rows:
+                    print("  没有找到 .md 模板")
+                for x in rows:
+                    print(("  ✅ " if x["ok"] else "  ❌ ") + x["name"]
+                          + ((" 槽位 %d" % x["slots"]) if x.get("ok") else "  " + x.get("error", "")))
+            return 0 if out["ok"] else 1
+        data = wb.state(root, args.batch or "")
+        if as_json:
+            print(json.dumps(data, ensure_ascii=False, indent=2))
+        else:
+            print("[setting-writeback] 批次 %d 个" % len(data.get("batches") or []))
+            for b in data.get("batches") or []:
+                c = b.get("counts") or {}
+                print("  %s  《%s》  已放行=%s  待审 %d / 已通过 %d / 已驳回 %d"
+                      % (b["batch_id"], b.get("book"), b.get("released"),
+                         c.get("pending", 0), c.get("approved", 0), c.get("rejected", 0)))
+        return 0
 
     if args.cmd == "test":
         data = run_tests(root, pattern=args.pattern, verbose=args.verbose,

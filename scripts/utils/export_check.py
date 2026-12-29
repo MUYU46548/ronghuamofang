@@ -92,6 +92,63 @@ def check_merged_md(md_text, expect_chapters=None):
             errors.append(f"章数不足：合并稿 {len(nums)} 章 < 计划 {expect_chapters} 章"
                           "（部分章节尚未生成）")
 
+    # ---- 禁忌句（OB35 2026-12-19 用户注）：出现即拦，不出文件 ----
+    try:
+        from utils.forbidden_phrases import issues as _forbidden_issues
+        errors.extend(_forbidden_issues(text, "合并稿", limit=8))
+    except Exception as _e:                                  # noqa: BLE001
+        errors.append("禁忌句检查没跑起来（%s: %s）—— 不当作通过"
+                      % (type(_e).__name__, str(_e)[:120]))
+
+    # ---- 标点形态 / 错字用字（OB35 P1 导出前闸门，2026-12-29）----
+    try:
+        from utils.punct_check import check_punctuation as _check_punct
+        _pe, _pw, _ = _check_punct(text)
+        for _e in _pe[:8]:
+            errors.append("标点形态：" + str(_e))
+        for _w in _pw[:8]:
+            warnings.append("标点形态提示：" + str(_w))
+    except Exception as _e:                                  # noqa: BLE001
+        errors.append("标点形态检查没跑起来（%s: %s）—— 不当作通过"
+                      % (type(_e).__name__, str(_e)[:120]))
+    try:
+        import proofread as _proofread
+        _pf = _proofread.check_confusables(text, 0)
+        _pf_errs = [f for f in _pf if str(f.get("severity")) == "error"]
+        _pf_warns = [f for f in _pf if str(f.get("severity")) != "error"]
+        for _f in _pf_errs[:8]:
+            errors.append("错字/用字：" + str(_f.get("detail")))
+        for _f in _pf_warns[:8]:
+            warnings.append("错字/用字提示：" + str(_f.get("detail")))
+    except Exception as _e:                                  # noqa: BLE001
+        errors.append("错字/用字检查没跑起来（%s: %s）—— 不当作通过"
+                      % (type(_e).__name__, str(_e)[:120]))
+
+    # ---- 重复段 / 重复句：沿用 consistency_lint 的 warn 口径（有意复沓可忽略）----
+    try:
+        _paras = {}
+        for _p in text.split("\n\n"):
+            _flat = re.sub(r"\s+", "", _p or "")
+            if len(_flat) >= 20 and not (_p or "").lstrip().startswith("#"):
+                _paras[_flat] = _paras.get(_flat, 0) + 1
+        for _p, _n in list(_paras.items()):
+            if _n > 1:
+                warnings.append("重复段：同一段出现 %d 次（%s…）" % (_n, _p[:30]))
+        _sents = {}
+        for _line in text.splitlines():
+            if _line.lstrip().startswith("#"):
+                continue
+            for _s in re.split(r"(?<=[。！？!?])", _line):
+                _flat = re.sub(r"\s+", "", _s or "")
+                if len(_flat) >= 15 and re.search(r"[\u4e00-\u9fff]", _flat):
+                    _sents[_flat] = _sents.get(_flat, 0) + 1
+        _dup_sents = [(s, n) for s, n in _sents.items() if n > 1]
+        for _s, _n in _dup_sents[:5]:
+            warnings.append("重复句：同一句出现 %d 次（%s…）" % (_n, _s[:30]))
+    except Exception as _e:                                  # noqa: BLE001
+        warnings.append("重复检查没跑起来（%s: %s）—— 不当作通过"
+                        % (type(_e).__name__, str(_e)[:120]))
+
     # ---- 复杂元素（md_to_docx 会降级为文本，不拦只报）----
     for pat, name in COMPLEX_PATTERNS:
         if pat.search(text):

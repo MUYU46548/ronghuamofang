@@ -152,7 +152,8 @@ def _set_font(run, name, size, bold=False, color=None):
     run.font.name = name
     run.font.size = Pt(size)
     run.font.bold = bold
-    run._element.rPr.rFonts.set(qn("w:eastAsia"), name)
+    from utils.docx_punct import set_run_cjk_font
+    set_run_cjk_font(run._element, name)
     if color:
         run.font.color.rgb = RGBColor(*color)
 
@@ -214,16 +215,8 @@ def _apply_cjk_font(run, font):
     """
     if not font:
         return
-    run.font.name = font
-    rpr = run._element.get_or_add_rPr()
-    rf = rpr.find(qn("w:rFonts"))
-    if rf is None:
-        rf = OxmlElement("w:rFonts")
-        rpr.insert(0, rf)
-    rf.set(qn("w:ascii"), font)
-    rf.set(qn("w:hAnsi"), font)
-    rf.set(qn("w:eastAsia"), font)
-    rf.set(qn("w:hint"), "eastAsia")
+    from utils.docx_punct import set_run_cjk_font
+    set_run_cjk_font(run._element, font)
 
 
 def _style_font(doc, style_name, font_map, fallback=None):
@@ -263,8 +256,8 @@ def md_to_docx(md_text, out_path, book_title="未命名", author="",
     else:
         doc = Document()
         style = doc.styles["Normal"]
-        style.font.name = "宋体"
-        style.element.rPr.rFonts.set(qn("w:eastAsia"), "宋体")
+        from utils.docx_punct import write_cjk_rfonts
+        write_cjk_rfonts(style.element.get_or_add_rPr(), "宋体")
         style.font.size = Pt(12)
         doc.add_heading(book_title, level=0)
 
@@ -473,9 +466,26 @@ def run_stage(cfg, proj, progress, db, cost, client=None, task_dir=None, run_id=
         if not _res["ok"]:
             # 洗不动不等于书坏了：成品已经生成，这一层是**加值**，如实警告、不拦出书。
             print("[stage7] 标点修复未执行：%s" % _res["error"])
+            try:
+                progress.set_stage(7, "running", punct_report={
+                    "ok": False, "error": str(_res.get("error") or "")})
+            except Exception:                                # noqa: BLE001
+                pass
         else:
             _rep = _res["report"]
             print("[stage7] " + _pf.summary(_rep, pf_opts))
+            try:
+                progress.set_stage(7, "running", punct_report={
+                    "ok": True,
+                    "summary": _pf.summary(_rep, pf_opts),
+                    "detail": getattr(_rep, "summary", lambda: "")(),
+                    "warnings": list(getattr(_rep, "warnings", []) or [])[:30],
+                    "runs_fonted": int(getattr(_rep, "runs_fonted", 0) or 0),
+                    "runs_split": int(getattr(_rep, "runs_split", 0) or 0),
+                    "unsafe_runs": int(getattr(_rep, "unsafe_runs", 0) or 0),
+                })
+            except Exception:                                # noqa: BLE001
+                pass
             for _w in (getattr(_rep, "warnings", []) or [])[:5]:
                 print(f"[stage7] 标点警告：{_w}")
             _blocked, _why = _pf.should_block(_rep, pf_opts)

@@ -34,7 +34,8 @@ DEFAULT_OUT_SINGLE = "output/角色语音设定集_样例.docx"
 
 # 独立版式字体策略（正式出版感 + 无版权风险）：
 #   中文(eastAsia)：霞鹜文楷 LXGW WenKai —— SIL OFL 开源，典雅书香，可商用/嵌入 PDF
-#   西文/数字(ascii,hAnsi)：Times New Roman —— 系统预装、无版权风险、衬线，与楷体协调
+#   西文/数字(ascii,hAnsi)：Times New Roman（保留常量说明；2026-12-29 起标点字体
+#   统一走 utils.docx_punct.write_cjk_rfonts：ascii/hAnsi/cs/eastAsia 同写中文字体 + hint=eastAsia）
 FONT_CN = "LXGW WenKai"
 FONT_EN = "Times New Roman"
 BASE_SIZE = Pt(11)
@@ -97,27 +98,22 @@ def parse_md(text: str):
 
 
 def _set_rfonts(el, cn=FONT_CN, en=FONT_EN):
-    """在 rPr 上写入三套字体名：eastAsia=中文(楷体)，ascii/hAnsi=西文(衬线)。
+    """写字体：统一走 `utils.docx_punct.write_cjk_rfonts`（唯一实现）。
 
-    关键：eastAsia 决定中文渲染，必须显式写入否则回退系统衬线体导致混排错乱/PDF 失真。
+    2026-12-29：旧实现只写 eastAsia、ascii 写西文、不写 hint —— 含歧义标点的
+    run 会被 Word 按 ascii 渲染（破折号/引号变西文字体）。现在四处同写中文字体
+    并加 `hint=eastAsia`；`en` 参数保留只为兼容旧调用签名。
     """
+    from utils.docx_punct import write_cjk_rfonts
     rpr = el.get_or_add_rPr()
-    rfonts = rpr.find(qn("w:rFonts"))
-    if rfonts is None:
-        rfonts = OxmlElement("w:rFonts")
-        rpr.append(rfonts)
-    rfonts.set(qn("w:eastAsia"), cn)
-    rfonts.set(qn("w:ascii"), en)
-    rfonts.set(qn("w:hAnsi"), en)
+    write_cjk_rfonts(rpr, cn)
 
 
 def apply_run_font(run):
-    run.font.name = FONT_EN          # 影响西文/数字
-    _set_rfonts(run._element)        # 同时固化 eastAsia=中文
+    _set_rfonts(run._element)        # 中文字体 + hint（西文/数字也落同一字体，双保险）
 
 
 def apply_style_font(style, size=None):
-    style.font.name = FONT_EN
     _set_rfonts(style.element)
     if size is not None:
         style.font.size = size

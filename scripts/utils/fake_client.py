@@ -45,7 +45,7 @@ _BODY_CORPUS = [
     "店主擦了擦手，从柜台底下摸出一本卷了边的册子，翻到折角那页。",
     "守卫握紧长枪，枪尖在门框上投下一道细长的影子，随灯苗轻轻晃。",
     "来客抖落肩上的雨珠，进门时鞋底在门槛上蹭了两下才迈进来。",
-    "旅人解开斗篷的系带，露出里面磨得发白的衣襟和一柄短刀。",
+    "旅人解开斗篷的系带，露出里面浅褐色的衣襟和一柄短刀。",
     "伙计压低声音说了句什么，被外头的雨声盖住，听不真切。",
     "孩子拽住母亲的衣角，仰着脸问了一句，声音里带着困意。",
     "女人拢了拢鬓边散下来的碎发，把包袱往怀里又抱紧了些。",
@@ -610,6 +610,66 @@ def _write_generic(text):
     return out
 
 
+def _write_writeback_list(text):
+    """成品回写（2026-12-27）：词条清单候选任务 → 写一份合法 JSON 清单。
+
+    假客户端不猜人物名：用一个稳定的虚构名（书名 + “主角”），依据引文从
+    任务书里的正文段落逐字抄第一句（这样依据校验在离线也能走通）。
+    """
+    m = re.search(r"写入文件:\s*(\S+\.json)", text)
+    if not m:
+        return []
+    p = Path(m.group(1))
+    templates = re.findall(r"^- (.+\.md)$", text, re.M)
+    book_m = re.search(r"^- 书名：(.+)$", text, re.M)
+    book = book_m.group(1).strip() if book_m else "未命名"
+    chapters = re.findall(r"\[章：(.+?)｜段：(\d+)\] (.+)", text)
+    items = []
+    if chapters:
+        ch, para, body = max(chapters, key=lambda x: len(x[2]))
+        quote = body[:24]
+        tpl = next((t for t in templates if "角色" in t),
+                   templates[0] if templates else "")
+        items.append({
+            "name": book + "主角",
+            "category": "角色",
+            "action": "new",
+            "basis": [{"chapter": ch, "paragraph": int(para), "quote": quote}],
+            "template": tpl,
+            "reason": "（假客户端）正文里出现的主要人物",
+        })
+    write_text(p, json.dumps({"items": items}, ensure_ascii=False))
+    return [p]
+
+
+def _write_writeback_fill(text):
+    """成品回写（2026-12-27）：按模板填槽任务 → 给每个槽位一个合法值。
+
+    字段值单行、内容槽位不含标题行 —— 结构回检在离线也能走通。
+    """
+    m = re.search(r"写入文件:\s*(\S+\.json)", text)
+    if not m:
+        return []
+    p = Path(m.group(1))
+    name_m = re.search(r"^- 词条：(.+?)（", text, re.M)
+    name = name_m.group(1).strip() if name_m else "（假客户端）词条"
+    slots = re.findall(
+        r"^- id=(s\d+) \| kind=([a-z]+) \| label=(.*?) \| hint=(.*)$", text, re.M)
+    values = {}
+    for sid, kind, label, _hint in slots:
+        if kind in ("field", "fm"):
+            if label in ("正式名称", "名称", "书名", "词条名") and name:
+                values[sid] = name
+            elif label == "英文名":
+                values[sid] = "（待补充）"
+            else:
+                values[sid] = "（假客户端）" + label
+        else:
+            values[sid] = "（假客户端）根据正文整理的内容。"
+    write_text(p, json.dumps({"slots": values}, ensure_ascii=False))
+    return [p]
+
+
 def _fail_injected(name):
     """测试用失败注入（2026-11-17）：`NF_FAKE_FAIL_FILE` 指向的文件存在 → 本次任务失败。
 
@@ -872,6 +932,10 @@ class FakeClient:
             written = _write_chapter(text, name)
         elif name.startswith("chapter_review"):
             written, stdout_override = _write_review_report(text)
+        elif name.startswith("writeback_list"):
+            written = _write_writeback_list(text)
+        elif name.startswith("writeback_fill"):
+            written = _write_writeback_fill(text)
         elif name.startswith("batch_refine"):
             written = _refine_chapter(text)
         elif name.startswith("stage5_proofread"):
@@ -920,6 +984,10 @@ class FakeClient:
             written = _write_chapter(text, name)
         elif name.startswith("chapter_review"):
             written, _ = _write_review_report(text)
+        elif name.startswith("writeback_list"):
+            written = _write_writeback_list(text)
+        elif name.startswith("writeback_fill"):
+            written = _write_writeback_fill(text)
         elif name.startswith("batch_refine"):
             written = _refine_chapter(text)
         elif name.startswith("stage5_proofread"):

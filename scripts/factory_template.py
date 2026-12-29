@@ -36,6 +36,8 @@ import argparse
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "templates" / "出厂预设模板.docx"
 
@@ -43,15 +45,12 @@ PLACEHOLDERS = ("[书籍标题]", "[作者]", "[目录占位符]", "[请输入�
 
 
 def _set_east_asian_font(style, name="宋体", size_pt=None, bold=None):
-    from docx.oxml.ns import qn
     from docx.shared import Pt
+    from utils.docx_punct import write_cjk_rfonts
     style.font.name = name
     rpr = style.element.get_or_add_rPr()
-    rfonts = rpr.find(qn("w:rFonts"))
-    if rfonts is None:
-        rfonts = rpr.makeelement(qn("w:rFonts"), {})
-        rpr.append(rfonts)
-    rfonts.set(qn("w:eastAsia"), name)
+    # 统一字体写入口：ascii/hAnsi/cs/eastAsia 四处 + hint=eastAsia（只写 eastAsia 无效）
+    write_cjk_rfonts(rpr, name)
     if size_pt:
         style.font.size = Pt(size_pt)
     if bold is not None:

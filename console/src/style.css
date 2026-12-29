@@ -3147,6 +3147,24 @@ kbd {
   white-space: pre-wrap; word-break: break-all;
 }
 .import-sugg { font-size: 13px; color: var(--warn); margin-top: 4px; }
+.import-punct {
+  display: flex; align-items: flex-start; gap: 8px;
+  margin-top: 8px; padding: 8px 12px;
+  border: 1px solid var(--border); border-left-width: 4px; border-radius: 8px;
+  background: var(--field); color: var(--ink); font-size: 13px; line-height: 1.5;
+}
+.import-punct-dot {
+  flex: 0 0 8px; width: 8px; height: 8px; margin-top: 4px; border-radius: 50%;
+  background: var(--muted);
+}
+.import-punct.ok { border-left-color: var(--ok); }
+.import-punct.ok .import-punct-dot { background: var(--ok); }
+.import-punct.warn { border-left-color: var(--warn); }
+.import-punct.warn .import-punct-dot { background: var(--warn); }
+.import-punct.bad { border-left-color: var(--bad); }
+.import-punct.bad .import-punct-dot { background: var(--bad); }
+.import-punct.unknown { border-left-color: var(--muted); }
+.import-punct.unknown .import-punct-dot { background: var(--muted); }
 .import-result {
   margin-top: 9px; padding: 8px 10px; border-radius: 8px; font-size: 13px;
   color: var(--ink); background: rgba(155, 143, 196, 0.10);
@@ -4011,6 +4029,62 @@ kbd {
 .eng-fallback { margin-top: 8px; }
 .eng-fallback > .mini { font-size: 12px; }
 .eng-fallback .eng-cards { margin-top: 8px; }
+
+/* 成品回写审稿页（2026-12-27）：草稿预览 / 只读库参考里的 Markdown 渲染。
+   只读展示，颜色全走主题变量；双链是可点按钮（≥28×28、焦点可见）。 */
+.wb-md { font-size: 13px; line-height: 1.65; color: var(--ink); overflow-wrap: anywhere; }
+.wb-md h1, .wb-md h2, .wb-md h3, .wb-md h4, .wb-md h5, .wb-md h6 {
+  font-weight: 600; line-height: 1.4; margin: 12px 0 4px;
+}
+.wb-md h1 { font-size: 15px; }
+.wb-md h2 { font-size: 15px; }
+.wb-md h3 { font-size: 13px; }
+.wb-md h4, .wb-md h5, .wb-md h6 { font-size: 13px; }
+.wb-md p { margin: 4px 0; }
+.wb-md ul, .wb-md ol { margin: 4px 0; padding-left: 20px; }
+.wb-md ul { list-style: disc; }
+.wb-md ol { list-style: decimal; }
+.wb-md li { margin: 2px 0; }
+.wb-md li[data-depth="1"] { margin-left: 16px; }
+.wb-md li[data-depth="2"], .wb-md li[data-depth="3"] { margin-left: 32px; }
+.wb-md pre {
+  margin: 8px 0; padding: 8px; border: 1px solid var(--border);
+  border-radius: var(--r-sm); background: var(--field);
+  overflow: auto; font-family: var(--mono); font-size: 12px; line-height: 1.5;
+  white-space: pre-wrap;
+}
+.wb-md pre.wb-fm { color: var(--ink-soft); }
+.wb-md code {
+  font-family: var(--mono); font-size: 12px; padding: 1px 4px;
+  border-radius: 4px; background: var(--field-code);
+}
+.wb-md pre code { padding: 0; background: transparent; }
+.wb-md blockquote {
+  margin: 8px 0; padding: 8px 12px; border-left: 3px solid var(--accent);
+  border-radius: var(--r-sm); background: var(--field-inset);
+}
+.wb-md blockquote p { margin: 0; }
+.wb-md .wb-callout-title { font-weight: 600; margin-bottom: 4px; }
+.wb-md table { border-collapse: collapse; margin: 8px 0; width: 100%; }
+.wb-md th, .wb-md td {
+  border: 1px solid var(--border); padding: 4px 8px;
+  font-size: 12px; line-height: 1.5; text-align: left;
+}
+.wb-md th { background: var(--field-head); font-weight: 600; }
+.wb-md a { color: var(--ink-accent); }
+.wb-md hr { border: 0; border-top: 1px solid var(--border); margin: 12px 0; }
+.wb-md .wb-wikilink {
+  display: inline-flex; min-height: 28px; align-items: center;
+  border: 1px solid var(--border); border-radius: 4px; padding: 0 6px;
+  background: var(--field); color: var(--ink-accent);
+  font: inherit; font-size: 13px; line-height: 1.5; cursor: pointer;
+}
+.wb-md .wb-wikilink:hover { background: var(--field-hover); }
+.wb-md .wb-wikilink:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.wb-diff-add { color: var(--ink-ok); background: color-mix(in srgb, var(--ok) 12%, transparent); }
+.wb-diff-del { color: var(--ink-bad); background: color-mix(in srgb, var(--bad) 12%, transparent); }
+.wb-diff-hunk { color: var(--ink-accent); }
+.wb-diff-meta { color: var(--ink-soft); }
 
 /* Tailwind utilities 放最后：shadcn-vue 试点组件的类要能覆盖旧全局样式。
    preflight 已在 tailwind.config.js 关掉，现有 3k 行样式不受影响。 */

@@ -47,7 +47,7 @@ from docx.oxml.ns import qn
 from utils.text_norm import CJK, normalize_chinese_punctuation_with_counts
 
 #: Word 里“歧义字符”：不显式指到中文字体就会被 ascii 字体吃掉
-PUNCT_NEEDS_CJK = "\u2014\u2013\u2015\u201c\u201d\u2018\u2019\u2026\u00b7"
+PUNCT_NEEDS_CJK = "\u2014\u2013\u2015\u201c\u201d\u2018\u2019\u2026\u00b7\u2020\u2021\u203b"
 #: 实在读不到样式声明时的兜底（模板正文是宋体）
 DEFAULT_CJK_FONT = "宋体"
 #: 汉字-汉字之间的单个 ASCII 连字符：可能是编号（`乙字七十三-零九`），
@@ -55,6 +55,25 @@ DEFAULT_CJK_FONT = "宋体"
 _SUSPECT_HYPHEN = re.compile("[%s]-[%s]" % (CJK, CJK))
 
 _XML_SPACE = "{http://www.w3.org/XML/1998/namespace}space"
+
+#: 中文字体名特征：默认 --check 判“有效 ascii 是不是中文字体”时用。
+CJK_FONT_HINTS = (
+    "宋体", "黑体", "楷体", "仿宋", "微软雅黑", "等线", "华文", "方正", "新宋体",
+    "思源", "霞鹜", "文楷", "隶书", "幼圆", "姚体", "汉仪",
+    "SimSun", "SimHei", "KaiTi", "FangSong", "Microsoft YaHei", "DengXian",
+    "NSimSun", "STSong", "STHeiti", "STKaiti", "Source Han", "Noto Serif CJK",
+    "Noto Sans CJK", "LXGW", "WenKai",
+)
+
+
+def is_cjk_font(name):
+    """字体名是否指向中文字体（显式清单 + 名字里带汉字都算）。"""
+    s = str(name or "").strip()
+    if not s:
+        return False
+    if any(h.lower() in s.lower() for h in CJK_FONT_HINTS):
+        return True
+    return any(ord(ch) >= 0x2E80 for ch in s)
 
 
 class Report:
@@ -68,6 +87,7 @@ class Report:
         self.counts = {}          # text_norm 的各类替换计数
         self.runs_fonted = 0      # 补了中文字体的 run 数
         self.runs_split = 0       # 被拆开的混排 run 数
+        self.unsafe_runs = 0      # “会看错”的标点 run 数（无 hint 且有效 ascii 非中文字体）
         self.warnings = []
         self.samples = []         # [(段号, 原文, 新文)]，给人眼复核用
         self.residual = {}        # 清洗后仍残留的坏字符
@@ -78,6 +98,12 @@ class Report:
         for k, v in (counts or {}).items():
             if v:
                 self.counts[k] = self.counts.get(k, 0) + v
+
+    def check_dirty(self, strict=False):
+        """体检判脏：默认只看“会看错”与残留；--strict 再把混排可拆算脏。"""
+        if self.changed_paragraphs or self.unsafe_runs or self.residual:
+            return True
+        return bool(strict and self.runs_split)
 
     def summary(self):
         lines = ["段落 %d，改写 %d 段" % (self.paragraphs, self.changed_paragraphs)]
@@ -100,9 +126,16 @@ class Report:
             shown += [k for k in self.counts if k not in order]
             parts = ["%s %d" % (label.get(k, k), self.counts[k]) for k in shown]
             lines.append("形态：" + "，".join(parts))
-        if self.runs_fonted or self.runs_split:
-            lines.append("字体：%d 个 run 指定中文字体，%d 个混排 run 拆开"
-                         % (self.runs_fonted, self.runs_split))
+        # 2026-12-29：N=0 也要打（否则分不清“干净”和“没跑”）；“补中文字体”是
+        # 交接报告第七节验收摘要要求出现的字样。
+        lines.append("字体：%d 个 run 指定中文字体（补中文字体 %d 处），%d 个混排 run 拆开"
+                     % (self.runs_fonted, self.runs_fonted, self.runs_split))
+        if self.unsafe_runs:
+            lines.append("会看错：%d 个标点 run 无 hint 且有效 ascii 非中文字体"
+                         % self.unsafe_runs)
+        elif self.runs_split:
+            lines.append("提示：%d 个混排 run 可拆（默认 --check 不算脏，--strict 才算）"
+                         % self.runs_split)
         if self.residual:
             lines.append("残留：" + "，".join("%s %d" % (k, v)
                                               for k, v in sorted(self.residual.items())))
@@ -152,20 +185,67 @@ def style_eastasia_map(doc):
 
 def document_default_font(doc):
     """docDefaults 里的 eastAsia（样式全都声不出来的最后兜底）。"""
+    return _document_default_attr(doc, "eastAsia")
+
+
+def document_default_ascii(doc):
+    """docDefaults 里的 ascii/hAnsi（安全判据的最后兜底）。"""
+    return _document_default_attr(doc, "ascii") or _document_default_attr(doc, "hAnsi")
+
+
+def _document_default_attr(doc, attr):
     try:
         el = doc.styles.element
         dd = el.find(qn("w:docDefaults"))
         if dd is not None:
             rpr = dd.find(qn("w:rPrDefault"))
             if rpr is not None:
-                rpr = rpr.find(qn("w:rPr"))
-                if rpr is not None:
-                    rf = rpr.find(qn("w:rFonts"))
-                    if rf is not None:
-                        return rf.get(qn("w:eastAsia"))
+                    rpr = rpr.find(qn("w:rPr"))
+                    if rpr is not None:
+                        rf = rpr.find(qn("w:rFonts"))
+                        if rf is not None:
+                            return rf.get(qn("w:" + attr))
     except Exception:                                        # noqa: BLE001
         pass
     return None
+
+
+def style_ascii_map(doc):
+    """styleId → ascii/hAnsi 字体名（沿 basedOn 链）；返回 (map, 默认段落样式 id)。
+
+    与 `style_eastasia_map` 同法，只为安全判据服务：模板里正文=宋体、标题=黑体、
+    引用=楷体，不能硬编码，也不能只读 eastAsia。
+    """
+    raw, based, default_sid = {}, {}, None
+    for st in doc.styles:
+        el = st.element
+        sid = el.get(qn("w:styleId"))
+        if not sid:
+            continue
+        if el.get(qn("w:type")) == "paragraph" and el.get(qn("w:default")) in ("1", "true"):
+            default_sid = sid
+        f = None
+        rpr = el.find(qn("w:rPr"))
+        if rpr is not None:
+            rf = rpr.find(qn("w:rFonts"))
+            if rf is not None:
+                f = rf.get(qn("w:ascii")) or rf.get(qn("w:hAnsi"))
+        raw[sid] = f
+        b = el.find(qn("w:basedOn"))
+        based[sid] = b.get(qn("w:val")) if b is not None else None
+
+    memo = {}
+
+    def resolve(sid, depth=0):
+        if not sid or depth > 8 or sid not in raw:
+            return None
+        if sid in memo:
+            return memo[sid]
+        f = raw.get(sid) or resolve(based.get(sid), depth + 1)
+        memo[sid] = f
+        return f
+
+    return {sid: resolve(sid) for sid in raw}, default_sid
 
 
 def _sid(el, *path):
@@ -177,17 +257,15 @@ def _sid(el, *path):
 
 # ---------------------------------------------------------------- run 级操作
 
-def _set_cjk_font(run_el, font):
-    """把 run 的 ascii/hAnsi/eastAsia/cs 四处都写成中文字体，加 hint=eastAsia。
+def write_cjk_rfonts(rpr, font):
+    """在给定 w:rPr 上写 ascii/hAnsi/eastAsia/cs + hint=eastAsia（唯一字体写入口）。
 
+    `w:rFonts/@w:hint="eastAsia"` 才是 Word 的开关；只写 eastAsia 无效
+    （docs/交接-成品标点字体闸-20261210.md 第二节 G 组实测）。
     返回是否真的改动（幂等判断靠它）。
     """
     if not font:
         return False
-    rpr = run_el.find(qn("w:rPr"))
-    if rpr is None:
-        rpr = OxmlElement("w:rPr")
-        run_el.insert(0, rpr)
     rf = rpr.find(qn("w:rFonts"))
     want = {"ascii": font, "hAnsi": font, "eastAsia": font, "cs": font,
             "hint": "eastAsia"}
@@ -209,6 +287,46 @@ def _set_cjk_font(run_el, font):
             rf.set(qn("w:" + attr), val)
             changed = True
     return changed
+
+
+def set_run_cjk_font(run_el, font):
+    """给一个 `w:r` 元素写字体（没有 rPr 就建）；返回是否改动。"""
+    if not font:
+        return False
+    rpr = run_el.find(qn("w:rPr"))
+    if rpr is None:
+        rpr = OxmlElement("w:rPr")
+        run_el.insert(0, rpr)
+    return write_cjk_rfonts(rpr, font)
+
+
+#: 兼容旧内部名
+_set_cjk_font = set_run_cjk_font
+
+
+def _punct_run_safe(run, p_el, ascii_map, default_sid, doc_default_ascii):
+    """含歧义标点的 run 是否“会看错”：hint=eastAsia 或有效 ascii 是中文字体。
+
+    “有效”= run 自己的 rFonts → 字符样式 → 段落样式 → 默认段落样式 → docDefaults。
+    """
+    rpr = run.find(qn("w:rPr"))
+    rf = rpr.find(qn("w:rFonts")) if rpr is not None else None
+    if rf is not None and rf.get(qn("w:hint")) == "eastAsia":
+        return True
+    asc = None
+    if rf is not None:
+        asc = rf.get(qn("w:ascii")) or rf.get(qn("w:hAnsi"))
+    if not asc:
+        rsid = _sid(run, "w:rPr", "w:rStyle")
+        asc = (ascii_map or {}).get(rsid) if rsid else None
+    if not asc:
+        psid = _sid(p_el, "w:pPr", "w:pStyle")
+        asc = (ascii_map or {}).get(psid) if psid else None
+    if not asc and default_sid:
+        asc = (ascii_map or {}).get(default_sid)
+    if not asc:
+        asc = doc_default_ascii
+    return is_cjk_font(asc)
 
 
 def _segmentize(text):
@@ -258,7 +376,8 @@ def _split_run(run_el, segments, font, report):
     report.changed = True
 
 
-def fix_runs_font(p_el, doc, font_map, fallback, report, override=None):
+def fix_runs_font(p_el, doc, font_map, fallback, report, override=None,
+                  ascii_map=None, default_sid=None, doc_default_ascii=None):
     """给段落里含歧义标点的 run 补中文字体（混排则拆开）。
 
     `override` 给定时**整篇强制**用它（`--font`），不再看样式声明。
@@ -274,6 +393,8 @@ def fix_runs_font(p_el, doc, font_map, fallback, report, override=None):
             continue
         run_sid = _sid(run, "w:rPr", "w:rStyle")
         font = (override or font_map.get(run_sid) or para_font) if run_sid else para_font
+        if not _punct_run_safe(run, p_el, ascii_map, default_sid, doc_default_ascii):
+            report.unsafe_runs += 1
         if len(ts) == 1 and all(c in PUNCT_NEEDS_CJK for c in txt):
             if _set_cjk_font(run, font):
                 report.runs_fonted += 1
@@ -389,6 +510,8 @@ def normalize_document(doc, font=None, report=None, fix_font=True):
     report = report or Report()
     font_map = style_eastasia_map(doc)
     fallback = document_default_font(doc) or DEFAULT_CJK_FONT
+    ascii_map, default_sid = style_ascii_map(doc)
+    doc_ascii_default = document_default_ascii(doc)
 
     for idx, p_el in enumerate(doc.element.body.iter(qn("w:p"))):
         report.paragraphs += 1
@@ -415,7 +538,9 @@ def normalize_document(doc, font=None, report=None, fix_font=True):
         if warn:
             report.warnings.append(warn)
         if fix_font:
-            fix_runs_font(p_el, doc, font_map, fallback, report, override=font)
+            fix_runs_font(p_el, doc, font_map, fallback, report, override=font,
+                          ascii_map=ascii_map, default_sid=default_sid,
+                          doc_default_ascii=doc_ascii_default)
 
     # 残留体检（清洗后仍不该出现的字符）
     rest = "\n".join(p.text for p in doc.paragraphs)
@@ -442,6 +567,43 @@ def normalize_docx_file(src, out=None, font=None, dry_run=False, fix_font=True):
     return report
 
 
+def gui_check(path):
+    """GUI 导入/打开 docx 时的只读体检（不写盘、不改文件）。三态 + unknown。
+
+    ok（无会看错）/ warn（字体对，但有可拆混排 run）/ bad（会看错/形态要修/有残留）
+    / unknown（读不了或没跑起来；不冒充通过，S-09）。
+    """
+    try:
+        rep = normalize_docx_file(path, dry_run=True)
+    except Exception as e:                                    # noqa: BLE001
+        return {"state": "unknown",
+                "text": "体检没跑起来（不代表没问题）：%s: %s"
+                        % (type(e).__name__, str(e)[:120])}
+    if rep.check_dirty(strict=False):
+        bits = []
+        if rep.unsafe_runs:
+            bits.append("%d 个标点 run 会看错（缺 hint 且有效 ascii 非中文字体）"
+                        % rep.unsafe_runs)
+        if rep.changed_paragraphs:
+            bits.append("%d 段标点形态要修" % rep.changed_paragraphs)
+        if rep.residual:
+            bits.append("残留：" + "、".join("%s %d" % (k, v)
+                                            for k, v in sorted(rep.residual.items())))
+        state = "bad"
+        text = "；".join(bits) + "（只查不改；确认后才动你的 docx）"
+    elif rep.runs_split:
+        state = "warn"
+        text = ("字体已正确；%d 个混排 run 可拆（Word 显示字体不受影响；严格校验才算脏）"
+                % rep.runs_split)
+    else:
+        state = "ok"
+        text = "标点字体正常，无会看错项"
+    return {"state": state, "text": text, "summary": rep.summary(),
+            "unsafe_runs": int(rep.unsafe_runs), "runs_split": int(rep.runs_split),
+            "changed_paragraphs": int(rep.changed_paragraphs),
+            "residual": dict(rep.residual)}
+
+
 def main(argv=None):
     import argparse
     from utils.console import ensure_utf8_stdout
@@ -453,7 +615,9 @@ def main(argv=None):
     ap.add_argument("--font", help="强制指定中文字体（默认按样式声明，兜底宋体）")
     ap.add_argument("--no-font", action="store_true", help="只洗形态，不碰字体")
     ap.add_argument("--check", action="store_true",
-                    help="只体检不写盘；有需要修的地方退出码 1（可挂门禁）")
+                    help="只体检不写盘；会看错/残留退出码 1（混排可拆默认不算脏）")
+    ap.add_argument("--strict", action="store_true",
+                    help="严格体检：混排 run 未拆也算脏（CI/发版用）")
     ap.add_argument("--show-changes", action="store_true",
                     help="打印被改写的段落样例（最多 12 段）")
     args = ap.parse_args(argv)
@@ -474,9 +638,10 @@ def main(argv=None):
             print("#%-5d 改前：%s" % (idx, before))
             print("      改后：%s" % after)
     if args.check:
+        dirty = report.check_dirty(strict=args.strict)
         print("[docx-punct] 体检模式，未写盘。%s"
-              % ("需要修。" if report.changed else "干净。"))
-        return 1 if report.changed else 0
+              % ("需要修。" if dirty else "干净。"))
+        return 1 if dirty else 0
     if not report.changed:
         print("[docx-punct] 无需改动，未写盘。")
         return 0

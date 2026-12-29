@@ -272,6 +272,15 @@ FORBIDDEN_IN_AGENT_MODE = frozenset({
     "/layered_cards/planning",
     "/layered_cards/entity_state",
     "/layered_cards/chapter_scope",
+    # 成品回写（2026-12-27）：清单放行、改清单、改草稿、通过/驳回、新增修订建议
+    # 都是人的动作 —— 外部 Agent 只能看 /writeback/state|queue|vault/*，不能代签；
+    # 端点自身另要求 GUI 双因子。放行会调模型（花钱），另在 MONEY_ENDPOINTS 登记；
+    # 起批 /writeback/create 同样调模型但不算签字，可由 Agent 在花销授权后触发。
+    "/writeback/list/save",
+    "/writeback/release",
+    "/writeback/draft/save",
+    "/writeback/review",
+    "/writeback/revision/add",
 })
 
 # 人工来源的标记值（HTTP 头 / 环境变量通用）
@@ -380,6 +389,8 @@ MONEY_ENDPOINTS = frozenset({
     "/book_extract/run",            # 拆书（模型读整本）
     "/materials/remerge",           # 素材重归并 = 重跑 stage1
     "/materials/screen",            # 素材 AI 初筛 = 按批调模型（只产候选）
+    "/writeback/create",            # 成品回写起批：读成品 Word 出候选清单（调模型）
+    "/writeback/release",           # 成品回写放行：按模板生成草稿（调模型 + 人的动作）
     "/selftest/chapter",            # 自检“试写一章”：真跑一次 stage4（2026-11-24）
 })
 

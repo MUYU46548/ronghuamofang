@@ -29,10 +29,12 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 
 from docx import Document                                    # noqa: E402
+from docx.oxml import OxmlElement                            # noqa: E402
 from docx.oxml.ns import qn                                  # noqa: E402
 
 from utils.docx_punct import (                               # noqa: E402
     PUNCT_NEEDS_CJK,
+    gui_check,
     normalize_docx_file,
 )
 
@@ -213,13 +215,107 @@ def test_check_mode_exit_codes():
     check("--check 干净文件退 0", cli_main([str(clean), "--check"]) == 0)
 
 
+def test_check_semantics_and_summary():
+    """P1-2 / P3：默认只判“会看错”，--strict 才算混排可拆；摘要 N=0 也打。"""
+    from utils.docx_punct import main as cli_main
+    # ① 标点 run 无 rPr：默认 check 必红
+    no_rpr = make_docx("no_rpr.docx", [["——"]])
+    check("无 rPr 默认 check 红", cli_main([str(no_rpr), "--check"]) == 1)
+    # ② 只写 eastAsia、没有 hint：默认 check 必红（锁住 G 组半修）
+    doc = Document()
+    p = doc.add_paragraph()
+    r = p.add_run("——")
+    rf = OxmlElement("w:rFonts")
+    rf.set(qn("w:eastAsia"), "宋体")
+    r._element.get_or_add_rPr().append(rf)
+    half = TMP / "half.docx"
+    doc.save(str(half))
+    check("只写 eastAsia 默认 check 红", cli_main([str(half), "--check"]) == 1)
+    # ③ 字体已对但混排：默认绿、--strict 红
+    doc = Document()
+    p = doc.add_paragraph()
+    r = p.add_run("他说——好吧。")
+    rf = OxmlElement("w:rFonts")
+    for a in ("ascii", "hAnsi", "eastAsia", "cs"):
+        rf.set(qn("w:" + a), "宋体")
+    rf.set(qn("w:hint"), "eastAsia")
+    r._element.get_or_add_rPr().append(rf)
+    mixed = TMP / "mixed_safe.docx"
+    doc.save(str(mixed))
+    check("字体对但混排：默认 --check 绿", cli_main([str(mixed), "--check"]) == 0)
+    check("字体对但混排：--strict 红",
+          cli_main([str(mixed), "--check", "--strict"]) == 1)
+    # 摘要：N=0/0 也要出现，且有“补中文字体”“会看错”
+    rep = normalize_docx_file(no_rpr, dry_run=True)
+    s = rep.summary()
+    check("摘要含“字体：N 个 run 指定中文字体”",
+          "字体：" in s and "个 run 指定中文字体" in s, s)
+    check("摘要含“补中文字体”", "补中文字体" in s, s)
+    check("无 rPr 被记为会看错", rep.unsafe_runs >= 1, rep.unsafe_runs)
+    clean2 = TMP / "clean2.docx"
+    normalize_docx_file(no_rpr, clean2)
+    rep2 = normalize_docx_file(clean2, dry_run=True)
+    check("干净件摘要也打字体 0 处",
+          "字体：0 个 run 指定中文字体（补中文字体 0 处）" in rep2.summary(),
+          rep2.summary())
+    m0 = no_rpr.stat().st_mtime_ns
+    g_bad = gui_check(str(no_rpr))
+    check("GUI 体检：会看错 -> bad", g_bad.get("state") == "bad", g_bad.get("text"))
+    check("GUI 体检不写盘", no_rpr.stat().st_mtime_ns == m0)
+    g_ok = gui_check(str(clean2))
+    check("GUI 体检：干净 -> ok", g_ok.get("state") == "ok", g_ok.get("text"))
+    g_mixed = gui_check(str(mixed))
+    check("GUI 体检：字体对但混排 -> warn", g_mixed.get("state") == "warn",
+          g_mixed.get("text"))
+    g_miss = gui_check(str(TMP / "not_here.docx"))
+    check("GUI 体检：读不到 -> unknown（不冒充通过）",
+          g_miss.get("state") == "unknown", g_miss.get("text"))
+    check("PUNCT_NEEDS_CJK 含 † ‡ ※",
+          all(c in PUNCT_NEEDS_CJK for c in "\u2020\u2021\u203b"))
+
+
+def test_three_producers_write_hint():
+    """P1-3：voice_to_docx / factory_template / stage7 都写 hint=eastAsia + 四处中文字体。"""
+    import voice_to_docx as vt
+    d = Document()
+    run = d.add_paragraph().add_run("——")
+    vt.apply_run_font(run)
+    rf = run._element.find(qn("w:rPr")).find(qn("w:rFonts"))
+    check("voice 写 hint", rf is not None and rf.get(qn("w:hint")) == "eastAsia")
+    check("voice 四处同中文字体",
+          all(rf.get(qn("w:" + a)) == vt.FONT_CN
+              for a in ("ascii", "hAnsi", "eastAsia", "cs")), dict(rf.attrib))
+
+    import factory_template as ft
+    out = TMP / "factory_preset.docx"
+    ft.build(out)
+    st_rf = Document(str(out)).styles["Normal"].element.find(
+        qn("w:rPr")).find(qn("w:rFonts"))
+    check("factory 预设 Normal 写 hint",
+          st_rf.get(qn("w:hint")) == "eastAsia", dict(st_rf.attrib))
+    check("factory Normal 四处中文字体",
+          all(st_rf.get(qn("w:" + a)) == "宋体"
+              for a in ("ascii", "hAnsi", "eastAsia", "cs")), dict(st_rf.attrib))
+
+    import stage7_convert as s7
+    d2 = Document()
+    run2 = d2.add_paragraph().add_run("——")
+    s7._apply_cjk_font(run2, "宋体")
+    rf2 = run2._element.find(qn("w:rPr")).find(qn("w:rFonts"))
+    check("stage7 写 hint", rf2.get(qn("w:hint")) == "eastAsia")
+    check("stage7 四处中文字体",
+          all(rf2.get(qn("w:" + a)) == "宋体"
+              for a in ("ascii", "hAnsi", "eastAsia", "cs")), dict(rf2.attrib))
+
+
 def main():
     print("=" * 66)
     print("docx 标点清洗")
     print("=" * 66)
     for fn in (test_shape, test_pairing_across_runs, test_soft_break_lines,
                test_fonts, test_latin_untouched, test_title_space_and_idempotent,
-               test_unbalanced_warns, test_check_mode_exit_codes):
+               test_unbalanced_warns, test_check_mode_exit_codes,
+               test_check_semantics_and_summary, test_three_producers_write_hint):
         print("--- %s ---" % fn.__name__)
         fn()
 

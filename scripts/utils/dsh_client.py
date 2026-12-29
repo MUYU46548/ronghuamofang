@@ -104,7 +104,11 @@ DSH_SCOPE_RULE = (
 #: 不该像代码助手那样逛仓库、读 prompts/scripts、用 shell 数字数自检。
 #: 只按任务文件名认：GUI 精修 / 校对 / 审查的任务名前缀不同，行为不变。
 WRITING_TASK_PREFIXES = ("stage1_setting", "stage2_global_outline",
-                         "stage3_batch", "stage4_ch")
+                         "stage3_batch", "stage4_ch",
+                         # 成品回写（2026-12-27）：模型只填槽 / 只出清单 JSON，不需要
+                         # 逛代码库或跑命令。曾经没登记 → 真模型花 25+ 步读 scripts、
+                         # 算模板哈希自检（10 分钟才填一条），浪费大量 token。
+                         "writeback_list", "writeback_fill")
 
 #: 写作调用禁用清单（保留 tool-fs 读写；agent 路径用）
 WRITING_DISABLED_TOOLS = ("tool-pwsh", "tool-bash", "tool-fs-search",

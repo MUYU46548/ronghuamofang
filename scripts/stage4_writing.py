@@ -48,6 +48,23 @@ def _world_rules_block():
         return ""
 
 
+def _forbidden_block():
+    """OB35 用户点名的禁忌句/垃圾句（出现即判失败）——写前就告诉模型别写。
+
+    不改 `prompts/**`（前缀缓存）；拼进已有 `writing_rules` 变量是零风险做法。
+    读取失败只打印、不炸整章（与 world_rules 同一纪律），但报告要说清没注入。
+    """
+    try:
+        from utils import forbidden_phrases as _fp
+        text = _fp.prompt_block()
+        print("[stage4] 注入禁句块（%d 条）" % text.count("\n- "))
+        return text
+    except Exception as e:                                     # noqa: BLE001
+        print("[stage4] WARN 禁句块注入失败（本章少带这块）：%s: %s"
+              % (type(e).__name__, str(e)[:120]))
+        return ""
+
+
 def _facts_block():
     """作者手写的事实依据（`materials/facts/`）。没有 → 空串。
 
@@ -1106,7 +1123,8 @@ def build_chapter_task(cfg, proj, n, outline_path, setting_path, rolling_path, p
                           + _writing_rules_block()
                           + _facts_block()
                           + _writing_skills_block("write")
-                          + _dialogue_ratio_block(cfg)),
+                          + _dialogue_ratio_block(cfg)
+                          + _forbidden_block()),
         "kb_context": kb_context,
         "citations_block": citations_block,
         "chapter_samples": chapter_samples_block,

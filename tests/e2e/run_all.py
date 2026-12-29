@@ -351,6 +351,14 @@ SUITES = {
         "browser": True,
         "env": {},
     },
+    # 2026-12-27：成品回写（自带 fixture 工作区 + nf_api 假模型 + 静态站 + 截图）。
+    "writeback": {
+        "script": "e2e_writeback.py",
+        "desc": "成品回写（向导 / 清单放行 / 三栏审稿 / 双链与搜索 / 修订建议 / 通过落沙盒 / 截图）",
+        "stack": False,
+        "browser": True,
+        "env": {},
+    },
 }
 
 # 默认端口：与各脚本历史默认值一致，便于对照旧文档

@@ -9,6 +9,7 @@ import Stage5DiffPanel from "./Stage5DiffPanel.vue";
 import BenchmarkPanel from "./BenchmarkPanel.vue";
 import PlanBoardPanel from "./PlanBoardPanel.vue";
 import SandboxQueue from "./SandboxQueue.vue";
+import WritebackPanel from "./WritebackPanel.vue";
 import DiscussionQueue from "./DiscussionQueue.vue";
 import ParagraphRefinePanel from "./ParagraphRefinePanel.vue";
 import ChapterEditor from "./ChapterEditor.vue";
@@ -7706,6 +7707,11 @@ onUnmounted(() => {
             切分模式：{{ importPreview.pattern }} · 共 {{ importPreview.chapter_count }} 章 /
             {{ importPreview.total_chars }} 字（确认前一个文件都不会写）
           </div>
+          <div v-if="importPreview.punct_check" class="import-punct"
+               :class="importPreview.punct_check.state">
+            <span class="import-punct-dot"></span>
+            <span>标点字体体检：{{ importPreview.punct_check.text }}</span>
+          </div>
           <pre class="import-list">{{ (importPreview.preview || []).join("\n") }}</pre>
           <div v-for="s in [].concat(importPreview.suggestions || [], importPreview.suggestion ? [importPreview.suggestion] : [])"
                :key="s" class="import-sugg">{{ s }}</div>
@@ -7921,6 +7927,8 @@ onUnmounted(() => {
 
     <!-- 审核（沙盒产物审核队列：通过/驳回只改状态，不写文件、不碰 vault） -->
     <section v-if="tab === 'sandbox'">
+      <!-- 成品回写（2026-12-27）：入口在改稿审核页顶部，三步向导（清单 → 放行 → 三栏审稿） -->
+      <WritebackPanel :api="api" @say="say" />
       <DiscussionQueue ref="discussionRef" :api="api" @say="say" @stats="onDiscussionStats" />
       <SandboxQueue ref="sandboxRef" :api="api"
                     @say="say" @stats="onSandboxStats" />
