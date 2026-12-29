@@ -293,6 +293,18 @@ localStorage，后端 / MCP / CLI **一处都不读** —— 任何本机进程�
 cleanup 直接 400。单篇“几万字”不算大：220000 是整包被引用输入合计；AI 初筛的
 >120000 跳过是另一条阈值。
 
+## 写前裁定卡 + 事实台账（P0-1 第一刀，2026-12-29）
+
+`scripts/utils/fact_ledger.py` 管两份工作区文件：`data/canon/facts.json`（事实台账：
+`facts[]` 与 `cognition[]` **分栏**；`state` = settled / open / cognition / superseded /
+rejected）与 `data/canon/cards/NN.json`（每章裁定卡：`time_anchor` 必填，`location` /
+`present` / `knowledge` / `props` / `key_values` / `goals` / `locked_quotes`；`inherit: true`
+可继承上一章可继承字段，**时间锚不继承**）。**两文件都不存在 = 写前闸未生效**（打印
+“未生效（不是通过）”，不拦旧工作区）；一旦存在任一份就启用：stage4 **发模型请求前**
+先过 `check()` —— 缺台账/缺卡/坏 JSON/`time_anchor` 空、同 `(主体,属性)` 出现 ≥2 个有效
+不同值（`facts` 与本章 `key_values` 对账）、枪长 >2.6m、步幅 >2m → `_fail` 拒发该章
+（不调模型）。只读：不改正文、不从正文抽事实、无界面录入；详情见 `docs/agents/fact-ledger.md`（本机）。
+
 ## 成书提炼（把写完的书变成正典，2026-10-27 集成自 SP-1024）
 
 素材卡 → 设定集走阶段 1；**已经写完的一本书 → 正典四表**走成书提炼。

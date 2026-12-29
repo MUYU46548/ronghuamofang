@@ -1453,6 +1453,12 @@ def run_stage(cfg, proj, progress, db, cost, client=None, task_dir=None, run_id=
     raw_dir = Path("data/chapters/raw")
     raw_dir.mkdir(parents=True, exist_ok=True)
     rolling_path = Path("data/summaries/rolling.md")
+    # 写前裁定卡/事实台账（P0-1 第一刀）：未配置时只留痕，不拦截旧工作区；
+    # 启用后每章**发模型请求前**先过 gate（失败就拒发，不烧 token）。
+    from utils import fact_ledger as _fl4
+    _fl_active = _fl4.active(".")
+    if not _fl_active:
+        print("[stage4] 写前裁定卡/事实台账未配置 —— 写前闸门未生效（不是通过）")
     # 滚动摘要骨架预创建（2026-10-17 第14次试跑修复）：首章开跑前 rolling.md
     # 尚不存在，而写作任务把它列为"用 read_file 读取"的输入 —— 子会话读不到
     # 输入会直接放弃写作（"章节文件未生成"连败的一半根因）。骨架=空摘要，
@@ -2084,6 +2090,18 @@ def run_stage(cfg, proj, progress, db, cost, client=None, task_dir=None, run_id=
             continue
         prev_path = raw_dir / f"{n - 1:02d}.md"
         prev_tail = extract_prev_tail(prev_path, 4) if prev_path.exists() else []
+        if _fl_active:
+            _fg = _fl4.check(".", n)
+            if not _fg.get("ok"):
+                _extra = ["[stage4] 第%d章写前裁定卡/事实台账未通过（拒发写作任务，未调模型）：" % n]
+                _extra += ["          - %s" % (it.get("detail") or "")
+                           for it in (_fg.get("issues") or [])]
+                _why = "写前闸未通过: " + "；".join(
+                    str(it.get("detail") or "") for it in (_fg.get("issues") or [])[:4])
+                if _fail(n, _why, _extra):
+                    aborted = "consecutive_failures"
+                    break
+                continue
         # 章大纲按需补齐（2026-10-20，滚动规划）：stage3 只铺到"当前卷 + 下一卷"，
         # 写到窗口外时这里补一章。缺大纲就写，等于让模型即兴编一整章的走向 ——
         # 那是最贵的一种失败（写完才发现方向不对）。
