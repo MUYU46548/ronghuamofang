@@ -207,10 +207,15 @@ def handle_export_word(h, body):
         author = book.get("author", "") or ""
         page_break = bool(((load_config_yaml(str(api.ROOT / "config" / "system.yaml"))
                             or {}).get("chapter") or {}).get("page_break", True))
-        tmpl = (book.get("word_template") or "").strip()
-        # 与 stage7.run_stage 同口径：配置了模板就按存在性校验（缺失 = 错误，
-        # 不再静默降级成硬编码样式 —— 用户以为用了模板其实没有）
-        template_path = (api.ROOT / tmpl) if tmpl else None
+        # 与 stage7.run_stage 共用同一个解析（含“未配置→出厂保底模板”与
+        # “配置了但文件缺失→报错停下”两条口径，不能在两个入口各写一份）
+        template_path, tmpl_src = s7.resolve_template(book, root=api.ROOT)
+        if tmpl_src == "factory":
+            print("[export/word] book.word_template 未配置 → 使用出厂保底模板：%s"
+                  % template_path)
+        elif tmpl_src == "none":
+            print("[export/word] ⚠ book.word_template 未配置且出厂保底模板缺失"
+                  " → 退回硬编码样式（版式不是用户模板）")
 
         out_dir = api.ROOT / "output"
         out_dir.mkdir(parents=True, exist_ok=True)

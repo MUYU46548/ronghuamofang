@@ -15,7 +15,10 @@
     5. 页面设置：pgSz + pgMar 与模板逐字一致（A4 / 四边 1418 由模板说了算）
     6. 正文段落无直写格式覆盖（w:spacing / w:ind 不多于模板自带数量）
     7. [目录占位符] 已换成 TOC 域
-    8. 每个章标题 page_break_before（受 config chapter.page_break，出厂 true）
+    8. [目录占位符] 的 TOC 域带 settings 的 `w:updateFields="true"`（打开自动更新）
+    9. 模板模式不直写分页：章标题无 `<w:pageBreakBefore/>`（由模板样式决定）
+    10. 正文段落格式继承模板锚点：pPr（缩进/行距等）与模板 `[请输入文本]` 段一致
+    11. 正文 run 不硬编码字号：`w:sz` 与模板锚点首 run 一致（各自继承模板）
 
 零 LLM、纯确定性。退出码：0 全过 / 1 有 FAIL。
 """
@@ -52,8 +55,49 @@ def check(name, cond, detail=""):
 
 def _read(p):
     with zipfile.ZipFile(p) as z:
-        return z.read("word/document.xml").decode("utf-8"), \
-               z.read("word/styles.xml").decode("utf-8")
+        names = z.namelist()
+        settings = z.read("word/settings.xml").decode("utf-8") \
+            if "word/settings.xml" in names else ""
+        return (z.read("word/document.xml").decode("utf-8"),
+                z.read("word/styles.xml").decode("utf-8"),
+                settings)
+
+
+def _paras(doc_xml):
+    return re.findall(r"<w:p[ >].*?</w:p>", doc_xml, re.S)
+
+
+def _p_text(seg):
+    return "".join(re.findall(r"<w:t[^>]*>([^<]*)</w:t>", seg))
+
+
+def _p_ppr(seg):
+    m = re.search(r"<w:pPr>.*?</w:pPr>", seg, re.S)
+    return m.group(0) if m else ""
+
+
+def _strip_sect(ppr):
+    return re.sub(r"<w:sectPr\b.*?</w:sectPr>", "", ppr or "", flags=re.S)
+
+
+def _p_style_name(seg, id2n):
+    ps = re.search(r'<w:pStyle w:val="([^"]+)"', seg)
+    if not ps:
+        return ""
+    return id2n.get(ps.group(1), ps.group(1))
+
+
+def _first_run_rpr(seg):
+    r = re.search(r"<w:r[ >].*?</w:r>", seg, re.S)
+    if not r:
+        return ""
+    m = re.search(r"<w:rPr>.*?</w:rPr>", r.group(0), re.S)
+    return m.group(0) if m else ""
+
+
+def _sz_val(rpr):
+    m = re.search(r'<w:sz\s+w:val="(\d+)"', rpr or "")
+    return m.group(1) if m else ""
 
 
 def _style_by_name(styles_xml, wname):
@@ -132,8 +176,8 @@ def run_checks(docx, template, md_path=None, expect_title=None, expect_author=No
         check("成品 docx 可打开且非空", False, "文件不存在或为空")
         return
     try:
-        doc_text, styles_out = _read(docx)
-        tmpl_text, styles_tmpl = _read(template)
+        doc_text, styles_out, settings_out = _read(docx)
+        tmpl_text, styles_tmpl, _tmpl_settings = _read(template)
     except Exception as e:                       # noqa: BLE001
         check("成品 docx 可打开且非空", False, "%s: %s" % (type(e).__name__, e))
         return
@@ -173,29 +217,55 @@ def run_checks(docx, template, md_path=None, expect_title=None, expect_author=No
     pt, po = _pg_sect(tmpl_text), _pg_sect(doc_text)
     check("页面设置与模板一致", bool(pt) and pt == po, po[:160])
 
-    # --- 6 正文直写格式不多于模板自带 ---
-    for el in ("spacing", "ind"):
-        n_t, n_o = _count(el, tmpl_text), _count(el, doc_text)
-        check("段落直写 w:%s 不多于模板（%d）" % (el, n_t), n_o <= n_t,
-              "模板=%d 产物=%d" % (n_t, n_o))
+    # --- 6 正文直写行距等不覆盖模板（ind 的继承由第 10 项逐段核） ---
+    n_t, n_o = _count("spacing", tmpl_text), _count("spacing", doc_text)
+    check("段落直写 w:spacing 不多于模板（%d）" % n_t, n_o <= n_t,
+          "模板=%d 产物=%d" % (n_t, n_o))
 
     # --- 7 TOC 域 ---
     check("TOC 域已插入", 'TOC \\o "1-3"' in doc_text, "")
+    _uf = re.search(r'<w:updateFields[^>]*w:val="(?:true|1)"', settings_out or "")
+    check("TOC 自动更新（settings 的 updateFields=true）", bool(_uf),
+          "" if _uf else "settings.xml 没有 updateFields=true —— 打开时只显示占位提示")
 
-    # --- 8 章前分页（读真实配置，不猜默认值） ---
-    cfg = load_config_yaml(str(ROOT / "config" / "system.yaml")) or {}
-    if cfg.get("chapter", {}).get("page_break", True):
-        id2n = _id2name(styles_out)
-        segs = []
-        for seg in re.findall(r"<w:p[ >].*?</w:p>", doc_text, re.S):
-            ps = re.search(r'<w:pStyle w:val="([^"]+)"', seg)
-            # 只查**章**标题（heading 1，md 的 ##）；节标题 heading 2 不分页
-            if ps and id2n.get(ps.group(1), ps.group(1)) == "heading1":
-                segs.append(seg)
-        no_pb = [s for s in segs if "<w:pageBreakBefore" not in s]
-        check("每个章标题 page_break_before", not no_pb, "%d 个缺失" % len(no_pb))
+    # --- 8 模板模式不直写分页（分页由模板自己的样式/分页设置决定） ---
+    id2n = _id2name(styles_out)
+    h1 = [seg for seg in _paras(doc_text)
+          if _p_style_name(seg, id2n) == "heading1"]
+    direct_pb = [s for s in h1 if "<w:pageBreakBefore" in s]
+    check("章标题不直写模板之外的分页（无 pageBreakBefore）", not direct_pb,
+          "%d 个章标题被直写分页" % len(direct_pb))
+
+    # --- 9/10 正文继承模板锚点：段落格式 + 字号 ---
+    tmpl_paras = _paras(tmpl_text)
+    anchor_seg = next((seg for seg in tmpl_paras
+                       if "[请输入文本]" in _p_text(seg)), None)
+    if anchor_seg is None:
+        check("模板含正文锚点 [请输入文本]", False, "无法核对锚点格式")
     else:
-        print("  [SKIP] chapter.page_break=false，不查分页")
+        expected_ppr = _strip_sect(_p_ppr(anchor_seg))
+        expected_sz = _sz_val(_first_run_rpr(anchor_seg))
+        first_h = next((i for i, seg in enumerate(_paras(doc_text))
+                        if _p_style_name(seg, id2n) == "heading1"), None)
+        body_segs = []
+        for seg in _paras(doc_text)[(first_h + 1) if first_h is not None else 0:]:
+            nm = _p_style_name(seg, id2n)
+            if nm.startswith("heading") or nm.startswith("list"):
+                continue
+            if not _p_text(seg).strip():
+                continue
+            body_segs.append(seg)
+        ppr_bad = [s for s in body_segs
+                   if _strip_sect(_p_ppr(s)) != expected_ppr]
+        check("正文段落格式继承模板锚点（缩进/行距/样式）",
+              bool(body_segs) and not ppr_bad,
+              "%d/%d 段 pPr 不一致" % (len(ppr_bad), len(body_segs)))
+        sz_bad = [s for s in body_segs
+                  if _sz_val(_first_run_rpr(s)) != expected_sz]
+        check("正文 run 字号继承模板锚点（不硬编码 w:sz）",
+              bool(body_segs) and not sz_bad,
+              "模板 sz=%r；%d/%d 段不一致"
+              % (expected_sz, len(sz_bad), len(body_segs)))
 
 
 def main():
@@ -216,13 +286,16 @@ def main():
     md_path = args.md or str(root / "data" / "merged" / "book.md")
     proj = load_config_yaml(str(root / "config" / "project.yaml")) or {}
     book = proj.get("book", {})
-    tmpl = args.template or (book.get("word_template") or "").strip()
-    if not tmpl:
-        print("FAIL: config/project.yaml 未配置 book.word_template，无基线可校验")
+    if args.template:
+        tmpl_path = Path(args.template)
+        if not tmpl_path.is_absolute():
+            tmpl_path = root / tmpl_path
+    else:
+        from stage7_convert import resolve_template
+        tmpl_path, _src = resolve_template(book, root=root)
+    if tmpl_path is None:
+        print("FAIL: 没有可用模板（book.word_template 未配置且出厂保底模板也缺失），无基线可校验")
         return 1
-    tmpl_path = Path(tmpl)
-    if not tmpl_path.is_absolute():
-        tmpl_path = root / tmpl_path
     if not tmpl_path.exists():
         print("FAIL: 模板不存在: %s" % tmpl_path)
         return 1

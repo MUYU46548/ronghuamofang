@@ -17,6 +17,9 @@ from utils.config_io import load_config_yaml
 ROOT = Path(__file__).resolve().parents[2]
 PROJECT_YAML = ROOT / "config" / "project.yaml"
 BACKUP_DIR = ROOT / "config" / "history"
+#: 出厂保底模板（唯一来源）：book.word_template 未配置时用它，避免落到无模板硬编码。
+#: GUI 的“恢复默认”与 stage7 / /export/word 都引用这个常量，不要再写第二份。
+DEFAULT_WORD_TEMPLATE = "templates/出厂预设模板.docx"
 
 _BOOK_RE = re.compile(r"^book\s*:")
 

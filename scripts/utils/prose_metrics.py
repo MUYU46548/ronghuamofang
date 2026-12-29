@@ -45,9 +45,36 @@ from utils.word_count import count_cn_words
 
 SENT_RE = re.compile(r"[^。！？…]*[。！？…]+")
 DLG_HEAD = "“"
+NARR_DLG_HEADS = ("“", "‘", '"')
 SHORT_DIALOGUE = 12          # ≤12 汉字的对白算"一句半口气"
 SHORT_END = 12               # ≤12 汉字的段末句算"金句病"
 RUN_MIN = 3                  # 连排 ≥3 段算一处问答阶梯
+
+# ---------------------------------------------------------------------------
+# 破折号/省略号密度 + 叙述碎段（2026-12-29，用户反馈 3/4）
+#
+# 定标来自 OB35《无名的网格》两稿实测（脚本在 Temp/ob35_analysis/，不进仓库）：
+#   初稿 1545 段 / 45620 汉字：叙述段 1249，≤20 汉字占 60%，单句成段 59.9%，
+#        破折号 206 组（45.2/万字），省略号 12 组（2.6/万字）
+#   终稿  778 段 / 44208 汉字：叙述段 515，≤20 汉字占 19%，单句成段 26.4%，
+#        破折号 49 组（11.1/万字），省略号 60 组（13.6/万字，作者有意使用）
+# 所以“滥用”阈值留在这两档之间：提示 >20/万字，硬拦 >40/万字；
+# 碎段只在叙述段 ≥20 且短段比、单句比**同时** >50% 时才判错 ——
+# 作者终稿最高 27%/36%，不误伤；`prompts/style/narrative_para.md` 明确
+# “对话可单句成段（合法），叙述性短句不得连排成碎段”，所以对白段排除。
+# 这些是导出闸门阈值（不是 judge 口径），与 verify_chapter 的旧 frag 指标无关。
+# ---------------------------------------------------------------------------
+NARRATIVE_SHORT_HANZI = 20
+NARRATIVE_MIN_PARAGRAPHS = 20
+STYLE_LIMITS = {
+    "narrative_min_paragraphs": NARRATIVE_MIN_PARAGRAPHS,
+    "narrative_short_ratio": 0.50,
+    "narrative_single_ratio": 0.50,
+    "dash_warn_per10k": 20.0,
+    "dash_error_per10k": 40.0,
+    "ellipsis_warn_per10k": 20.0,
+    "ellipsis_error_per10k": 40.0,
+}
 
 #: 指标的默认红线（作者可改，改的是 `config/system.yaml` 的 `prose.thresholds`）。
 #: 数值取自 OB37 润色后的实测水位，**不是普适真理** —— 紧张段落短句多是正当的。
@@ -114,6 +141,11 @@ def analyze(text):
             endlen.append(count_cn_words(ss[-1]))
     han = count_cn_words(strip_body(text))
     runs = dialogue_runs(paras)
+    punct_body = re.sub(r"<!--.*?-->", "", strip_body(text), flags=re.S)
+    dash_count = punct_body.count("——")
+    ellipsis_count = punct_body.count("……")
+    narr = [p for p in paras if not p.startswith(NARR_DLG_HEADS)]
+    narr_han = [count_cn_words(p) for p in narr]
 
     def pct(num, den):
         return round(num / den, 3) if den else 0.0
@@ -140,7 +172,63 @@ def analyze(text):
         "say_ask_per_10k": int(round(
             (str(strip_body(text)).count("说") + str(strip_body(text)).count("问"))
             / han * 10000)) if han else 0,
+        # 标点密度（组/万字；只数汉字，口径同 utils.word_count）
+        "dash_count": dash_count,
+        "ellipsis_count": ellipsis_count,
+        "dash_per10k": round(dash_count / han * 10000, 1) if han else 0.0,
+        "ellipsis_per10k": round(ellipsis_count / han * 10000, 1) if han else 0.0,
+        # 叙述段（排除以引号开头的对白段）：碎段判据的唯一口径
+        "narrative_paragraphs": len(narr),
+        "narrative_short_ratio": pct(
+            sum(1 for x in narr_han if x <= NARRATIVE_SHORT_HANZI), len(narr)),
+        "narrative_single_sentence_ratio": pct(
+            sum(1 for p in narr if len(_sents(p)) == 1), len(narr)),
+        "narrative_avg_hanzi": round(st.mean(narr_han), 1) if narr_han else 0.0,
     }
+
+
+def style_violations(text, limits=None):
+    """标点密度 + 叙述碎段闸门（单一实现，stage7 与 /export/word 共用）。
+
+    返回 `{errors, warnings, samples, metrics}`：
+      - errors：破折号/省略号 >40 组/万字；叙述碎段同时越两条 50% 线；
+      - warnings：>20 组/万字的密度提示（不拦，交作者判断）；
+      - samples：碎段的前 3 个实际段落（便于点名重写）。
+    """
+    lim = dict(STYLE_LIMITS)
+    lim.update(limits or {})
+    m = analyze(text)
+    errors, warnings, samples = [], [], []
+    for label, per_key, warn_key, err_key in (
+            ("破折号", "dash_per10k", "dash_warn_per10k", "dash_error_per10k"),
+            ("省略号", "ellipsis_per10k", "ellipsis_warn_per10k", "ellipsis_error_per10k")):
+        per = float(m.get(per_key) or 0.0)
+        if per > float(lim[err_key]):
+            errors.append("标点密度：%s %.1f 组/万字（>%.0f 硬上限）"
+                          % (label, per, float(lim[err_key])))
+        elif per > float(lim[warn_key]):
+            warnings.append("标点密度提示：%s %.1f 组/万字（>%.0f 提示线）"
+                            % (label, per, float(lim[warn_key])))
+    n_narr = int(m.get("narrative_paragraphs") or 0)
+    short_r = float(m.get("narrative_short_ratio") or 0.0)
+    single_r = float(m.get("narrative_single_sentence_ratio") or 0.0)
+    if (n_narr >= int(lim["narrative_min_paragraphs"])
+            and short_r > float(lim["narrative_short_ratio"])
+            and single_r > float(lim["narrative_single_ratio"])):
+        for p in paragraphs(text):
+            if p.startswith(NARR_DLG_HEADS):
+                continue
+            if (count_cn_words(p) <= NARRATIVE_SHORT_HANZI
+                    and len(_sents(p)) == 1):
+                samples.append(p.strip()[:60])
+                if len(samples) >= 3:
+                    break
+        errors.append(
+            "碎段：叙述段 ≤%d 汉字占 %.0f%%、单句成段占 %.0f%%（两条阈值各 %.0f%%，共 %d 个叙述段）"
+            % (NARRATIVE_SHORT_HANZI, short_r * 100, single_r * 100,
+               float(lim["narrative_short_ratio"]) * 100, n_narr))
+    return {"errors": errors, "warnings": warnings, "samples": samples,
+            "metrics": m}
 
 
 # ---------------------------------------------------------------- 定位（R3 的前半）

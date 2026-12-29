@@ -149,6 +149,26 @@ def check_merged_md(md_text, expect_chapters=None):
         warnings.append("重复检查没跑起来（%s: %s）—— 不当作通过"
                         % (type(_e).__name__, str(_e)[:120]))
 
+    # ---- 标点密度 / 叙述碎段（2026-12-29，用户反馈 3/4）----
+    # 判据只有一份：utils.prose_metrics.style_violations；这里只按章切开逐个调用，
+    # stage7 与 /export/word 两条出口都经本函数，不在别处再造第二套。
+    # errors 形如“碎段：叙述段 ≤20 汉字占 …”/“标点密度：破折号 …”；
+    # warnings 形如“标点密度提示：…”（>20 组/万字，只留痕不拦）。
+    try:
+        from utils import prose_metrics as _pm
+        parts = re.split(r"(?m)^(##\s*第\s*\d+\s*章.*)$", text)
+        for i in range(1, len(parts) - 1, 2):
+            label = parts[i].strip()
+            ch_text = parts[i] + "\n" + parts[i + 1]
+            _v = _pm.style_violations(ch_text)
+            for _e in _v.get("errors", []):
+                errors.append("%s：%s" % (label, _e))
+            for _w in _v.get("warnings", [])[:4]:
+                warnings.append("%s：%s" % (label, _w))
+    except Exception as _e:                                  # noqa: BLE001
+        errors.append("标点密度/碎段检查没跑起来（%s: %s）—— 不当作通过"
+                      % (type(_e).__name__, str(_e)[:120]))
+
     # ---- 复杂元素（md_to_docx 会降级为文本，不拦只报）----
     for pat, name in COMPLEX_PATTERNS:
         if pat.search(text):
@@ -175,7 +195,7 @@ def check_template(template_path):
     p = Path(template_path)
     if not p.exists():
         errors.append(f"模板不存在：{p}（book.word_template 指向的文件丢了 —— "
-                      "改配置指向别的模板，或清空该键回退硬编码样式）")
+                      "改配置指向别的模板；清空该键会改用出厂保底模板）")
         return errors, warnings
     if p.suffix.lower() not in (".dotx", ".docx"):
         errors.append(f"模板格式不支持：{p.suffix}（需 .dotx / .docx）")

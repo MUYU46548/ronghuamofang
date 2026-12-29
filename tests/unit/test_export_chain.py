@@ -76,11 +76,12 @@ def build_workspace(total=3, word_template="templates/出厂预设模板.docx"):
     tmp = Path(tempfile.mkdtemp(prefix="expchain_"))
     (tmp / "config").mkdir()
     tmpl_rel = ""
-    if word_template:
-        (tmp / "templates").mkdir()
-        shutil.copy2(ROOT / "templates" / "出厂预设模板.docx",
-                     tmp / "templates" / "出厂预设模板.docx")
-        tmpl_rel = word_template
+    # 出厂保底模板始终放在 templates/（即使配置没写 word_template —— 2026-12-29
+    # 起空配置自动拿它当保底，不能因为夹具没拷而误判成“无模板硬编码”）。
+    (tmp / "templates").mkdir()
+    shutil.copy2(ROOT / "templates" / "出厂预设模板.docx",
+                 tmp / "templates" / "出厂预设模板.docx")
+    tmpl_rel = word_template
     proj = ['book:', '  name: "导出链测试书"', '  chapters: %d' % total]
     if tmpl_rel:
         proj.append('  word_template: "%s"' % tmpl_rel)
@@ -296,11 +297,42 @@ def case_api_path_guarded():
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def case_factory_fallback():
+    print("\n【6】word_template 为空 → 用出厂保底模板（不再落到硬编码/格式地狱）")
+    tmp = build_workspace(total=2, word_template="")
+    origin = os.getcwd()
+    try:
+        ok, msg, _ = run_stage7(tmp)
+        docx = tmp / "output" / "导出链测试书_完整版.docx"
+        check("空配置 → 用出厂保底模板导出成功", ok is True and docx.exists(), msg)
+        if docx.exists():
+            import zipfile
+            with zipfile.ZipFile(docx) as z:
+                docxml = z.read("word/document.xml").decode("utf-8", "replace")
+                settings = z.read("word/settings.xml").decode("utf-8", "replace")
+            check("空配置成品有 TOC 域", 'TOC \\o "1-3"' in docxml)
+            check("空配置成品 TOC 打开自动更新", "updateFields" in settings)
+            check("空配置成品没有硬编码直写分页", "<w:pageBreakBefore" not in docxml)
+    finally:
+        os.chdir(origin)
+        shutil.rmtree(tmp, ignore_errors=True)
+    # 解析规则：空配置→出厂保底；配置了坏路径→保留坏路径（不许悄悄换模板）
+    p_ok, src_ok = s7.resolve_template({}, root=ROOT)
+    check("resolve_template 空配置→factory",
+          src_ok == "factory" and p_ok and p_ok.name == "出厂预设模板.docx",
+          (str(p_ok), src_ok))
+    p_bad, src_bad = s7.resolve_template(
+        {"word_template": "templates/根本不存在的模板.dotx"}, root=ROOT)
+    check("resolve_template 配置坏路径→configured 且不替换",
+          src_bad == "configured" and "根本不存在的模板" in str(p_bad),
+          (str(p_bad), src_bad))
+
+
 def main():
     t0 = time.time()
     for fn in (case_units, case_three_good_exports,
                case_bad_data_blocked, case_post_check_deletes,
-               case_api_path_guarded):
+               case_api_path_guarded, case_factory_fallback):
         fn()
     print("\n==== 结果: PASS %d / FAIL %d （%.1fs）===="
           % (len(PASS), len(FAIL), time.time() - t0))

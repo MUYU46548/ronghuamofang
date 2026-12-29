@@ -8,12 +8,15 @@
   * 正文从 [请输入文本] 锚点之后开始写入；
 - 无模板时回退 P0 硬编码方案（宋体正文 + 黑体标题）；
 - 复杂元素（表格/图片/代码块）降级为普通段落文本；
-- 章节标题按 chapter.page_break 决定是否新起一页（默认 true）；
+- 模板模式：正文段继承 `[请输入文本]` 锚点的段落格式（缩进/行距/字号），
+  目录写入 `w:updateFields` 让 Word 打开自动刷新，章间分页由模板决定；
+- 无模板硬编码兜底：章节标题按 chapter.page_break 决定是否新起一页（默认 true）；
 - book.watermark_text 非空时给每页页眉加文字水印（utils.docx_watermark）。
 """
 import argparse
 import re
 import zipfile
+from copy import deepcopy
 from pathlib import Path
 
 from docx import Document
@@ -27,6 +30,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from utils.file_io import read_text, write_text
 from utils.config_io import load_config_yaml
+from utils.project_config import DEFAULT_WORD_TEMPLATE
 from utils.text_norm import normalize_chinese_punctuation_with_counts
 
 HEADING_RE = re.compile(r"^(#{1,3})\s+(.*)$")
@@ -44,6 +48,32 @@ PH_TOC = "[目录占位符]"
 PH_BODY = "[请输入文本]"
 
 TEMPLATE_CACHE = Path("data/tmp/template_cache")
+
+
+def resolve_template(book, root=None):
+    """解析当前书的 Word 模板路径，返回 `(Path | None, 来源标签)`。
+
+    两条口径（2026-12-29 用户反馈 1/2）：
+    - **配置了就用配置的**（哪怕文件不存在）—— 由 `check_template` 报错停下；
+      绝不静默改用它版式（用户说“必须严格遵照用户提供的 Word 模板”）。
+    - **没配置**（空/缺键）→ 自动用出厂保底模板 `templates/出厂预设模板.docx`
+      （存在才用），不再落到无模板硬编码的“格式地狱”。
+    - 两者都不存在 → `(None, "none")`，调用方退回确定性硬编码样式并明说。
+
+    `root` 给定时按它解析相对路径（`/export/word` 走 `api.ROOT`）；
+    不给时按当前工作目录（`stage7.run_stage` 在项目根运行）。
+    """
+    base = Path(root) if root is not None else Path(".")
+    tmpl = str((book or {}).get("word_template") or "").strip()
+    if tmpl:
+        p = Path(tmpl)
+        if not p.is_absolute():
+            p = base / p
+        return p, "configured"
+    p = base / DEFAULT_WORD_TEMPLATE
+    if p.exists():
+        return p, "factory"
+    return None, "none"
 
 
 def merge_book(refined_dir, checked_dir, raw_dir, out_path, book_title="未命名"):
@@ -149,6 +179,41 @@ def _insert_toc_field(p):
         run._element.append(el)
 
 
+def _enable_update_fields(doc):
+    """让 Word 打开文档时自动更新域（TOC 不再只显示占位提示）。
+
+    只写 `w:updateFields="true"` 一项；按 `CT_Settings` 的 schema 顺序插入，
+    不把 settings.xml 写成不合法的子元素顺序。幂等。
+    """
+    settings = doc.settings.element
+    el = settings.find(qn("w:updateFields"))
+    if el is None:
+        el = OxmlElement("w:updateFields")
+        # w:updateFields 的合法后继（ECMA-376 / python-docx CT_Settings._tag_seq）
+        successors = (
+            "w:hdrShapeDefaults", "w:footnotePr", "w:endnotePr", "w:compat",
+            "w:docVars", "w:rsids", "m:mathPr", "w:attachedSchema",
+            "w:themeFontLang", "w:clrSchemeMapping",
+            "w:doNotIncludeSubdocsInStats", "w:doNotAutoCompressPictures",
+            "w:forceUpgrade", "w:captions", "w:readModeInkLockDown",
+            "w:smartTagType", "sl:schemaLibrary", "w:shapeDefaults",
+            "w:doNotEmbedSmartTags", "w:decimalSymbol", "w:listSeparator",
+        )
+        settings.insert_element_before(el, *successors)
+    el.set(qn("w:val"), "true")
+
+
+def _clone_ppr_without_sect(ppr):
+    """复制段落 pPr，并去掉 `w:sectPr`（分节符不能复制进每个正文段）。"""
+    if ppr is None:
+        return None
+    clone = deepcopy(ppr)
+    sect = clone.find(qn("w:sectPr"))
+    if sect is not None:
+        clone.remove(sect)
+    return clone
+
+
 def _set_font(run, name, size, bold=False, color=None):
     run.font.name = name
     run.font.size = Pt(size)
@@ -229,11 +294,18 @@ def _style_font(doc, style_name, font_map, fallback=None):
     return font_map.get(sid) or fallback
 
 
-def _add_paragraph_before(anchor, text, style=None, font=None):
+def _add_paragraph_before(anchor, text, style=None, font=None,
+                          ppr_template=None, rpr_template=None):
     """在 anchor 段前插入段落。style 不存在时回退 Normal。
 
     font 给定时把该 run 的三处字体显式写死（见 `_apply_cjk_font`），
     不给则完全维持模板继承（与修复前一致，零回归风险）。
+
+    ppr_template / rpr_template（2026-12-29，用户反馈 1）：模板模式下把
+    `[请输入文本]` 锚点段自己的 pPr（缩进/行距/段落标记字体）与首 run 的
+    rPr（字号等）复制给插入段 —— 否则插入段只剩无 pPr 的 Normal 继承，
+    模板写 `firstLine=420` 的正文会变成 200，用户看到的“字号/缩进都不对”
+    就是这一类。
     """
     p = anchor.insert_paragraph_before()
     if style:
@@ -241,7 +313,18 @@ def _add_paragraph_before(anchor, text, style=None, font=None):
             p.style = style
         except KeyError:
             pass
+    elif ppr_template is not None:
+        old = p._p.pPr
+        if old is not None:
+            p._p.remove(old)
+        p._p.insert(0, deepcopy(ppr_template))
     run = p.add_run(text)
+    if rpr_template is not None:
+        r_el = run._element
+        old_rpr = r_el.find(qn("w:rPr"))
+        if old_rpr is not None:
+            r_el.remove(old_rpr)
+        r_el.insert(0, deepcopy(rpr_template))
     if font:
         _apply_cjk_font(run, font)
     return p
@@ -265,12 +348,16 @@ def md_to_docx(md_text, out_path, book_title="未命名", author="",
     # 字体解析：模板自己声明什么字体就用什么（宋体正文 / 黑体标题 / 楷体引用）
     font_map = _style_font_map(doc)
     try:
-        body_font = font_map.get(doc.styles["Normal"].style_id) or "宋体"
+        _normal_sid = doc.styles["Normal"].style_id
     except KeyError:
-        body_font = "宋体"
+        _normal_sid = None
 
     # 模板占位符填充
     anchor = None
+    anchor_style_id = None
+    anchor_ppr = None
+    anchor_rpr = None
+    toc_inserted = False
     if use_template:
         p = _find_paragraph(doc, PH_TITLE)
         if p:
@@ -281,10 +368,23 @@ def md_to_docx(md_text, out_path, book_title="未命名", author="",
         p = _find_paragraph(doc, PH_TOC)
         if p:
             _insert_toc_field(p)
+            toc_inserted = True
         anchor = _find_paragraph(doc, PH_BODY)
         if anchor is None:
             anchor = doc.paragraphs[-1]
+        try:
+            anchor_style_id = anchor.style.style_id if anchor.style is not None else None
+        except Exception:                                    # noqa: BLE001
+            anchor_style_id = None
+        anchor_ppr = _clone_ppr_without_sect(anchor._p.pPr)
+        if anchor.runs:
+            _rpr = anchor.runs[0]._element.find(qn("w:rPr"))
+            if _rpr is not None:
+                anchor_rpr = deepcopy(_rpr)
         _set_paragraph_text(anchor, "")  # 锚点清空，正文插入其前
+
+    body_font = (font_map.get(anchor_style_id) if anchor_style_id else None) \
+        or (font_map.get(_normal_sid) if _normal_sid else None) or "宋体"
 
     in_code = False
     list_items = []
@@ -320,14 +420,17 @@ def md_to_docx(md_text, out_path, book_title="未命名", author="",
                 continue
             flush_list()
             if use_template:
-                _add_paragraph_before(anchor, line[3:].strip() or "（代码块已降级为文本）")
+                _add_paragraph_before(anchor, line[3:].strip() or "（代码块已降级为文本）",
+                                      font=body_font, ppr_template=anchor_ppr,
+                                      rpr_template=anchor_rpr)
             else:
                 doc.add_paragraph(line[3:].strip() or "（代码块已降级为文本）")
             continue
         if in_code:
             flush_list()
             if use_template:
-                _add_paragraph_before(anchor, line)
+                _add_paragraph_before(anchor, line, font=body_font,
+                                      ppr_template=anchor_ppr, rpr_template=anchor_rpr)
             else:
                 doc.add_paragraph(line)
             continue
@@ -336,7 +439,8 @@ def md_to_docx(md_text, out_path, book_title="未命名", author="",
             flush_list()
             text = "[表格已降级为文本] " + line.strip()
             if use_template:
-                _add_paragraph_before(anchor, text)
+                _add_paragraph_before(anchor, text, font=body_font,
+                                      ppr_template=anchor_ppr, rpr_template=anchor_rpr)
             else:
                 doc.add_paragraph(text)
             continue
@@ -346,7 +450,8 @@ def md_to_docx(md_text, out_path, book_title="未命名", author="",
             alt = IMAGE_RE.search(line).group(1)
             text = f"[图片已降级为文本] {alt}"
             if use_template:
-                _add_paragraph_before(anchor, text)
+                _add_paragraph_before(anchor, text, font=body_font,
+                                      ppr_template=anchor_ppr, rpr_template=anchor_rpr)
             else:
                 doc.add_paragraph(text)
             continue
@@ -365,8 +470,8 @@ def md_to_docx(md_text, out_path, book_title="未命名", author="",
                 # 章标题沿用该标题样式自己的 eastAsia 字体（模板里是黑体）
                 p = _add_paragraph_before(anchor, hm.group(2).strip(), style=style_name,
                                           font=_style_font(doc, style_name, font_map, body_font))
-                if hashes == 2 and page_break:
-                    p.paragraph_format.page_break_before = True
+                # 模板模式**不直写分页**：章间分页由模板自己的 Heading 样式 /
+                # 分页设置决定（2026-12-29 用户反馈：“乱加分页符”）。
             else:
                 # 无模板兜底与模板模式同构：## 章标题 → Heading 1、### 节标题 →
                 # Heading 2（此前是 min(hashes,3)，## 落成 Heading 2 —— 同一本
@@ -376,6 +481,8 @@ def md_to_docx(md_text, out_path, book_title="未命名", author="",
                 p = doc.add_heading(level=level)
                 run = p.add_run(hm.group(2).strip())
                 _set_font(run, "黑体", 16 - level * 2, bold=True, color=(0x1F, 0x3B, 0x57))
+                if hashes == 2 and page_break:
+                    p.paragraph_format.page_break_before = True
             continue
         # 列表
         lm = LIST_ITEM_RE.match(line)
@@ -395,7 +502,8 @@ def md_to_docx(md_text, out_path, book_title="未命名", author="",
             # 违反件一验收线“样式继承自模板非硬编码”（2026-10-11 template_check 抓出）。
             # 字体同理：段落格式继承模板，但 run 的三处 rFonts 显式写模板声明的 eastAsia
             # 字体 —— 否则破折号/引号走样式里的西文字体（Times New Roman / Helvetica）。
-            _add_paragraph_before(anchor, line.strip(), font=body_font)
+            _add_paragraph_before(anchor, line.strip(), font=body_font,
+                                  ppr_template=anchor_ppr, rpr_template=anchor_rpr)
         else:
             p = doc.add_paragraph(line.strip())
             p.paragraph_format.space_after = Pt(6)
@@ -403,6 +511,10 @@ def md_to_docx(md_text, out_path, book_title="未命名", author="",
             for r in p.runs:
                 _apply_cjk_font(r, body_font)
     flush_list()
+
+    # 目录域：让 Word 打开即更新，否则显示的还是占位提示（“没有目录”）
+    if use_template and toc_inserted:
+        _enable_update_fields(doc)
 
     # 成品水印（2026-12-29）：只写页眉，不动正文；文字空 = 不加。
     # 放在保存前最后一步，正文段落全部落定后再注入，避免影响段落样式/校验。
@@ -420,8 +532,13 @@ def run_stage(cfg, proj, progress, db, cost, client=None, task_dir=None, run_id=
     book = proj.get("book", {})
     book_name = book.get("name", "未命名")
     author = book.get("author", "") or ""
-    tmpl = (book.get("word_template") or "").strip()
-    template_path = Path(tmpl) if tmpl else None
+    template_path, tmpl_src = resolve_template(book)
+    if tmpl_src == "factory":
+        print("[stage7] book.word_template 未配置 → 使用出厂保底模板：%s"
+              % template_path)
+    elif tmpl_src == "none":
+        print("[stage7] ⚠ book.word_template 未配置且出厂保底模板缺失 → 退回硬编码样式"
+              "（不会静默，版式不是用户模板）")
     page_break = bool((cfg or {}).get("chapter", {}).get("page_break", True))
     watermark_text = (book.get("watermark_text") or "").strip()
 

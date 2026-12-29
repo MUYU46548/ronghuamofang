@@ -3,7 +3,7 @@
 
 问题总账第五节：路 C = **出一份 Word，严格按模板拼接，不加任何附加物**。
 这条路上有两件事只能从座位验：① 导出页那个按钮点下去真能出文件；② 出来的文件
-真的过得了出口闸（`template_check.py` 15 项，零 LLM）—— 界面说“已导出”不算数。
+真的过得了出口闸（`template_check.py` 全项，零 LLM）—— 界面说“已导出”不算数。
 
 本脚本：
   1. 打开“导出”页 → 格式选“仅 Word” → 开始导出（截确认框）
@@ -107,7 +107,7 @@ def main():
             cwd=str(REPO), capture_output=True, text=True, encoding="utf-8", errors="replace")
         tail = (proc.stdout or "")[-1200:]
         print(tail)
-        check("★ template_check 全绿（15 项：占位符零残留 / 章节映射 / 样式与模板逐字一致 / TOC / 分页）",
+        check("★ template_check 全绿（占位符 / 章节映射 / 样式与模板逐字一致 / TOC 自动更新 / 模板锚点格式 / 不直写分页）",
               proc.returncode == 0 and "FAIL=0" in (proc.stdout or ""), tail[-300:])
 
         check("界面无 4xx/5xx 请求", not bad, bad[:5])

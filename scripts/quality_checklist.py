@@ -83,6 +83,24 @@ def check_forbidden_phrases(text, chapter_no):
                 % (chapter_no, type(e).__name__, str(e)[:120])]
 
 
+def check_style_violations(text, chapter_no):
+    """破折号/省略号滥用 + 叙述碎段（2026-12-29，用户反馈 3/4）。
+
+    判据只有一份：`utils.prose_metrics.style_violations`（阈值与实测定标写在那里），
+    导出前 `export_check.check_merged_md` 也调同一个函数 —— 两个入口同一把尺。
+    """
+    try:
+        from utils.prose_metrics import style_violations as _sv
+        verdict = _sv(text)
+        issues = ["第%d章 %s" % (chapter_no, e) for e in verdict.get("errors", [])]
+        for sample in verdict.get("samples", [])[:3]:
+            issues.append("第%d章 碎段样本：%s" % (chapter_no, sample))
+        return issues
+    except Exception as e:                                    # noqa: BLE001
+        return ["第%d章 标点密度/碎段检查没跑起来（%s: %s）—— 不当作通过"
+                % (chapter_no, type(e).__name__, str(e)[:120])]
+
+
 def check_consistency(text, chapter_no, setting, require_character=True):
     """检查3：角色一致性。
 
@@ -272,6 +290,7 @@ def main():
         issues.extend(check_structure(chapter_file, ch))
         issues.extend(check_degeneration(text, ch))
         issues.extend(check_forbidden_phrases(text, ch))
+        issues.extend(check_style_violations(text, ch))
         issues.extend(check_consistency(text, ch, SETTING,
                                         require_character=_require_character))
         issues.extend(check_word_count(text, ch, PROJECT))

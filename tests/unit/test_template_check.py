@@ -7,6 +7,8 @@
 | 1 | stage7 模板模式硬编码 space_after/line_spacing 直写段落（覆盖模板 Normal 继承） | 真实生成 docx → document.xml 无直写 w:spacing |
 | 2 | 样式比对写死 styleId（V1.3 是 a/1/2/3，别家模板不同） | 按 w:name 反查 + 归一化（heading 1 小写带空格） |
 | 3 | 占位符残留 / 章节映射错 / 页面设置被改 | template_check.run_checks 全 PASS |
+| 4 | 模板锚点的首行缩进/字号没被正文继承（“字号都不对”） | 合成模板锚点带 ind 420 + sz 24 → 正文段逐段继承 |
+| 5 | 模板模式直写 pageBreakBefore（“乱加分页符”） | 成品无 `<w:pageBreakBefore/>`；无模板兜底才按 config 分页 |
 
 用法：python tests/unit/test_template_check.py
 """
@@ -65,14 +67,54 @@ def _gen(d):
 
 def case_template_inheritance():
     print("\n【1】stage7 模板模式：段落格式全继承，无直写")
+    import stage7_convert as s7
     d = Path(tempfile.mkdtemp(prefix="nf_tcheck_"))
     md, out = _gen(d)
     xml = zipfile.ZipFile(out).read("word/document.xml").decode("utf-8")
     check("成品生成且非空", out.exists() and out.stat().st_size > 0)
     n_space = len(re.findall(r"<w:spacing\b", xml))
     check("正文段落零直写 w:spacing（不覆盖模板 Normal）", n_space == 0, "出现 %d 处" % n_space)
-    # 分页是**功能**不是格式覆盖，必须仍在
-    check("章标题仍有 page_break_before", "<w:pageBreakBefore" in xml, "")
+    # 模板模式不再直写分页：分页由模板自己的 Heading 样式决定（用户反馈“乱加分页符”）
+    check("模板模式章标题无直写 pageBreakBefore", "<w:pageBreakBefore" not in xml, "")
+    # 无模板硬编码兜底仍按 chapter.page_break（config 默认 true）
+    fb = d / "fallback.docx"
+    s7.md_to_docx(MD, fb, book_title=BOOK["name"], author=BOOK["author"],
+                  template_path=None, page_break=True)
+    fb_xml = zipfile.ZipFile(fb).read("word/document.xml").decode("utf-8")
+    check("无模板兜底仍按 config 分页", "<w:pageBreakBefore" in fb_xml, "")
+    shutil.rmtree(d, ignore_errors=True)
+
+
+def case_anchor_format_inherited():
+    print("\n【1b】模板锚点的首行缩进/字号被正文继承（用合成模板，不抄私人模板）")
+    import stage7_convert as s7
+    import template_check as tc
+    from docx import Document
+    from docx.oxml import OxmlElement
+    from docx.oxml.ns import qn
+    from docx.shared import Pt
+    d = Path(tempfile.mkdtemp(prefix="nf_tcheck_fmt_"))
+    tpl = d / "tpl.docx"
+    doc = Document(str(TEMPLATE))
+    anchor = next(p for p in doc.paragraphs if p.text.strip() == "[请输入文本]")
+    ppr = anchor._p.get_or_add_pPr()
+    ind = OxmlElement("w:ind")
+    ind.set(qn("w:firstLine"), "420")
+    ppr.append(ind)
+    anchor.runs[0].font.size = Pt(12)
+    doc.save(str(tpl))
+    md = d / "book.md"
+    md.write_text(MD, encoding="utf-8")
+    out = d / "out.docx"
+    s7.md_to_docx(MD, out, book_title=BOOK["name"], author=BOOK["author"],
+                  template_path=str(tpl))
+    xml = zipfile.ZipFile(out).read("word/document.xml").decode("utf-8")
+    check("正文段带模板锚点的 firstLine=420", 'w:firstLine="420"' in xml, "")
+    check("正文 run 带模板锚点的 sz=24", 'w:sz w:val="24"' in xml, "")
+    tc.PASS.clear(); tc.FAIL.clear()
+    tc.run_checks(out, tpl, md_path=md,
+                  expect_title=BOOK["name"], expect_author=BOOK["author"])
+    check("合成模板的 template_check 全 PASS", not tc.FAIL, tc.FAIL)
     shutil.rmtree(d, ignore_errors=True)
 
 
@@ -96,7 +138,8 @@ def case_full_check_passes():
     tc.PASS.clear(); tc.FAIL.clear()
     tc.run_checks(out, TEMPLATE, md_path=md,
                   expect_title=BOOK["name"], expect_author=BOOK["author"])
-    check("15 项全 PASS", not tc.FAIL, "FAIL=%s" % tc.FAIL)
+    check("template_check 全部 PASS（%d 项）" % len(tc.PASS), not tc.FAIL,
+          "FAIL=%s" % tc.FAIL)
     shutil.rmtree(d, ignore_errors=True)
 
 
@@ -129,6 +172,7 @@ def main():
         print("FATAL: 测试基线模板缺失 %s" % TEMPLATE)
         return 1
     case_template_inheritance()
+    case_anchor_format_inherited()
     case_style_lookup_by_name()
     case_full_check_passes()
     case_negative_placeholder()
