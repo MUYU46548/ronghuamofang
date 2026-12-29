@@ -669,6 +669,14 @@ def main():
                 pf["shows_default_on"] = "出厂默认：开" in body
                 pf["has_toggle"] = page.locator("input[type=checkbox]").count() > 0
                 shoot(page, out_dir, "settings_word_punct")
+                # 成品水印入口（2026-12-29）：Word 层水印，不碰 PDF
+                pf["has_watermark_section"] = "成品水印（版权声明）" in body
+                wm_input = page.locator("input[placeholder='例如：样稿 · 水印']")
+                pf["has_watermark_field"] = wm_input.count() > 0
+                if wm_input.count():
+                    wm_input.first.scroll_into_view_if_needed()
+                    page.wait_for_timeout(400)
+                    shoot(page, out_dir, "settings_word_watermark")
             except Exception as exc:                           # noqa: BLE001
                 pf["error"] = "%s: %s" % (type(exc).__name__, exc)
             measure["pages"]["settings_punct_fix"] = pf

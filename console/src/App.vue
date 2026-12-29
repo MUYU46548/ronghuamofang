@@ -810,7 +810,7 @@ function selectSettingsTab(id) {
   // 没必要每次进设置页都跑一遍
   if (id === "diag") loadFactory();
   // Word 模板清单每次进都要重扫磁盘（用户可能刚往 templates/ 里放了新模板）
-  if (id === "word") loadWordTemplate();
+  if (id === "word") { loadWordTemplate(); loadWatermarkText(); }
   // 审批门每次进都重读：它可能被别的窗口/手工改过
   if (id === "approval") loadApprovalGates();
   // 知识库扫描面：每次进都重扫（用户可能刚改过库目录）
@@ -1722,6 +1722,52 @@ async function openTemplatesDir() {
     say("已打开模板目录：把 .dotx / .docx 放进去就会出现在下拉里（重新读取可见）");
   } else {
     say("打开模板目录失败: " + (r.error || ""));
+  }
+}
+
+/* ---------- 成品水印（Word 层，2026-12-29） ----------
+   导出 Word 时把 book.watermark_text 写成每页页眉里的淡灰斜水印；
+   字留空 = 关闭。水印跟着 Word 走，用户另存 PDF 时保留 —— 墨坊不写 PDF。 */
+const wmText = ref("");
+const wmMsg = ref("");
+const wmBusy = ref(false);
+
+async function loadWatermarkText() {
+  try {
+    const r = await api("/config/book_fields");
+    if (r.status === 200 && r.data?.ok) {
+      wmText.value = r.data.current?.watermark_text || "";
+      wmMsg.value = "";
+    }
+  } catch (e) {
+    wmMsg.value = "水印文字读取失败：" + (e?.message || e);
+  }
+}
+
+async function saveWatermarkText() {
+  if (wmBusy.value) return;
+  wmBusy.value = true;
+  wmMsg.value = "";
+  try {
+    const v = String(wmText.value || "").trim();
+    if (v.length > 80) {
+      wmMsg.value = "水印文字最多 80 个字 —— 水印是每页一行，太长会缩到看不清";
+      return;
+    }
+    const r = await api("/config/book_fields", "POST", { watermark_text: v });
+    if (r.status !== 200 || !r.data?.ok) {
+      wmMsg.value = "没改成：" + (r.data?.error
+        || humanError(r, "后台没回原因，看右下角连接状态"));
+      return;
+    }
+    wmText.value = r.data.current?.watermark_text || "";
+    wmMsg.value = v ? "已保存：下次导出 Word 生效（水印在页眉里，另存 PDF 保留）"
+                    : "已清空：成品水印关闭";
+    say(wmMsg.value);
+  } catch (e) {
+    wmMsg.value = "没改成：" + (e?.message || e);
+  } finally {
+    wmBusy.value = false;
   }
 }
 
@@ -6580,7 +6626,7 @@ onMounted(() => {
   timer = setInterval(refresh, 2500);
   // 上次停在“Word 模板”页签时（localStorage 记住的），进来就把清单拉上，
   // 否则页面停在“读取中/空下拉”，得点一下别的再点回来才有数据
-  if (settingsTab.value === "word") loadWordTemplate();
+  if (settingsTab.value === "word") { loadWordTemplate(); loadWatermarkText(); }
   // 首屏拉一次待审数：沙盒产物是后台写入时自动登记的，不主动刷就看不见徽标
   refreshSandboxBadge();
   // 检查 updater 状态
@@ -9449,6 +9495,28 @@ onUnmounted(() => {
         出口校验：成品与模板逐项核对（占位符 / 章节层级 / 样式逐字一致 / 页面设置），
         基线就是这里选的这份模板。出厂默认：{{ wordTpl.default || "（读取中…）" }}。
       </div>
+
+      <!-- 成品水印（2026-12-29）：做在 Word 页眉，PDF 仍由用户自己另存 -->
+      <h4 style="margin-top: 16px;">成品水印（版权声明）</h4>
+      <div class="meta" style="margin-bottom: 8px;">
+        导出 Word 时自动在全文每页加一行淡灰色斜水印（写在页眉里，正文不动）；
+        留空 = 不加。水印跟着 Word 走，另存为 PDF 时也会保留 —— 墨坊不直接导出 PDF。
+      </div>
+      <div class="bp-field">
+        <label>水印文字</label>
+        <input class="text-input" style="width: 460px; max-width: 100%;" v-model="wmText"
+               maxlength="80" placeholder="例如：样稿 · 水印"
+               @keyup.enter="saveWatermarkText" />
+      </div>
+      <div class="provider-row" style="margin-top: 8px;">
+        <span class="meta">字段 book.watermark_text · 每本书各存一份；留空关闭</span>
+        <span class="spacer"></span>
+        <UiButton variant="primary" :disabled="wmBusy" @click="saveWatermarkText"
+                  style="margin-left: 8px;">
+          {{ wmBusy ? "保存中…" : "保存水印" }}
+        </UiButton>
+      </div>
+      <div v-if="wmMsg" class="meta" style="margin-top: 8px;">{{ wmMsg }}</div>
 
       <!-- 成品标点修复（2026-12-06）：最后一道标点闸，默认开 -->
       <PunctFixCard :api="api" @say="say" />

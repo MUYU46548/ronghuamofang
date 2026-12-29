@@ -16,7 +16,8 @@
 """
 from __future__ import annotations
 
-EDITABLE = ("name", "genre", "chapters", "target_words", "author", "form", "style")
+EDITABLE = ("name", "genre", "chapters", "target_words", "author", "form", "style",
+            "watermark_text")
 
 
 def _cur(root):

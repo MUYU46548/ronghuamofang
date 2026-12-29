@@ -242,9 +242,10 @@ def handle_export_word(h, body):
         # dotx→docx 转换缓存目录钉到项目根（stage7 里是 CWD 相对路径，API 进程 CWD 不一定是项目根）
         s7.TEMPLATE_CACHE = api.ROOT / "data" / "tmp" / "template_cache"
         docx_path = out_dir / f"{book_name}_完整版.docx"
+        watermark_text = (book.get("watermark_text") or "").strip()
         s7.md_to_docx(md_text, docx_path, book_title=book_name,
                       author=author, template_path=str(template_path) if template_path else None,
-                      page_break=page_break)
+                      page_break=page_break, watermark_text=watermark_text)
         if not docx_path.exists() or docx_path.stat().st_size == 0:
             return 500, {"ok": False, "error": "docx 未生成或为空"}
 

@@ -117,7 +117,7 @@ def get_style_notes():
 # book: 块里可由 GUI 定向改写的标量字段（含注释保留）
 BOOK_FIELDS = ("name", "genre", "chapters", "target_words", "style", "author",
                "language", "user_outline", "style_notes", "style_reference",
-               "word_template", "form")
+               "word_template", "form", "watermark_text")
 
 
 def _book_key_re(key):
@@ -204,6 +204,15 @@ def set_book_fields(fields, root=None, allow_placeholder=False):
         if v not in FORMS:
             return False, "不支持的文体: %s（可选：%s）" % (v, "、".join(FORMS))
         todo["form"] = v
+    if "watermark_text" in todo:
+        # 成品水印（2026-12-29）：页眉里的一行文字，空 = 关闭。
+        # 只接受单行；换行/连续空白会压成一个空格，太长直接拒写（不放坏版面）。
+        from utils.docx_watermark import MAX_CHARS, normalize_watermark_text
+        wm = normalize_watermark_text(todo["watermark_text"])
+        if len(wm) > MAX_CHARS:
+            return False, ("水印文字最多 %d 个字（现在 %d 个）—— 水印是每页一行，"
+                           "太长会缩到看不清" % (MAX_CHARS, len(wm)))
+        todo["watermark_text"] = wm
 
     BACKUP_DIR.mkdir(parents=True, exist_ok=True)
     # 2026-12-06（实测事故）：不传 root 时落回 PROJECT_YAML（= 脚本所在项目根），

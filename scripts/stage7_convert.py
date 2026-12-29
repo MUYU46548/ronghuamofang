@@ -8,7 +8,8 @@
   * 正文从 [请输入文本] 锚点之后开始写入；
 - 无模板时回退 P0 硬编码方案（宋体正文 + 黑体标题）；
 - 复杂元素（表格/图片/代码块）降级为普通段落文本；
-- 章节标题按 chapter.page_break 决定是否新起一页（默认 true）。
+- 章节标题按 chapter.page_break 决定是否新起一页（默认 true）；
+- book.watermark_text 非空时给每页页眉加文字水印（utils.docx_watermark）。
 """
 import argparse
 import re
@@ -247,7 +248,7 @@ def _add_paragraph_before(anchor, text, style=None, font=None):
 
 
 def md_to_docx(md_text, out_path, book_title="未命名", author="",
-               template_path=None, page_break=True):
+               template_path=None, page_break=True, watermark_text=None):
     """行解析转换。template_path 提供时以模板为底版，否则 P0 硬编码样式。"""
     use_template = template_path is not None and Path(template_path).exists()
 
@@ -403,6 +404,13 @@ def md_to_docx(md_text, out_path, book_title="未命名", author="",
                 _apply_cjk_font(r, body_font)
     flush_list()
 
+    # 成品水印（2026-12-29）：只写页眉，不动正文；文字空 = 不加。
+    # 放在保存前最后一步，正文段落全部落定后再注入，避免影响段落样式/校验。
+    from utils.docx_watermark import apply_watermark
+    _wm_parts = apply_watermark(doc, watermark_text)
+    if _wm_parts:
+        print("[stage7] 成品水印：已写入 %d 个页眉" % _wm_parts)
+
     doc.save(str(out_path))
     print(f"[stage7] Word 输出: {out_path}"
           + ("（模板底版）" if use_template else "（无模板，硬编码样式）"))
@@ -415,6 +423,7 @@ def run_stage(cfg, proj, progress, db, cost, client=None, task_dir=None, run_id=
     tmpl = (book.get("word_template") or "").strip()
     template_path = Path(tmpl) if tmpl else None
     page_break = bool((cfg or {}).get("chapter", {}).get("page_break", True))
+    watermark_text = (book.get("watermark_text") or "").strip()
 
     out_dir = Path("output")
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -459,7 +468,8 @@ def run_stage(cfg, proj, progress, db, cost, client=None, task_dir=None, run_id=
                   % "、".join("%s×%d" % (k, v) for k, v in _lit.items()))
 
     md_to_docx(md_text, book_docx, book_title=book_name, author=author,
-               template_path=template_path, page_break=page_break)
+               template_path=template_path, page_break=page_break,
+               watermark_text=watermark_text)
 
     if pf_opts["enabled"]:
         _res = _pf.fix_docx(book_docx, pf_opts)
