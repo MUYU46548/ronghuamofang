@@ -42,6 +42,12 @@ def _scope_of_dir(name: str) -> Any:
 def _verify_quote(chapter: Any, quote: str, root: Path) -> Dict[str, Any]:
     """按 verify_evidence 的同一口径核一条 quote（不抛异常、不改行为）。"""
     if discussion.is_book_scope(chapter):
+        try:
+            from utils import discuss_context as _dc
+            if _dc.book_draft_ready(root):
+                return discuss_ai.verify_book_quote(quote, root)
+        except Exception:                                      # noqa: BLE001
+            pass
         return {"verified": None, "status": "not_applicable", "method": "none",
                 "layer": "", "body_chars": 0, "reason": "书级讨论没有本章正文，quote 不适用"}
     body, layer = discuss_ai.chapter_body(chapter, root)

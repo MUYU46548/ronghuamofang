@@ -113,6 +113,42 @@ def chapter_outline(chapter, root=".") -> str:
         return ""
 
 
+def _authority_of(kind):
+    """证据 kind → 裁判源 `{source, rank, label}`（未知源返回 None，不猜）。"""
+    try:
+        from utils.evidence_authority import rank_source
+        rank, label = rank_source(kind)
+        if rank is None:
+            return None
+        return {"source": str(kind), "rank": int(rank), "label": label}
+    except Exception:                                          # noqa: BLE001
+        return None
+
+
+def draft_chapter_numbers(root="."):
+    """成稿期语境要载入的章号（refined/checked/raw 任一层的数字文件）。"""
+    nums = set()
+    rootp = Path(root)
+    for layer in ("refined", "checked", "raw"):
+        d = rootp / "data" / "chapters" / layer
+        if not d.is_dir():
+            continue
+        for p in d.glob("*.md"):
+            if p.stem.isdigit():
+                nums.add(int(p.stem))
+    return sorted(nums)
+
+
+def draft_chapters(root="."):
+    """成稿期要核验/载入的各章正文：[{chapter, layer, text}]（越高层优先）。"""
+    out = []
+    for n in draft_chapter_numbers(root):
+        body, layer = chapter_body(n, root)
+        if str(body or "").strip():
+            out.append({"chapter": n, "layer": layer, "text": body})
+    return out
+
+
 def _norm(s: str) -> str:
     """比较用归一：去空白（模型常把换行/空格改掉，那不算改原文）。"""
     return re.sub(r"\s+", "", str(s or ""))
@@ -165,7 +201,8 @@ def build_messages(chapter, topic, hint="", root=".", cfg=None):
     这一函数原先自己拼背景（本章大纲 + 正文 + 章约束）。现在背景段由
     `discuss_context.for_chapter(chapter)` 决定：
       - 章级（正整数）→ `ChapterContext`，**与原实现逐字一致**
-      - 书级（`BOOK_SCOPE` / 0 / None）→ `BookContext`：开写前谈"写什么"，
+      - 书级已成稿 → `BookDraftContext`：跨章正文 + 裁判源 + 驳回账，允许 quote
+      - 书级未成稿 → `BookContext`：开写前谈"写什么"，
         读已答内容 + 设定/大纲（常为空）+ 旧结论，且**禁止 quote 证据**
     多轮跑、历史、压缩摘要、本轮指令全不变 —— 那是**怎么跑**，与"给它看什么"分开。
     """
@@ -182,6 +219,10 @@ def build_messages(chapter, topic, hint="", root=".", cfg=None):
     if ctx.scope == "chapter":
         body, body_layer = chapter_body(chapter, root)
         body_chars = len(body)
+    elif ctx.scope == "book_draft":
+        from utils import discuss_context as _dc
+        body_layer = "book"
+        body_chars = sum(len(c.get("text") or "") for c in _dc.draft_chapters(root))
     msgs.append({"role": "system", "content": bg_text})
 
     hist, omitted = discussion.session_messages(chapter_key, topic, root,
@@ -351,7 +392,11 @@ def verify_evidence(payload, chapter, root="."):
     items = []
     for ev in payload.get("evidence") or []:
         if ev.get("kind") != "quote":
-            items.append(dict(ev, verified=None))
+            row = dict(ev, verified=None)
+            auth = _authority_of(ev.get("kind"))
+            if auth:
+                row["authority"] = auth
+            items.append(row)
             continue
         total += 1
         q = _norm(ev.get("quote"))
@@ -359,7 +404,11 @@ def verify_evidence(payload, chapter, root="."):
         if not ok and nb and len(q) >= QUOTE_FALLBACK_HEAD:
             ok = q[:QUOTE_FALLBACK_HEAD] in nb
         hit += 1 if ok else 0
-        items.append(dict(ev, verified=bool(ok)))
+        row = dict(ev, verified=bool(ok))
+        auth = _authority_of(ev.get("kind"))
+        if auth:
+            row["authority"] = auth
+        items.append(row)
     if total and hit == 0:
         raise DiscussAIError(
             "missing_quote",
@@ -369,6 +418,129 @@ def verify_evidence(payload, chapter, root="."):
             quotes=[ev.get("quote") for ev in items if ev.get("kind") == "quote"])
     payload = dict(payload, evidence=items)
     return payload, {"quotes": total, "verified": hit, "body_layer": layer}
+
+
+def _paragraphs_of(text):
+    try:
+        from refine_paragraph import split_paragraphs
+        paras = split_paragraphs(text) or []
+        return [p for p in paras if str(p or "").strip()]
+    except Exception:                                          # noqa: BLE001
+        return [p.strip() for p in re.split(r"\n\s*\n", str(text or "")) if p.strip()]
+
+
+def _anchor_in_chapter(ch, needle):
+    """quote 在本段的段落锚（chapter + para_index + para_hash）；段内找不到就留空。"""
+    paras = _paragraphs_of(ch.get("text") or "")
+    nq = _norm(needle)
+    idx = None
+    for i, p in enumerate(paras):
+        np = _norm(p)
+        if not np:
+            continue
+        if np == nq or (nq and nq in np) or (
+                len(nq) >= QUOTE_FALLBACK_HEAD and nq[:QUOTE_FALLBACK_HEAD] in np):
+            idx = i
+            break
+    return {"chapter": int(ch.get("chapter") or 0), "para_index": idx,
+            "para_hash": discuss_actions.para_hash(paras[idx]) if idx is not None else "",
+            "quote": str(needle or "")}
+
+
+def _find_quote_in_chapters(chapters, quote):
+    """跨章找一条 quote；返回命中的章/方法/锚，找不到返回 None。"""
+    q = _norm(quote)
+    if not q:
+        return None
+    for ch in chapters or []:
+        nb = _norm(ch.get("text") or "")
+        method = ""
+        needle = ""
+        if nb and q in nb:
+            method, needle = "exact", str(quote or "")
+        elif nb and len(q) >= QUOTE_FALLBACK_HEAD and q[:QUOTE_FALLBACK_HEAD] in nb:
+            method, needle = "prefix12", q[:QUOTE_FALLBACK_HEAD]
+        if not method:
+            continue
+        return {"verified": True, "status": "matched", "method": method,
+                "layer": ch.get("layer") or "", "body_chars": len(ch.get("text") or ""),
+                "reason": "", "chapter": int(ch.get("chapter") or 0),
+                "anchor": _anchor_in_chapter(ch, needle)}
+    return None
+
+
+def verify_book_quote(quote, root="."):
+    """成稿期书级：一条 quote 是否逐字命中任一章节正文（只读）。"""
+    chapters = draft_chapters(root)
+    if not chapters:
+        return {"verified": False, "status": "no_body", "method": "none",
+                "layer": "", "body_chars": 0, "reason": "全书还没有正文", "chapter": None}
+    hit = _find_quote_in_chapters(chapters, quote)
+    if hit:
+        return hit
+    return {"verified": False, "status": "unverified", "method": "none",
+            "layer": "", "body_chars": sum(len(c.get("text") or "") for c in chapters),
+            "reason": "在全书中找不到这句（去空白后仍不命中）", "chapter": None}
+
+
+def verify_evidence_book(payload, root="."):
+    """成稿期书级讨论的证据校验（跨章 quote + 位置锚 + 裁判源标注）。
+
+    - 所有 quote 逐章比对（整句命中，或前 12 字容错）；一条 quote 都没命中 →
+      仍抛 `missing_quote`（与章级同一底线）；
+    - 每条证据附 `authority {source, rank, label}`（`evidence_authority` 单一来源）；
+    - 成稿期给出的 options / 非 none action 必须至少附一条 quote 证据，否则拒。
+    """
+    chapters = draft_chapters(root)
+    total = hit = 0
+    any_quote = False
+    items = []
+    for ev in payload.get("evidence") or []:
+        row = dict(ev or {})
+        kind = row.get("kind")
+        auth = _authority_of(kind)
+        if auth:
+            row["authority"] = auth
+        if kind != "quote":
+            row["verified"] = None
+            items.append(row)
+            continue
+        any_quote = True
+        total += 1
+        res = _find_quote_in_chapters(chapters, row.get("quote"))
+        ok = bool(res)
+        hit += 1 if ok else 0
+        row["verified"] = ok
+        if res:
+            row.update({
+                "status": "matched", "method": res["method"], "chapter_no": res["chapter"],
+                "anchor": res["anchor"], "layer": res["layer"],
+            })
+        else:
+            row.update({"status": "unverified", "method": "none",
+                        "chapter_no": None, "anchor": None})
+        items.append(row)
+    if total and hit == 0:
+        raise DiscussAIError(
+            "missing_quote",
+            "这一轮引的 %d 条原文一条都没在全书中找到。"
+            "引文必须逐字来自已载入的章节正文 —— 已丢弃这一轮，没有记进讨论。"
+            % total,
+            quotes=[ev.get("quote") for ev in items if ev.get("kind") == "quote"])
+    action = payload.get("action") or {}
+    needs_quote = bool(payload.get("options")) or str(action.get("kind") or "none") != "none"
+    if needs_quote and not any_quote:
+        raise DiscussAIError(
+            "missing_quote",
+            "成稿期书级讨论给出了改法/动作，却没有任何 `quote` 证据 —— "
+            "每个改法至少附一条逐字来自正文的 quote，已丢弃这一轮。")
+    out = dict(payload, evidence=items)
+    report = {
+        "scope": "book_draft", "quotes": total, "verified": hit,
+        "chapters": len(chapters), "body_chars": sum(len(c.get("text") or "") for c in chapters),
+        "authority_rule": "已发表正文 > 设定词条 > 年表 > 本书旧稿",
+    }
+    return out, report
 
 
 # ---------------------------------------------------------------- 执行
@@ -393,6 +565,9 @@ def emit_self_task(chapter, topic, hint="", root=".", cfg=None):
     """
     chapter = discussion.scope_value(chapter)
     messages, meta = build_messages(chapter, topic, hint, root, cfg)
+    _book_draft = meta.get("scope") == "book_draft"
+    _quote_where = ("上面的已载入章节正文里（可跨章）" if _book_draft
+                    else "上面的本章正文里")
     out = discussion.ai_payload_path(chapter, topic, root)
     slug = re.sub(r"[\\/:*?\"<>|\s]+", "-", str(topic or "讨论")).strip("-.")[:40] or "讨论"
     p = Path(root) / SELF_TASK_DIR / ("discuss_%s_%s.md" % (discussion.scope_key(chapter), slug))
@@ -429,7 +604,7 @@ def emit_self_task(chapter, topic, hint="", root=".", cfg=None):
         "```",
         "",
         "硬要求：`evidence` 至少一条；`kind` 为 quote 时，`quote` 必须**逐字**出现在",
-        "上面的本章正文里；不要写 `round` 字段（服务端回填）。",
+        _quote_where + "；不要写 `round` 字段（服务端回填）。",
         "`options` 可省略；写就必须 2–4 条、每条 `diff4` 四个键（剧情 / 角色 / 伏笔账 / 代价）齐全。",
         "",
         "## 三、写到哪",
@@ -476,7 +651,8 @@ def settle_self(chapter, topic, root=".", cfg=None):
     if data.get("settled"):
         return None
     payload = parse_turn(json.dumps(data, ensure_ascii=False))
-    payload, report = verify_evidence(payload, chapter, root)
+    from utils import discuss_context as _dc
+    payload, report = _dc.for_chapter(chapter, root).verify_payload(payload, root)
     n = discussion.append_round(chapter, topic, "ai", payload["text"], root=root)
     payload["round"] = n
     # 收编的这一轮同样要落"C5 建议"——否则 self 模式下 AI 说了改哪里，界面上永远
@@ -624,7 +800,8 @@ def run_turn(client, chapter, topic, hint="", root=".", cfg=None,
                              % p.as_posix(), truncated_path=p.as_posix())
 
     payload = parse_turn(text)
-    payload, report = verify_evidence(payload, chapter, root)
+    from utils import discuss_context as _dc
+    payload, report = _dc.for_chapter(chapter, root).verify_payload(payload, root)
 
     n = discussion.append_round(chapter, topic, "ai", payload["text"], root=root)
     payload.update({"round": n, "model": model or "", "usage": usage or {},

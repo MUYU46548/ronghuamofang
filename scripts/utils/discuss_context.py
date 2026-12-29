@@ -18,6 +18,8 @@
     语境 · 章级（ChapterContext，现状）  大纲 + 正文 + 章约束；证据必须 quote 命中原文
     语境 · 写作（BookContext，新增）     已答内容 + 设定(可空) + 大纲(可空) + 旧结论
                                           证据**不许** quote（没有原文可引）
+    语境 · 成稿期（BookDraftContext）     全书已成稿（config 的章数全有正文）时自动用：
+                                          载入成稿正文（可跨章 quote）+ 裁判源顺序 + 驳回账
 
 ## 两条硬规矩
 
@@ -43,6 +45,78 @@ from pathlib import Path
 from utils import discussion
 from utils.file_io import read_text
 
+#: 成稿期书级讨论最多载入多少正文字符 / 单章截断上限（大书超限时明说“没载入的引用不到”）
+BOOK_DRAFT_TOTAL_CHARS = 60000
+BOOK_DRAFT_CHAPTER_CHARS = 15000
+
+
+def _chapter_numbers(root="."):
+    """盘上出现过的章号（refined / checked / raw 任一层的数字文件）。"""
+    nums = set()
+    root = Path(root)
+    for layer in ("refined", "checked", "raw"):
+        d = root / "data" / "chapters" / layer
+        if not d.is_dir():
+            continue
+        for p in d.glob("*.md"):
+            if p.stem.isdigit():
+                nums.add(int(p.stem))
+    return sorted(nums)
+
+
+def _project_chapter_total(root="."):
+    """配置里的全书章数；读不到 / 非正数返回 0。"""
+    p = Path(root) / "config" / "project.yaml"
+    if not p.is_file():
+        return 0
+    try:
+        from utils.project_config import load_project_yaml
+        proj = load_project_yaml(p) or {}
+        total = int(((proj.get("book") or {}).get("chapters") or 0))
+        return total if total > 0 else 0
+    except Exception:                                          # noqa: BLE001
+        return 0
+
+
+def book_draft_ready(root="."):
+    """是不是“全书已成稿”：配置的 1..N 章每一章都在盘上有正文。
+
+    只有明确成立才切第三语境；没配置章数 / 只写了几章 → 不切，
+    仍走原来的 BookContext（写前、禁止 quote）——旧行为不被顺手改掉。
+    """
+    total = _project_chapter_total(root)
+    if total <= 0:
+        return False
+    have = set(_chapter_numbers(root))
+    return all(n in have for n in range(1, total + 1))
+
+
+def draft_chapters(root="."):
+    """成稿期要载入的各章正文：[{chapter, layer, text}]（越高层优先）。"""
+    from utils.discuss_ai import chapter_body
+    out = []
+    for n in _chapter_numbers(root):
+        body, layer = chapter_body(n, root)
+        if str(body or "").strip():
+            out.append({"chapter": n, "layer": layer, "text": body})
+    return out
+
+
+def _ledger_and_canon_block(root="."):
+    """四账合并（含驳回账/批评账 + 已定决策去重）——进讨论背景，别让 AI 重提被否的。"""
+    try:
+        from utils.ledger_merge import build_block, current_book_name
+        canon_text = ""
+        try:
+            from utils import canon as _canon
+            cp = Path(root) / _canon.PATH
+            canon_text = _canon.read(str(cp)) if cp.is_file() else ""
+        except Exception:                                      # noqa: BLE001
+            canon_text = ""
+        return build_block(root=root, chapter=None, book=current_book_name(root),
+                           canon_text=canon_text, max_chars=1800) or ""
+    except Exception:                                          # noqa: BLE001
+        return ""
 
 class ContextBase:
     """讨论语境。两个方法：`background()` 出背景段，`evidence_rule()` 出证据规矩。"""
@@ -163,8 +237,31 @@ class BookContext(ContextBase):
         except Exception:                                      # noqa: BLE001
             return None
 
+    def _scope_title(self, topic):
+        return "**当前讨论**：整本书 · %s（开写之前的写作讨论）" % (topic or "未命名")
+
+    def _draft_block(self, root="."):
+        return ""
+
+    def _evidence_rule_block(self):
+        return ("**证据规矩**：这次讨论**没有正文可引**，所以"
+                "**不要输出 `kind: quote` 的证据**（那会是一条假引文）。"
+                "要举依据就用 `setting`（设定集里的）、`outline`（大纲里的），"
+                "或者干脆不用证据、直接说你的判断与理由。")
+
+    def _no_answers_block(self):
+        return ("**作者还没有答过问卷。**这一轮请先问清他要写什么，"
+                "不要假设题材、视角、基调 —— 也不要替他定。")
+
+    def _no_setting_block(self):
+        return ("**这本书还没有设定集。**这一轮的产出应该朝着"
+                "“先把人、地、事说清楚”走。")
+
+    def _no_outline_block(self):
+        return "**还没有整体大纲。**"
+
     def background(self, topic, root=".", cfg=None):
-        bg = ["**当前讨论**：整本书 · %s（开写之前的写作讨论）" % (topic or "未命名")]
+        bg = [self._scope_title(topic)]
 
         spec = self._read_spec()
         spec = spec if isinstance(spec, dict) else {}
@@ -190,8 +287,7 @@ class BookContext(ContextBase):
                 lines.append("- %s：%s" % (qid, text))
             bg.append("\n".join(lines))
         else:
-            bg.append("**作者还没有答过问卷。**这一轮请先问清他要写什么，"
-                      "不要假设题材、视角、基调 —— 也不要替他定。")
+            bg.append(self._no_answers_block())
 
         plan = spec.get("plan") or {}
         if plan.get("title"):
@@ -214,8 +310,7 @@ class BookContext(ContextBase):
             except Exception:                                  # noqa: BLE001
                 pass
         else:
-            bg.append("**这本书还没有设定集。**这一轮的产出应该朝着"
-                      "“先把人、地、事说清楚”走。")
+            bg.append(self._no_setting_block())
 
         # ---- 大纲（可能为空）----
         outline = self.root / "data" / "outline" / "global.md"
@@ -227,7 +322,7 @@ class BookContext(ContextBase):
             if txt:
                 bg.append("**已有整体大纲**（前 3000 字）：\n" + txt[:3000])
         else:
-            bg.append("**还没有整体大纲。**")
+            bg.append(self._no_outline_block())
 
         # ---- 以前的写作讨论结论 ----
         try:
@@ -246,11 +341,16 @@ class BookContext(ContextBase):
         if fh:
             bg.append("**事实与技法参考**：\n" + fh)
 
+        draft = self._draft_block(root)
+        if draft:
+            bg.append(draft)
+
+        ledger = _ledger_and_canon_block(root)
+        if ledger:
+            bg.append(ledger)
+
         # ---- 证据规矩 ----
-        bg.append("**证据规矩**：这次讨论**没有正文可引**，所以"
-                  "**不要输出 `kind: quote` 的证据**（那会是一条假引文）。"
-                  "要举依据就用 `setting`（设定集里的）、`outline`（大纲里的），"
-                  "或者干脆不用证据、直接说你的判断与理由。")
+        bg.append(self._evidence_rule_block())
         return "\n\n".join(bg)
 
     def evidence_rule(self):
@@ -280,10 +380,99 @@ class BookContext(ContextBase):
                      "verified": 0, "total": len(items)}
 
 
+# ---------------------------------------------------------------- 书级 · 成稿期（第三态）
+class BookDraftContext(BookContext):
+    """成稿期书级讨论：全书已有正文，讨论可以跨章、跨正典引原文。
+
+    和写前 BookContext 的区别只有三件（就是 12-09 评估写的缺口）：
+    1. 正文：载入各章成稿正文（总/单章字符上限；没载入的明说“引用不到”）；
+       证据可以跨章 quote，并按跨章核验（`verify_evidence_book`）；
+    2. 裁判源：背景写明“只在实际存在的来源中比较：已发表正文 > 设定词条 >
+       年表 > 本书旧稿；缺项写无此来源，新事实标待作者定”，每条证据自动带
+       `authority {rank,label}`；
+    3. 驳回账：背景并入 `ledger_merge.build_block`（已否/绝不发生含理由；
+       含批评账与驳回账），被否过的建议再提时 AI 先看到旧理由。
+
+    触发条件由 `for_chapter` 判定：**只有全书已成稿**才切这一类；
+    没写满/没配置章数的书仍走写前 BookContext，旧行为一个字节不改。
+    """
+
+    scope = "book_draft"
+
+    def _scope_title(self, topic):
+        return ("**当前讨论**：整本书 · %s（成稿期：全书已有正文，可跨章引原文）"
+                % (topic or "未命名"))
+
+    def _draft_block(self, root="."):
+        chapters = draft_chapters(root)
+        if not chapters:
+            return ""
+        lines = ["**成稿期正文（引用必须逐字来自下面章节；没载入的章节引用不到就不要引）**"]
+        used = 0
+        omitted = []
+        cut_notes = []
+        for ch in chapters:
+            n = int(ch["chapter"])
+            text = str(ch["text"] or "").strip()
+            if used >= BOOK_DRAFT_TOTAL_CHARS:
+                omitted.append(n)
+                continue
+            room = BOOK_DRAFT_TOTAL_CHARS - used
+            cut = text
+            if len(cut) > BOOK_DRAFT_CHAPTER_CHARS:
+                cut = cut[:BOOK_DRAFT_CHAPTER_CHARS]
+                cut_notes.append("第 %d 章只给了前 %d 字" % (n, BOOK_DRAFT_CHAPTER_CHARS))
+            if len(cut) > room:
+                cut = cut[:room]
+                cut_notes.append("第 %d 章在总上限处截断" % n)
+            used += len(cut)
+            lines.append("### 第 %d 章（%s 层）\n<<<第 %d 章正文开始>>>\n%s\n<<<第 %d 章正文结束>>>"
+                         % (n, ch.get("layer") or "?", n, cut, n))
+        if cut_notes:
+            lines.append("（注意：%s；后面的内容引用不到。）" % "；".join(cut_notes[:6]))
+        if omitted:
+            lines.append("（因总字数上限未载入：第 %s 章；这些章引用不到。）"
+                         % "、".join(str(x) for x in omitted[:20]))
+        return "\n\n".join(lines)
+
+    def _no_answers_block(self):
+        return ("**还没有问卷答题记录（可选）**：不影响对已载入成稿正文的讨论；"
+                "未定的事实/口径标“待作者定”，不要自己定。")
+
+    def _no_setting_block(self):
+        return "**这本书还没有设定集**：引用 setting 时以已载入正文为准，不要编造设定。"
+
+    def _no_outline_block(self):
+        return "**还没有整体大纲**：结论以已载入成稿正文与作者拍板为准。"
+
+    def _evidence_rule_block(self):
+        return (
+            "**证据规矩**：这是成稿期书级讨论。`quote` 必须**逐字**出现在上面"
+            "已载入的任一章节正文里（可以跨章）；每个改法/建议至少附一条 `quote`。"
+            "裁判源只在实际存在的来源中比较：**已发表正文 > 设定词条 > 年表 > 本书旧稿**；"
+            "缺的来源写“无此来源”，新事实没有依据就标“待作者定”，不要自己定。"
+            "已被否掉的建议不要重提；要重提先说明为什么和上次不同。"
+        )
+
+    def evidence_rule(self):
+        return "quote 必须逐字命中已载入的任一章节正文（可跨章）；可引 setting/outline 作补充"
+
+    def verify_payload(self, payload, root="."):
+        from utils.discuss_ai import verify_evidence_book
+        return verify_evidence_book(payload, root)
+
+
 # ---------------------------------------------------------------- 工厂
 def for_chapter(chapter, root="."):
-    """按 `chapter` 取对应语境：书级 → `BookContext`，章级 → `ChapterContext`。"""
+    """按 `chapter` 取对应语境：
+
+    - 章级 → `ChapterContext`
+    - 书级且**全书已成稿** → `BookDraftContext`（第三态：可跨章引原文）
+    - 书级未成稿 → `BookContext`（写前：禁止 quote）
+    """
     if discussion.is_book_scope(chapter):
+        if book_draft_ready(root):
+            return BookDraftContext(root=root)
         return BookContext(root=root)
     return ChapterContext(chapter)
 
