@@ -215,7 +215,7 @@ def digest_spec(root=".", limit=2000):
         v = brain.get(k)
         if isinstance(v, str) and v.strip():
             lines.append("- %s：%s" % (k, _clip(v, 120)))
-    for k in ("rules", "taboos", "voice", "plant", "payoff"):
+    for k in ("rules", "taboos", "voice", "plant", "payoff", "authority"):
         v = brain.get(k)
         if isinstance(v, list) and v:
             lines.append("- %s：%s" % (k, "；".join(_clip(x, 80) for x in v[:12])))

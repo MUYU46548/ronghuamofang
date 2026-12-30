@@ -53,6 +53,7 @@ DIM_LABELS = {
     "voice": "人物口吻",
     "foreshadow_plant": "要埋的伏笔",
     "foreshadow_payoff": "要揭的伏笔",
+    "authority": "裁判源",
 }
 
 #: 正文结论标记。`discussion.py` 的讨论稿由作者手写这一行，格式为行首 `【结论】`。
@@ -157,6 +158,7 @@ def parse_discuss(root):
                 str(it.get("why") or ""), ref,
                 str(it.get("id") or "act:%s:%d" % (ap.stem, i)),
                 at=str(it.get("at") or it.get("dismissed_at") or ""),
+                reason=str(it.get("reason") or "").strip(),
                 reason_missing=(bucket == BUCKET_REJECTED
                                 and not str(it.get("reason") or "").strip()),
             ))
@@ -198,8 +200,10 @@ def render_md(report):
         lines.append("")
         for e in rows:
             flag = " ⚠ 没有记理由，下次还会被重提" if e.get("reason_missing") else ""
-            lines.append("- **[%s]** %s%s  \n  ← %s"
-                         % (e["kind"], _clip(e["claim"], 300) or "(空)", flag, e["ref"]))
+            why = ("  \n  理由：%s" % _clip(e.get("reason"), 200)) if e.get("reason") else ""
+            lines.append("- **[%s]** %s%s%s  \n  ← %s"
+                         % (e["kind"], _clip(e["claim"], 300) or "(空)", flag, why,
+                            e["ref"]))
         lines.append("")
 
     if report["empty_topics"]:

@@ -139,7 +139,21 @@
                     @click="annotateSug(s)">
               {{ s.status === 'annotated' ? "已落成批注" : "落成批注" }}
             </UiButton>
-            <UiButton :disabled="sugBusy" @click="dismissSug(s)">不用</UiButton>
+            <UiButton :disabled="sugBusy" data-f="sug-dismiss" @click="askDismiss(s)">不用</UiButton>
+          </div>
+          <!-- 驳回理由（2026-12-30）：不用不再直接作废，先问一句为什么（可空）；
+               写下的理由会进驳回账，后面的讨论不会再把同一条端上来。 -->
+          <div v-if="dismissId" class="mt-2 flex flex-wrap items-center gap-2 rounded-md border border-[color:var(--border)] bg-[color:var(--field)] px-2 py-1 text-[13px]"
+               data-f="sug-dismiss-box">
+            <b>不用这条建议？</b>
+            <input v-model="dismissReason" data-f="sug-dismiss-reason"
+                   class="min-w-[220px] flex-1 rounded-[var(--r-sm)] border border-[color:var(--border)] bg-[color:var(--card)] px-2 py-1 text-[13px] text-[color:var(--ink)]"
+                   placeholder="为什么不用（可空，一句话）" @keyup.enter="confirmDismiss" />
+            <UiButton variant="primary" :disabled="sugBusy" data-f="sug-dismiss-confirm"
+                      @click="confirmDismiss">确认不用</UiButton>
+            <UiButton :disabled="sugBusy" data-f="sug-dismiss-cancel"
+                      @click="cancelDismiss">取消</UiButton>
+            <span class="meta">正文和讨论稿都不动；理由会记下，下次不会再重提。</span>
           </div>
         </div>
 
@@ -149,6 +163,7 @@
           <textarea class="box-border mt-1.5 w-full resize-y rounded-[var(--r-sm)] border border-[color:var(--border)] bg-[color:var(--field)] p-1.5 text-[13px] text-[color:var(--ink)]" v-model="dec.must" rows="2" placeholder="必须发生（每行一条）"></textarea>
           <textarea class="box-border mt-1.5 w-full resize-y rounded-[var(--r-sm)] border border-[color:var(--border)] bg-[color:var(--field)] p-1.5 text-[13px] text-[color:var(--ink)]" v-model="dec.must_not" rows="2" placeholder="绝不发生（每行一条）"></textarea>
           <textarea class="box-border mt-1.5 w-full resize-y rounded-[var(--r-sm)] border border-[color:var(--border)] bg-[color:var(--field)] p-1.5 text-[13px] text-[color:var(--ink)]" v-model="dec.voice" rows="2" placeholder="人物口吻（每行一条，如：叶清和：短句，不解释情绪）"></textarea>
+          <textarea class="box-border mt-1.5 w-full resize-y rounded-[var(--r-sm)] border border-[color:var(--border)] bg-[color:var(--field)] p-1.5 text-[13px] text-[color:var(--ink)]" v-model="dec.authority" rows="2" placeholder="裁判源（每行一条：正文、设定、年表、旧稿冲突时以哪一层为准）"></textarea>
           <textarea class="box-border mt-1.5 w-full resize-y rounded-[var(--r-sm)] border border-[color:var(--border)] bg-[color:var(--field)] p-1.5 text-[13px] text-[color:var(--ink)]" v-model="dec.plant" rows="1" placeholder="本章要埋的伏笔（每行一条）"></textarea>
           <textarea class="box-border mt-1.5 w-full resize-y rounded-[var(--r-sm)] border border-[color:var(--border)] bg-[color:var(--field)] p-1.5 text-[13px] text-[color:var(--ink)]" v-model="dec.payoff" rows="1" placeholder="本章要揭的伏笔（每行一条）"></textarea>
           <textarea class="box-border mt-1.5 w-full resize-y rounded-[var(--r-sm)] border border-[color:var(--border)] bg-[color:var(--field)] p-1.5 text-[13px] text-[color:var(--ink)]" v-model="dec.summary" rows="2" placeholder="一句话结论（可空）"></textarea>
@@ -186,7 +201,7 @@ const newTopic = ref("");
 const sayText = ref("");
 const msg = ref("");
 const deciding = ref(false);
-const dec = ref({ must: "", must_not: "", voice: "", plant: "", payoff: "", summary: "" });
+const dec = ref({ must: "", must_not: "", voice: "", authority: "", plant: "", payoff: "", summary: "" });
 
 /* ---------- AI 说一轮（C1/C18，2026-11-16） ----------
    为什么要这一整块：原来那个"以 AI 身份说"是**作者替 AI 打字**（`say('ai')`
@@ -293,14 +308,31 @@ async function annotateSug(s) {
   }
 }
 
-async function dismissSug(s) {
-  if (!picked.value) return;
+/* 驳回理由（2026-12-30）：点“不用”先展开一小栏问一句为什么（可空）。
+   理由随 /discuss/actions/dismiss 落盘，discuss_ledger 的驳回账能看到。 */
+const dismissId = ref("");
+const dismissReason = ref("");
+function askDismiss(s) {
+  dismissId.value = s.id;
+  dismissReason.value = "";
+}
+function cancelDismiss() {
+  dismissId.value = "";
+  dismissReason.value = "";
+}
+async function confirmDismiss() {
+  if (!picked.value || !dismissId.value) return;
   sugBusy.value = true;
   try {
-    payload(await props.api("/discuss/actions/dismiss", "POST",
-      { chapter: chapter.value, topic: picked.value, id: s.id }));
+    const r = await props.api("/discuss/actions/dismiss", "POST",
+      { chapter: chapter.value, topic: picked.value, id: dismissId.value,
+        reason: dismissReason.value.trim() });
+    const d = (r && r.data) || {};
+    if (r.status !== 200 || !d.ok) throw new Error(d.error || ("HTTP " + r.status));
+    dismissId.value = "";
+    dismissReason.value = "";
     await loadSuggestions();
-    msg.value = "已放弃这条建议（讨论稿与正文都没动）";
+    msg.value = d.message || "已放弃这条建议（讨论稿与正文都没动）";
   } catch (e) {
     msg.value = "没放弃掉：" + e.message;
   } finally {
@@ -538,6 +570,8 @@ async function pick(t) {
   }
   keepSayDraft();                    // 切走之前，先把当前主题的草稿存回去
   picked.value = t.topic;
+  dismissId.value = "";
+  dismissReason.value = "";
   restoreSay();                      // 再把这一份草稿接回来（各自的互不串）
   try {
     const d = payload(await props.api(
@@ -602,9 +636,10 @@ async function decide() {
       voice: lines(dec.value.voice),
       foreshadow_plant: lines(dec.value.plant),
       foreshadow_payoff: lines(dec.value.payoff),
+      authority: lines(dec.value.authority),
       summary: dec.value.summary,
     }));
-    dec.value = { must: "", must_not: "", voice: "", plant: "", payoff: "", summary: "" };
+    dec.value = { must: "", must_not: "", voice: "", authority: "", plant: "", payoff: "", summary: "" };
     await load();
     await pick({ topic: picked.value });
     msg.value = "已定稿：结论会进这一章的写作提示词；正文比结论旧时该章会判待重写。";

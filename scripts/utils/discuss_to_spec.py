@@ -46,6 +46,7 @@ DECIDED_FIELDS = (
     ("voice", "voice"),            # 语言风格（列表）
     ("foreshadow_plant", "plant"),
     ("foreshadow_payoff", "payoff"),
+    ("authority", "authority"),    # 裁判源：正文 > 设定 > 年表 > 旧稿
 )
 
 #: brain 的默认骨架。缺哪个补哪个，已有的一个字不动。
@@ -58,6 +59,7 @@ BRAIN_DEFAULTS = {
     "voice": [],
     "plant": [],
     "payoff": [],
+    "authority": [],
 }
 
 
@@ -115,6 +117,7 @@ def _decided_threads(base):
             "voice": cons.get("voice") or [],
             "foreshadow_plant": cons.get("foreshadow_plant") or [],
             "foreshadow_payoff": cons.get("foreshadow_payoff") or [],
+            "authority": cons.get("authority") or [],
             "decided_at": st.get("decided_at") or "",
         })
     return decided, pending

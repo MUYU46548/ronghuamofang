@@ -117,6 +117,18 @@ def main():
     check("D6 渲染块声明它是约束不是建议", "不是建议" in block, block)
     check("D6 没有讨论的章渲染为空", discussion.render_for_prompt(9, root=root) == "")
 
+    print("\n【3a】裁判源（第 6 维 authority）")
+    discussion.open_thread(3, "裁判源讨论", root=root)
+    ok_au, _msg_au = discussion.decide(
+        3, "裁判源讨论", authority=["已发表正文优先于设定词条与旧稿"], root=root)
+    cons_au = discussion.load_constraints(3, root=root)
+    check("D11 只有裁判源也算结论", ok_au is True, _msg_au)
+    check("D11 authority 落进约束",
+          cons_au.get("authority") == ["已发表正文优先于设定词条与旧稿"], cons_au.get("authority"))
+    blk_au = discussion.render_for_prompt(3, root=root)
+    check("D11 渲染块含裁判源", "裁判源" in blk_au and "已发表正文优先于设定词条与旧稿" in blk_au,
+          blk_au[-200:])
+
     many = ["第%d条约束" % i for i in range(20)]
     discussion.open_thread(10, "很多条", root=root)
     discussion.decide(10, "很多条", must=many, root=root)

@@ -152,6 +152,9 @@ def main():
             check("C1 开题后列表里有这条",
                   topic in (page.locator(".db-list").inner_text() or ""),
                   (page.locator(".db-list").inner_text() or "")[:120])
+            sub = page.locator(".db-sub").inner_text() if page.locator(".db-sub").count() else ""
+            check("C1b 写前副标题明说引不了原文",
+                  "引不了原文" in sub and "开写之前没有正文，所以不许引原文" not in sub, sub[:160])
 
             print("\n[C2] 点“定稿”应出现表单")
             dec = page.locator("button", has_text="定稿")
@@ -164,6 +167,9 @@ def main():
             has_form = page.locator(".db-decide").count() >= 1
             check("C2 定稿表单出现了（点了有反应）", has_form,
                   f".db-decide={page.locator('.db-decide').count()}")
+            check("C2 定稿表单有裁判源（第 6 维）",
+                  has_form and "裁判源" in page.locator(".db-decide").inner_text(),
+                  page.locator(".db-decide").inner_text()[:200] if has_form else "")
             page.screenshot(path=str(OUT / "1_decide_form.png"))
             if not has_form:
                 browser.close()
@@ -172,13 +178,14 @@ def main():
             print("\n[C3] 填约束并定稿")
             rows = page.locator(".db-decide-row")
             n_rows = rows.count()
-            check("C3 表单四栏齐", n_rows >= 4, n_rows)
-            if n_rows >= 4:
+            check("C3 表单五栏齐（含裁判源）", n_rows >= 5, n_rows)
+            if n_rows >= 5:
                 rows.nth(0).locator("input").fill("一个人回到故乡却发现家没了")
                 rows.nth(1).locator("textarea").fill(
                     "每章推进一件具体的事\n主角每次选择都要付代价")
                 rows.nth(2).locator("textarea").fill("不写超自然设定")
                 rows.nth(3).locator("textarea").fill("短句为主")
+                rows.nth(4).locator("textarea").fill("已发表正文优先于设定与旧稿")
             submit = page.locator(".db-decide-foot button").first
             check("C3 有提交按钮", submit.count() == 1, submit.count())
             if submit.count():
@@ -226,6 +233,21 @@ def main():
                   str(setting))
             page.screenshot(path=str(OUT / "5_apply.png"))
 
+            print("\n[C6b] 全书成稿后副标题切到成稿期")
+            raw_dir = scratch / "data" / "chapters" / "raw"
+            raw_dir.mkdir(parents=True, exist_ok=True)
+            for n in (1, 2, 3):
+                (raw_dir / ("%02d.md" % n)).write_text("正文（成稿期二态夹具）", encoding="utf-8")
+            page.reload(wait_until="domcontentloaded")
+            page.wait_for_timeout(2200)
+            tab2 = page.locator(".tabs button", has_text="写作讨论")
+            if tab2.count():
+                tab2.first.click()
+                page.wait_for_timeout(2000)
+            sub2 = page.locator(".db-sub").inner_text() if page.locator(".db-sub").count() else ""
+            check("C6b 成稿期副标题说可以跨章引原文",
+                  "可以跨章引原文" in sub2, sub2[:160])
+
             print("\n[C7] 全程无前端异常")
             check("C7 没有 pageerror", not errs, errs[:3])
 
@@ -242,6 +264,8 @@ def main():
             cons = st.get("constraints") or {}
             check("C8 constraints.must 有两条",
                   len(cons.get("must") or []) == 2, cons.get("must"))
+            check("C8 constraints.authority 有一条",
+                  len(cons.get("authority") or []) == 1, cons.get("authority"))
 
         return _summary()
     finally:

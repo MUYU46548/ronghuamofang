@@ -255,8 +255,12 @@ def main():
               ((first.get("anchor") or {}).get("ok")) is True, first.get("anchor"))
 
         code, data = http("/discuss/actions/dismiss", "POST",
-                          {"chapter": 3, "topic": TOPIC, "id": first.get("id")})
+                          {"chapter": 3, "topic": TOPIC, "id": first.get("id"),
+                           "reason": "先不改这一段"})
         check("E12 放弃建议 200", code == 200, (code, data))
+        check("E12 驳回理由真的记下",
+              ((data or {}).get("suggestion") or {}).get("reason") == "先不改这一段",
+              data)
         code, data = http("/discuss/actions?chapter=3&topic=" + urllib.parse.quote(TOPIC))
         left = (data or {}).get("items") or [] if isinstance(data, dict) else []
         check("E12 放弃后不在待处理里", all(x.get("id") != first.get("id") for x in left), left)

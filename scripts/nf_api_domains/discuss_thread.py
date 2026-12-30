@@ -76,13 +76,21 @@ def handle_discuss_list(h):
     """`GET /discuss/list?chapter=3` —— 讨论清单（零 token）。"""
     import nf_api as api
     from utils import discussion
+    from utils import discuss_context
 
     try:
         chapter = int((h._query().get("chapter") or ["0"])[0]) or None
     except (TypeError, ValueError):
         chapter = None
     items = discussion.list_threads(chapter, root=str(api.ROOT))
-    return 200, {"ok": True, "count": len(items), "threads": items}
+    # 成稿期二态（2026-12-30）：写作讨论页的副标题要按“写前 / 已全稿”说清。
+    # 判据与第三语境同一个实现（`discuss_context.book_draft_ready`），不在界面另算。
+    try:
+        draft_ready = bool(discuss_context.book_draft_ready(str(api.ROOT)))
+    except Exception:                                          # noqa: BLE001
+        draft_ready = False
+    return 200, {"ok": True, "count": len(items), "threads": items,
+                 "draft_ready": draft_ready}
 
 
 def handle_discuss_read(h):
@@ -226,6 +234,7 @@ def handle_discuss_decide(h, body):
         must=_list("must"), must_not=_list("must_not"), voice=_list("voice"),
         foreshadow_plant=_list("foreshadow_plant"),
         foreshadow_payoff=_list("foreshadow_payoff"),
+        authority=_list("authority"),
         summary=str(body.get("summary") or ""),
         root=str(api.ROOT), by="author")
     if not ok:
@@ -541,7 +550,11 @@ def handle_discuss_action_annotate(h, body):
 
 
 def handle_discuss_action_dismiss(h, body):
-    """`POST /discuss/actions/dismiss {chapter, topic, id}` —— 放弃一条建议（正文不动）。"""
+    """`POST /discuss/actions/dismiss {chapter, topic, id, reason?}` —— 放弃一条建议（正文不动）。
+
+    2026-12-30：`reason`（为什么不用）可空，给了就写进建议记录 → `discuss_ledger`
+    的驳回账能看到理由；不给仍照旧能放弃，只是账上会标 `reason_missing`。
+    """
     import nf_api as api
     from utils import discuss_actions
 
@@ -553,13 +566,17 @@ def handle_discuss_action_dismiss(h, body):
     sid = str(body.get("id") or "").strip()
     if not topic or not sid:
         return _bad("chapter / topic / id 必填")
+    reason = str(body.get("reason") or "").strip()
     hit = discuss_actions.set_status(chapter, topic, sid, "dismissed",
                                      root=str(api.ROOT),
                                      dismissed_at=time.strftime(
-                                         "%Y-%m-%dT%H:%M:%S"))
+                                         "%Y-%m-%dT%H:%M:%S"),
+                                     reason=reason)
     if not hit:
         return 404, {"ok": False, "error": "找不到这条建议：%s" % sid}
-    return 200, {"ok": True, "message": "已放弃这条建议（讨论稿与正文都没动）",
+    return 200, {"ok": True,
+                 "message": ("已放弃这条建议，理由已记下（讨论稿与正文都没动）"
+                             if reason else "已放弃这条建议（讨论稿与正文都没动）"),
                  "suggestion": hit}
 
 

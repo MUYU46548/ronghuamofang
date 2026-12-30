@@ -342,6 +342,7 @@ _BRAIN_LABELS = (
     ("voice", "语言风格"),
     ("plant", "要埋的伏笔"),
     ("payoff", "要回收的伏笔"),
+    ("authority", "裁判源"),
 )
 
 

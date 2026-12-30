@@ -97,6 +97,21 @@ class TestParse(Fixture):
         self.assertTrue(rej[0]["reason_missing"])
         self.assertEqual(rep["counts"]["reason_missing"], 1)
 
+    def test_reason_recorded_when_provided(self):
+        import json
+        p = self.tmp / "data" / "discuss" / "01" / "结局要不要开信.actions.json"
+        data = json.loads(p.read_text(encoding="utf-8"))
+        data["items"][0]["reason"] = "这条建议方向不对"
+        p.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        rep = L.collect(self.tmp)
+        rej = [e for e in rep["entries"] if e["bucket"] == L.BUCKET_REJECTED]
+        self.assertFalse(rej[0]["reason_missing"])
+        self.assertEqual(rej[0]["reason"], "这条建议方向不对")
+        self.assertEqual(rep["counts"]["reason_missing"], 0)
+        md = L.render_md(rep)
+        self.assertIn("理由：这条建议方向不对", md)
+        self.assertNotIn("没有记理由", md)
+
     def test_empty_topic_and_broken(self):
         rep = L.collect(self.tmp)
         self.assertEqual([t["topic"] for t in rep["empty_topics"]], ["问答会不会太多"])

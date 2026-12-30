@@ -93,6 +93,9 @@ const nextStep = ref(null);
 const dsh = ref(null);
 const dshErr = ref("");
 const bookState = ref(null);
+/* 成稿期二态（2026-12-30）：服务端 /discuss/list 返回 `draft_ready`（与第三语境
+   同一个判据 `discuss_context.book_draft_ready`）；副标题据此说清能不能引原文。 */
+const bookDraftReady = ref(false);
 
 const cur = computed(() => threads.value.find((t) => t.topic === picked.value) || null);
 const decided = computed(() => (cur.value?.status === "decided"));
@@ -183,6 +186,7 @@ async function loadList() {
     const d = payload(r);
     const all = d.threads || d.items || [];
     threads.value = all.filter((t) => String(t.chapter) === "book");
+    bookDraftReady.value = !!d.draft_ready;
     if (!picked.value && threads.value.length) picked.value = threads.value[0].topic;
     if (picked.value && !threads.value.some((t) => t.topic === picked.value)) {
       picked.value = threads.value[0]?.topic || "";
@@ -423,7 +427,7 @@ async function compress() {
 }
 
 // ---------------------------------------------------------------- 结论 / 定稿
-const decideForm = ref({ must: "", must_not: "", voice: "", summary: "" });
+const decideForm = ref({ must: "", must_not: "", voice: "", authority: "", summary: "" });
 const decideOpen = ref(false);
 const specOpen = ref(false);
 
@@ -447,6 +451,7 @@ function toggleDecide() {
       must: (c.must || []).join("\n"),
       must_not: (c.must_not || []).join("\n"),
       voice: (c.voice || []).join("\n"),
+      authority: (c.authority || []).join("\n"),
       summary: cur.value?.summary || "",
     };
     // 表单在右栏底部：展开后把右栏滚到它，别让“就这样定稿”掉到视口外
@@ -465,10 +470,12 @@ async function submitDecide() {
     must: lines(decideForm.value.must),
     must_not: lines(decideForm.value.must_not),
     voice: lines(decideForm.value.voice),
+    authority: lines(decideForm.value.authority),
     summary: String(decideForm.value.summary || "").trim(),
   };
-  if (!body.must.length && !body.must_not.length && !body.voice.length) {
-    say("至少写一条约束（必须做到 / 绝不出现 / 人物口吻）—— 只写概括不算结论");
+  if (!body.must.length && !body.must_not.length && !body.voice.length
+      && !body.authority.length) {
+    say("至少写一条约束（必须做到 / 绝不出现 / 人物口吻 / 裁判源）—— 只写概括不算结论");
     return;
   }
   busy.value = true;
@@ -707,7 +714,9 @@ function switchTo(t) { openThread(t); }
         </div>
       </header>
       <div class="db-sub meta">
-        带着这本书的已答内容 · 设定集 · 大纲当上下文。开写之前没有正文，所以不许引原文。
+        {{ bookDraftReady
+          ? "带着这本书的已答内容 · 设定集 · 大纲当上下文。全书已成稿：可以跨章引原文，证据会标来源。"
+          : "带着这本书的已答内容 · 设定集 · 大纲当上下文。写前还没有正文，引不了原文。" }}
       </div>
 
       <div class="db-thread" ref="threadEl">
@@ -867,6 +876,11 @@ function switchTo(t) { openThread(t); }
               <span>人物口吻</span>
               <textarea v-model="decideForm.voice" class="db-textarea" rows="2"
                         placeholder="一行一条：短句为主，少形容词"></textarea>
+            </label>
+            <label class="db-decide-row">
+              <span>裁判源</span>
+              <textarea v-model="decideForm.authority" class="db-textarea" rows="2"
+                        placeholder="一行一条：正文、设定、年表、旧稿冲突时以哪一层为准"></textarea>
             </label>
             <div class="db-decide-foot">
               <UiButton variant="primary" :disabled="busy" @click="submitDecide">就这样定稿</UiButton>

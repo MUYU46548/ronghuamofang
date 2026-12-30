@@ -304,12 +304,21 @@ def main():
                       page.locator("button:text-is('不用')").count() >= 1)
                 check("U9 建议行里写了段落号", "#" not in page.locator(".discuss-sugs").inner_text())
                 page.locator("button:text-is('不用')").first.click()
+                page.wait_for_timeout(400)
+                check("U9 点'不用'先出现理由输入（不直接作废）",
+                      page.locator('[data-f="sug-dismiss-box"]').count() >= 1)
+                page.locator('[data-f="sug-dismiss-reason"]').fill("这条先不动")
+                page.locator('[data-f="sug-dismiss-confirm"]').click()
                 page.wait_for_timeout(900)
-                check("U9 点'不用'后建议消失",
+                check("U9 填理由确认后建议消失",
                       page.locator(".discuss-sugs").count() == 0,
                       page.locator(".discuss-body").inner_text()[-160:] if page.locator(".discuss-body").count() else "")
             check("U9 有'压缩老轮次'入口",
                   page.locator("button").filter(has_text="压缩老轮次").count() >= 1)
+            # textarea 的提示词在 placeholder 属性里（不在 textContent 里），按属性查。
+            au_box = page.locator('.discuss-decide textarea[placeholder*="裁判源"]')
+            check("U9c 定稿表单含裁判源（第 6 维）", au_box.count() >= 1,
+                  page.locator(".discuss-decide").count())
 
             print("\n【7a】核验引文：只读逐条对照当前正文")
             page.get_by_role("button", name="核验引文").first.click()

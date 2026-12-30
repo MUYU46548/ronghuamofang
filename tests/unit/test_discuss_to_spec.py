@@ -139,6 +139,7 @@ def main():
                 "voice": ["短句为主，少形容词"],
                 "foreshadow_plant": ["雨夜那把伞"],
                 "foreshadow_payoff": ["第 20 章回收伞的来历"],
+                "authority": ["已发表正文优先于设定词条与旧稿"],
             },
             decided_at="2026-12-02T10:00:00",
         )
@@ -158,6 +159,8 @@ def main():
         check("D3 plant/payoff 各一条",
               len(brain.get("plant") or []) == 1 and len(brain.get("payoff") or []) == 1,
               (brain.get("plant"), brain.get("payoff")))
+        check("D3 authority（裁判源）一条",
+              len(brain.get("authority") or []) == 1, brain.get("authority"))
         check("D3 已有的 genre 一个字没动", brain.get("genre") == "历史", brain.get("genre"))
         check("D3 记录合并时间", bool(sp["_meta"].get("discuss_merged_at")),
               sp.get("_meta"))

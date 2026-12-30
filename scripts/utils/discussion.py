@@ -35,13 +35,16 @@ from pathlib import Path
 
 DISCUSS_DIR = Path("data") / "discuss"
 
-# 约束的四个维度（顺序即提示词里的呈现顺序）
+# 约束的维度（顺序即提示词里的呈现顺序）。
+# `authority`（裁判源）是第 6 维：成稿期讨论允许引原文后，作者可以拍板
+# “正文 > 设定 > 年表 > 旧稿”里哪一层优先；它和其余约束一样进写作提示词。
 DIMENSIONS = (
     ("must", "必须发生"),
     ("must_not", "绝不发生"),
     ("voice", "人物口吻"),
     ("foreshadow_plant", "本章要埋的伏笔"),
     ("foreshadow_payoff", "本章要揭的伏笔"),
+    ("authority", "裁判源"),
 )
 
 _STATUS_OPEN, _STATUS_DECIDED = "open", "decided"
@@ -400,7 +403,7 @@ def append_round(chapter, topic, role, text, root="."):
 
 
 def decide(chapter, topic, must=(), must_not=(), voice=(), foreshadow_plant=(),
-           foreshadow_payoff=(), summary="", root=".", by="author"):
+           foreshadow_payoff=(), authority=(), summary="", root=".", by="author"):
     """作者拍板：把讨论收敛成**约束**，落到 `constraints.json` 与题材稿的【结论】段。
 
     返回 (ok, msg)。没写任何一条约束视为无效（一段"我们聊过了"不算结论）。
@@ -414,10 +417,11 @@ def decide(chapter, topic, must=(), must_not=(), voice=(), foreshadow_plant=(),
         "voice": [str(x).strip() for x in voice if str(x).strip()],
         "foreshadow_plant": [str(x).strip() for x in foreshadow_plant if str(x).strip()],
         "foreshadow_payoff": [str(x).strip() for x in foreshadow_payoff if str(x).strip()],
+        "authority": [str(x).strip() for x in authority if str(x).strip()],
     }
     if not any(cons.values()):
         return False, ("结论里一条约束都没有 —— 讨论不是结论。至少要写清"
-                       "“必须发生 / 绝不发生 / 人物口吻 / 伏笔处置”中的一条。")
+                       "“必须发生 / 绝不发生 / 人物口吻 / 伏笔处置 / 裁判源”中的一条。")
     state = _read_json(js) or {"chapter": scope_value(chapter), "topic": topic}
     state.update({"status": _STATUS_DECIDED, "decided_at": _now(),
                   "decided_by": by, "constraints": cons,
