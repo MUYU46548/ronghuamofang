@@ -141,6 +141,20 @@ def _touches_locked(quote, locked_quotes):
     return None
 
 
+def _locked_hits(quote, locked_quotes):
+    q = _norm(quote)
+    out = []
+    if not q:
+        return out
+    seen = set()
+    for lq in locked_quotes:
+        n = _norm(lq)
+        if n and (n in q or q in n) and n not in seen:
+            seen.add(n)
+            out.append(lq)
+    return out
+
+
 def _issue_keys(issues):
     return {(it.get("code"), it.get("anchor_id"), it.get("text"), it.get("chapter"))
             for it in (issues or [])}
@@ -239,7 +253,7 @@ def _deny(root, chapter, layer, quote, para_hash, new_text, reason,
 
 
 def apply(root, chapter, quote, para_hash, new_text, reason,
-          layer="", round_id=""):
+          layer="", round_id="", auth_id=""):
     """按锚点原子替换一处引文；写回执 + before 备份。返回 `(ok, receipt)`。"""
     try:
         ch = int(chapter)
@@ -288,13 +302,24 @@ def apply(root, chapter, quote, para_hash, new_text, reason,
         return ok, rec
 
     locked = _locked_quotes(root, ch)
-    hit = _touches_locked(quote, locked)
-    if hit:
-        ok, rec = _deny(root, ch, lay, quote, para_hash, new_text, reason,
-                        "denied_locked",
-                        "命中作者原句锁定：%s（改锁定句需要授权，本刀无授权一律拒绝）" % hit,
-                        round_id)
-        return ok, rec
+    hits = _locked_hits(quote, locked)
+    auth_item = None
+    if hits:
+        if len(hits) > 1:
+            ok, rec = _deny(root, ch, lay, quote, para_hash, new_text, reason,
+                            "denied_locked",
+                            "本次同时命中多条作者原句锁定（%s），请拆开替换后分别授权"
+                            % "、".join(str(x)[:30] for x in hits[:3]), round_id)
+            return ok, rec
+        from utils import lock_auth as _la
+        ok_auth, auth_res = _la.check_authorization(
+            root, auth_id, ch, hits[0], new_text)
+        if not ok_auth:
+            ok, rec = _deny(root, ch, lay, quote, para_hash, new_text, reason,
+                            "denied_locked",
+                            "命中作者原句锁定：%s（%s）" % (hits[0], auth_res), round_id)
+            return ok, rec
+        auth_item = auth_res
 
     after_text = before_text[:idx] + new_text + before_text[idx + len(quote):]
     if (after_text[:idx] != before_text[:idx]
@@ -305,6 +330,12 @@ def apply(root, chapter, quote, para_hash, new_text, reason,
         return ok, rec
 
     new_issues = _anchor_new_issues(root, ch, before_text, after_text)
+    if auth_item:
+        # 作者已授权改这条锁定句：它“从正文里消失”是新检查预期结果，不当作回归。
+        _auth_lq = _norm(auth_item.get("locked_quote"))
+        new_issues = [it for it in new_issues
+                      if not (it.get("code") == "locked_quote_missing"
+                              and _norm(it.get("text")) == _auth_lq)]
     if new_issues:
         ok, rec = _deny(root, ch, lay, quote, para_hash, new_text, reason,
                         "denied_anchor_regression",
@@ -327,6 +358,9 @@ def apply(root, chapter, quote, para_hash, new_text, reason,
         "before_sha": before_sha, "after_sha": after_sha,
         "status": "applied", "backup": "data/canon/actions/%s.before.md" % rid,
     }
+    if auth_item:
+        receipt["auth_id"] = auth_item.get("id") or ""
+        receipt["auth_locked_quote"] = hits[0]
     try:
         write_text(p, after_text)
         got = read_text(p)
@@ -347,6 +381,18 @@ def apply(root, chapter, quote, para_hash, new_text, reason,
         return ok, rec
 
     _save_receipt(root, receipt)
+    if auth_item:
+        try:
+            from utils import lock_auth as _la
+            _mok, _minfo = _la.mark_used(root, auth_item["id"], rid)
+            if not _mok:
+                receipt["auth_warning"] = "授权消费未记入：%s" % (_minfo,)
+            else:
+                receipt["auth_used"] = True
+        except Exception as _ae:                                # noqa: BLE001
+            receipt["auth_warning"] = "授权消费失败：%s: %s" % (
+                type(_ae).__name__, str(_ae)[:120])
+        _save_receipt(root, receipt)
     try:
         from utils import provenance as _pv
         _pv.record_change(root, ch, before_text, after_text,
@@ -391,6 +437,18 @@ def revert(root, action_id, by=""):
     if _sha256_text(got) != rec.get("before_sha"):
         return False, {"ok": False, "error": "回退后正文 hash 与备份不一致"}
     rec.update({"status": "reverted", "reverted_at": _now(), "reverted_by": by or ""})
+    auth_warning = ""
+    if rec.get("auth_id"):
+        try:
+            from utils import lock_auth as _la
+            _aok, _ainfo = _la.mark_available(root, rec.get("auth_id"), action_id)
+            if not _aok:
+                auth_warning = "授权恢复未记入：%s" % (_ainfo,)
+        except Exception as _ae:                                # noqa: BLE001
+            auth_warning = "授权恢复失败：%s: %s" % (
+                type(_ae).__name__, str(_ae)[:120])
+    if auth_warning:
+        rec["auth_warning"] = auth_warning
     _save_receipt(root, rec)
     try:
         from utils import provenance as _pv

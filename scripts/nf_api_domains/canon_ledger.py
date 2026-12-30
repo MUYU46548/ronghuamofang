@@ -8,10 +8,12 @@
 | GET  | `/canon/ledger?chapter=N` | 读事实台账 + 第 N 章裁定卡 + 写前体检结果 | ✅ 只读 |
 | GET  | `/canon/provenance?chapter=N` | 读第 N 章逐句来源标签（P0-3 第二刀） | ✅ 只读 |
 | GET  | `/canon/anchor/actions?chapter=N` | 列锚点动作回执（P0-3 第三刀） | ✅ 只读 |
+| GET  | `/canon/lock/authorizations?chapter=N` | 列锁定句授权账（P0-3 第四刀） | ✅ 只读 |
 | POST | `/canon/card`   | **保存第 N 章裁定卡**（time_anchor 必填；旧版备份） | ❌ 403（GUI 双因子） |
 | POST | `/canon/ledger` | **保存事实台账**（facts / cognition；旧版备份） | ❌ 403（GUI 双因子） |
 | POST | `/canon/anchor/apply` | **按锚点原子替换一处引文**（quote+para_hash+reason） | ❌ 403（GUI 双因子） |
 | POST | `/canon/anchor/revert` | **回退锚点动作**（单条 / 批次 / 轮次） | ❌ 403（GUI 双因子） |
+| POST | `/canon/lock/authorize` | **登记锁定句授权**（证据 + 裁判源 + 作者点头） | ❌ 403（GUI 双因子） |
 
 ## 边界
 
@@ -144,7 +146,8 @@ def handle_canon_anchor_apply(h, body):
         str(api.ROOT), body.get("chapter"), body.get("quote"),
         body.get("para_hash"), body.get("new_text"), body.get("reason"),
         layer=str(body.get("layer") or ""),
-        round_id=str(body.get("round_id") or ""))
+        round_id=str(body.get("round_id") or ""),
+        auth_id=str(body.get("auth_id") or ""))
     if not ok:
         return 400, {"ok": False,
                      "error": data.get("detail") or data.get("error") or "锚点动作被拒绝",
@@ -170,6 +173,41 @@ def handle_canon_anchor_revert(h, body):
         return 400, {"ok": False,
                      "error": "action_id / action_ids / round_id 至少给一个"}
     return (200 if ok else 400), data
+
+
+def handle_canon_lock_authorize(h, body):
+    """`POST /canon/lock/authorize` —— 作者登记一条锁定句授权（GUI 双因子 + 禁名单）。"""
+    denied = _gui_only(h, "登记锁定句授权")
+    if denied:
+        return denied
+    from utils import lock_auth as la
+    body = body if isinstance(body, dict) else {}
+    ok, data = la.authorize(
+        str(api.ROOT), body.get("chapter"), body.get("locked_quote"),
+        body.get("evidence"), body.get("arbiter"), body.get("authorized_by"),
+        reason=body.get("reason") or "", replacement=body.get("replacement") or "")
+    if not ok:
+        return 400, {"ok": False, "error": data}
+    return 200, {"ok": True, "authorization": data}
+
+
+def handle_canon_lock_authorizations(h):
+    """`GET /canon/lock/authorizations?chapter=N` —— 列授权账（只读）。"""
+    try:
+        from utils import lock_auth as la
+        q = h._query()
+        chapter = None
+        raw = (q.get("chapter") or [""])[0]
+        if raw not in (None, ""):
+            try:
+                chapter = int(raw)
+            except (TypeError, ValueError):
+                return 400, {"ok": False, "error": "chapter 必须是正整数"}
+        ok, items, err = la.list_authorizations(str(api.ROOT), chapter)
+        return (200 if ok else 500), {"ok": ok, "authorizations": items,
+                                     "error": err}
+    except Exception as e:                                     # noqa: BLE001
+        return 500, {"ok": False, "error": "%s: %s" % (type(e).__name__, str(e)[:200])}
 
 
 def handle_canon_ledger_save(h, body):

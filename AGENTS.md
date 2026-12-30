@@ -354,8 +354,24 @@ before/after sha。回退：`revert(action_id)` / `revert_batch(action_ids)` /
 `revert_round(round_id)`，要求当前正文 hash == 该动作 after_sha（后面还有动作就拒绝），
 回退后文件 sha256 == before 备份。成功后调 `provenance.record_change` 记“作者改动”。
 API：`POST /canon/anchor/apply`、`POST /canon/anchor/revert`（GUI 双因子 + 禁名单），
-只读 `GET /canon/anchor/actions?chapter=N`。锁定句授权账本/界面是后续刀。判据
+只读 `GET /canon/anchor/actions?chapter=N`。命中锁定句时 `apply` 还接受 `auth_id`
+（下一节授权账），无效/缺授权仍 `denied_locked`；界面是后续刀。判据
 `tests/unit/test_anchor_actions.py`。
+
+## 锁定句授权留档（P0-3 第四刀，2026-12-30）
+
+`scripts/utils/lock_auth.py` 管 `data/canon/lock_authorizations.json`（每条：
+`chapter` / `locked_quote` / `replacement`（可空）/ `evidence` / `arbiter` /
+`authorized_by` / `reason` / `status` / `used_by_action`）。`authorize()` 校验
+`locked_quote` 必须是第 N 章裁定卡现算 `locked_quotes` 里的一句（归一后匹配），
+`evidence` / `arbiter` / `authorized_by` 缺一拒收不写盘。`anchor_actions.apply(...,
+auth_id=)` 命中锁定句时经 `lock_auth.check_authorization` 校验：必须
+`status=authorized`、同章、同锁定句、三要素完整，且若授权绑定了 replacement 则新文本一致；
+成功后授权标记 `used` + `used_by_action=<动作 id>`，同一授权不能再用于别处。
+`anchor_actions.revert` 成功回退该动作时把授权恢复为 `authorized`。API：
+`POST /canon/lock/authorize`（GUI 双因子 + 禁名单）、只读
+`GET /canon/lock/authorizations?chapter=N`。坏 JSON 显式报错；授权账备份落
+`data/canon/history/`（留 10 份）。判据 `tests/unit/test_lock_auth.py`。
 
 ## 写作讨论问答（Q&A，2026-12-30 · 问卷 1230 已拍板）
 
