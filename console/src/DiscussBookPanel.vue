@@ -40,6 +40,7 @@ import DiscussOptions from "./components/DiscussOptions.vue";
 import DiscussEvidenceReport from "./components/DiscussEvidenceReport.vue";
 import BriefingPanel from "./BriefingPanel.vue";
 import CritiquePanel from "./CritiquePanel.vue";
+import QaPanel from "./QaPanel.vue";
 
 const props = defineProps({
   api: { type: Function, default: null },
@@ -433,6 +434,9 @@ const specOpen = ref(false);
 const briefingOpen = ref(false);
 function openBriefing() { briefingOpen.value = true; }
 const critiqueOpen = ref(false);
+/* 写作讨论问答（2026-12-30，问卷 1230 D1=A）：独立问答分区，挂在写作讨论页头部
+   动作区（唯一入口，不新增顶层页签）；数据只存墨坊自己（data/qa + data/preferences）。 */
+const qaOpen = ref(false);
 
 function toggleDecide() {
   decideOpen.value = !decideOpen.value;
@@ -688,6 +692,10 @@ function switchTo(t) { openThread(t); }
                     title="记下否定过的写法与理由；写作前会合并进提示词">
             批评记录
           </UiButton>
+          <UiButton data-f="open-qa" @click="qaOpen = true"
+                    title="AI 出题：点选 / 改一句 / 否定 / 撕题反问；答完由你点并进讨论定稿或规格书">
+            问答
+          </UiButton>
           <UiButton v-if="cur" :disabled="busy || !messages.length" @click="compress"
                     title="把老轮次压成摘要（只动模型视图，讨论原文不改）">压缩老轮次</UiButton>
           <UiButton v-if="cur" @click="toggleDecide"
@@ -903,6 +911,8 @@ function switchTo(t) { openThread(t); }
                    @say="say" @saved="() => { loadSpec(); }" />
     <CritiquePanel :api="call" :open="critiqueOpen"
                    @update:open="critiqueOpen = $event" @say="say" />
+    <QaPanel :api="call" :open="qaOpen" @update:open="qaOpen = $event"
+             @say="say" @merged="loadSpec" />
   </div>
 </template>
 

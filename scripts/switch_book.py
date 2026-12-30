@@ -50,7 +50,10 @@ ITEMS = ["progress.json", "setting", "outline", "chapters", "summaries",
          "writing_rules.md",
          # 三本账（2026-12-22，问卷 critique-ledger-20261222）：都是这本书的
          # 作者判断，换书若不搬走，旧书的已否/已定会注进新书提示词。
-         "critique", "rejects", "discuss"]
+         "critique", "rejects", "discuss",
+         # 写作讨论问答（2026-12-30，问卷 1230 D2=A）：书内答卷随书走；
+         # 跨书总则 data/preferences/ **不在** ITEMS 里（换书不搬，跨书常驻）。
+         "qa"]
 
 # 书档级内容（在项目根下，不在 data/ 里）：换书就该跟着走。
 # 2026-10-01 之前只归档 data/ 的 8 项 → **换书会丢配置与素材卡**

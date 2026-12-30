@@ -792,6 +792,58 @@ class FakeClient:
                             "start": start,
                         })
             payload = {"findings": findings, "mental_state_suggestion": None}
+        elif '"rollback"' in blob and '"questions"' in blob:
+            # 写作讨论问答（2026-12-30，问卷 1230 D3=B）：AI 出题。
+            # 从提示词里读“本次请出 N 道题”，按 N 出（上限 12 —— 足够验证
+            # “不再 ≤6 / 题量放大”的路径，又不至于让单测/ e2e 变慢）。
+            # 题干按本卷范围带前缀（book / general），否则总则出题会与书内出题
+            # 撞上“已答的题不要重问”的去重规则（相同题干会被丢弃）。
+            tag = "总则" if re.search(r"本卷范围：\s*总则", blob) else "本书"
+            m = re.search(r"本次请出\s*(\d+)\s*道题", blob)
+            try:
+                n = int(m.group(1)) if m else 3
+            except (TypeError, ValueError):
+                n = 3
+            n = max(1, min(n, 12))
+            qs = []
+            for i in range(1, n + 1):
+                qs.append({
+                    "id": "Q%d" % i,
+                    "nav": ["基调", "人物", "结构"][(i - 1) % 3],
+                    "ask": "第 %d 个要定的事（%s）：故事走向选哪一种？" % (i, tag),
+                    "now": "现在还没有定；写作任务书里由模型自己猜（假客户端）",
+                    "options": [
+                        {"k": "A", "t": "走向甲", "d": "是什么：保守推进；代价：张力偏低",
+                         "daily": "明天写出来的章节更稳、更平",
+                         "rollback": "改选 B 即可，已写章节不受影响"},
+                        {"k": "B", "t": "走向乙", "d": "是什么：冒险推进；代价：返工风险高",
+                         "daily": "明天会出现更大冲突的章节",
+                         "rollback": "改回 A 即可，旧章可重跑"},
+                    ],
+                    "opinion": "A：主角前 3 章都靠保守选择推进（data/setting/setting.json 假客户端）",
+                    "notAnswer": "不答：写作时按模型自己猜，容易偏",
+                    "line": "选 A 后，出现与保守推进相反的章节走向即违约",
+                    "src": "讨论《测试讨论》第 1 轮：作者原话（假客户端）",
+                    "look": "",
+                })
+            payload = {"title": "（假客户端）写作问答第 1 卷", "questions": qs}
+        elif '"rollback"' in blob and '"question"' in blob:
+            # 写作讨论问答（2026-12-30）：重摆一题选项（再摆几个 / 撕题反问后重出）
+            payload = {"question": {
+                "ask": "（重摆版）这道题要怎么定？",
+                "now": "（假客户端）现状：这一条还没定",
+                "options": [
+                    {"k": "A", "t": "新选项甲", "d": "是什么 + 代价（假客户端）",
+                     "daily": "明天会看到保守的一版", "rollback": "改选 B 即可"},
+                    {"k": "B", "t": "新选项乙", "d": "是什么 + 代价（假客户端）",
+                     "daily": "明天会看到冒险的一版", "rollback": "改回 A 即可"},
+                ],
+                "opinion": "A：理由 1 条（data/setting/setting.json 假客户端）",
+                "notAnswer": "不答：按旧选项硬写",
+                "line": "选 A 后与保守取向相反即违约",
+                "src": "讨论《测试讨论》第 1 轮：作者原话（假客户端）",
+                "nav": "基调",
+            }}
         elif '"stance"' in blob or '"evidence"' in blob:
             m = re.search(r"<<<本章正文开始>>>\s*\n(.*?)\n<<<本章正文结束>>>", blob, re.S)
             if m:

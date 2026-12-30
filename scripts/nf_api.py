@@ -178,6 +178,7 @@ try:
     from nf_api_domains import chapters as dom_chapters        # noqa: E402 (章节正文读写：编辑器后端)
     from nf_api_domains import ask as dom_ask              # noqa: E402 (Agent 提问通道)
     from nf_api_domains import briefing as dom_briefing    # noqa: E402 (写前问询台 2026-12-02)
+    from nf_api_domains import qa as dom_qa                # noqa: E402 (写作讨论问答 2026-12-30)
     from nf_api_domains import vault_tools as dom_vault_tools  # noqa: E402 (存量库整理 2026-12-05)
     from nf_api_domains import materials as dom_materials  # noqa: E402
     from nf_api_domains import misc as dom_misc            # noqa: E402
@@ -234,6 +235,7 @@ except Exception as _dom_err:                            # noqa: BLE001
     dom_outline = None
     dom_post_misc = None
     dom_project = None
+    dom_qa = None
     dom_runtime = None
     dom_sandbox = None
     dom_writeback = None
@@ -488,6 +490,10 @@ NEEDS_MODEL_ENDPOINTS = frozenset({
     # 成品回写（2026-12-27）：起批出清单 / 放行按模板生成草稿都要调模型。
     "/writeback/create",
     "/writeback/release",
+    # 写作讨论问答（2026-12-30，问卷 1230 D3=B）：AI 出题 / 重摆一题都要调模型，
+    # 没有 self 分支 → 在本清单里前置拒（self 下给人话，不 500）。
+    "/qa/generate",
+    "/qa/repose",
     "/batch_refine/run",        # 批量精修（polisher 模型按决策改稿）
     # 讨论 AI 轮（2026-11-16，C13）：**不在**本清单。
     # 它在 self 下有自己的分支（出任务书 → 执行方写产物 → 再点一次收编），
@@ -3346,6 +3352,12 @@ class Handler(BaseHTTPRequestHandler):
         elif p == "/briefing/preview":
             # 规格书正文（.md，人读）+ 映射摘要。看一眼不该产生写动作。
             self._send(*_dom(dom_briefing.handle_spec_preview(self)))
+        elif p == "/qa/list":
+            # 写作讨论问答：列出一卷卷问答（只读；scope=book|general）
+            self._send(*_dom(dom_qa.handle_qa_list(self)))
+        elif p == "/qa/read":
+            # 写作讨论问答：读一卷（题面 + 每题答案/历史 + summary；只读）
+            self._send(*_dom(dom_qa.handle_qa_read(self)))
         elif p == "/vault/plan":
             # 存量库盘点（只读）：资料 / 元文件 / 重复 / 同名冲突。不写任何文件。
             self._send(*_dom(dom_vault_tools.handle_vault_plan(self)))
@@ -4618,6 +4630,18 @@ class Handler(BaseHTTPRequestHandler):
                 # 也是定稿动作（改规格书与设定集），端点内要求 GUI 双因子；
                 # 不带 confirm 只跑只读预检，一个字节都不写。
                 self._send(*_dom(dom_briefing.handle_to_outline(self, body)))
+            elif p == "/qa/generate":
+                # 写作讨论问答：让 AI 出题（耗 token；MONEY_ENDPOINTS + NEEDS_MODEL_ENDPOINTS）
+                self._send(*_dom(dom_qa.handle_qa_generate(self, body)))
+            elif p == "/qa/repose":
+                # 写作讨论问答：为一道题重摆一版选项（耗 token）
+                self._send(*_dom(dom_qa.handle_qa_repose(self, body)))
+            elif p == "/qa/answer":
+                # 写作讨论问答：作者六态作答（写记录）—— GUI 双因子 + 禁名单
+                self._send(*_dom(dom_qa.handle_qa_answer(self, body)))
+            elif p == "/qa/merge":
+                # 写作讨论问答：并进书级讨论定稿 / 并进规格书 —— 作者本人点（GUI 双因子）
+                self._send(*_dom(dom_qa.handle_qa_merge(self, body)))
             elif p == "/vault/candidates":
                 # 存量资料 → 候选词条（2026-12-05）。**只列不写**，Agent 也可调。
                 self._send(*_dom(dom_vault_tools.handle_vault_candidates(self, body)))

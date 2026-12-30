@@ -359,6 +359,14 @@ SUITES = {
         "browser": True,
         "env": {},
     },
+    # 2026-12-30：写作讨论问答（问卷 1230）。自带 fixture 工作区 + nf_api 假模型 + 静态站 + 截图。
+    "qa": {
+        "script": "e2e_qa_panel.py",
+        "desc": "写作讨论问答（入口唯一 / AI 出题 / 六态 / 记录 / 并进讨论与规格书 / 总则逐题 / 截图）",
+        "stack": False,
+        "browser": True,
+        "env": {},
+    },
 }
 
 # 默认端口：与各脚本历史默认值一致，便于对照旧文档

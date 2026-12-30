@@ -106,6 +106,11 @@ FORBIDDEN_IN_AGENT_MODE = frozenset({
     # 条目级讨论定稿（2026-11-05，试跑第 16 条）：同族 —— Agent 可以开题/发言
     # （/discuss/entry/open|say），不能替作者给一条设定盖结论。
     "/discuss/entry/decide",
+    # 写作讨论问答（2026-12-30，问卷 1230 D4/D6）：作答与并进是作者本人的决定 ——
+    # Agent 可以读 /qa/list|/qa/read、可经花销授权触发 /qa/generate|/qa/repose，
+    # 但不能替作者点选/否定/撕题（/qa/answer），也不能替作者并进讨论/规格书（/qa/merge）。
+    "/qa/answer",
+    "/qa/merge",
     # 服务商增删改（2026-11-04，作者第 8 条）：改的是**计费通道与密钥来源**。
     # 外部 Agent 静默把 base_url 指向别处，作者付的钱去哪都不知道 —— 与
     # /config/token_limit 同族（都是\"别让 Agent 动自己的花销\"）。
@@ -391,6 +396,8 @@ MONEY_ENDPOINTS = frozenset({
     "/materials/screen",            # 素材 AI 初筛 = 按批调模型（只产候选）
     "/writeback/create",            # 成品回写起批：读成品 Word 出候选清单（调模型）
     "/writeback/release",           # 成品回写放行：按模板生成草稿（调模型 + 人的动作）
+    "/qa/generate",                 # 写作讨论问答：AI 出题（读书出题，耗 token）
+    "/qa/repose",                   # 写作讨论问答：重摆一题选项（耗 token）
     "/selftest/chapter",            # 自检“试写一章”：真跑一次 stage4（2026-11-24）
 })
 

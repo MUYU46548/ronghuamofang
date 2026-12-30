@@ -318,6 +318,19 @@ rejected）与 `data/canon/cards/NN.json`（每章裁定卡：`time_anchor` 必�
 检查，不改正文；逐句 provenance / 锚点回退 / Word 导入 / 界面录入是后续刀。详情见
 `docs/agents/anchor-guard.md`（本机）。
 
+## 写作讨论问答（Q&A，2026-12-30 · 问卷 1230 已拍板）
+
+`scripts/utils/qa.py` 管数据层：书内 `data/qa/`（`decks/<id>.json` 题面 +
+`answers/<id>.json` 六态记录；`switch_book.ITEMS` 含 `qa`，随书归档）与总则
+`data/preferences/`（跨书，不在 ITEMS）；`scripts/utils/qa_ai.py` + `prompts/discuss_qa*.md`
+做 AI 出题/重摆（D3=B：只由 AI 出题、每次必须带出处 `src`；不再 ≤6，单卷 1–80 题，多卷可到几百；
+与已有问答重复的题丢弃并列 dropped）；六态 `pick/amend/reject(理由可选)/askback/skip/self`
+（history 只追加，`answered` 只算 pick/amend 的不同题）。端点 `/qa/list|/qa/read`（只读）；
+`/qa/generate|/qa/repose`（耗 token → MONEY + NEEDS_MODEL）；`/qa/answer|/qa/merge`（作者动作 →
+禁名单 + GUI 双因子）。`merge` 只把 pick/amend 并进已定稿书级讨论及规格书（未答/被否/反问/
+跳过/自判不进；总则卷拒绝并进）。界面（写作讨论页“问答”入口 + 弹层）见卡 P0-B；详情 →
+`docs/agents/qa.md`（本机）。
+
 ## 成书提炼（把写完的书变成正典，2026-10-27 集成自 SP-1024）
 
 素材卡 → 设定集走阶段 1；**已经写完的一本书 → 正典四表**走成书提炼。
