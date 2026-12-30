@@ -44,11 +44,13 @@ raw = 检查/润色/出稿都能跑；checked = 跳过校对直接润色；refin
 utils/agent_guard，与 HTTP 侧 /import/docx 同族）；--preview 零写入不受限。
 """
 import argparse
+import difflib
 import hashlib
 import json
 import os
 import re
 import sys
+import time
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -111,6 +113,89 @@ def extract_text(path):
 
 def _sha256(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def _busy_reasons(src):
+    """外部 Word 修改导入前的占用检测：Word 锁文件 + 独占打开尝试。
+
+    只读不写输入文件；返回原因列表（空 = 可用）。
+    """
+    p = Path(src)
+    reasons = []
+    names = {"~$" + p.name}
+    if len(p.name) > 2:
+        names.add("~$" + p.name[2:])
+    for nm in sorted(names):
+        q = p.parent / nm
+        if q.exists():
+            reasons.append("发现 Word 占用文件 %s" % q.name)
+    try:
+        if os.access(str(p), os.W_OK):
+            fd = os.open(str(p), os.O_RDWR)
+            os.close(fd)
+    except OSError as e:
+        reasons.append("文件不可读写（可能正被 Word 打开）：%s" % e)
+    return reasons
+
+
+def _current_chapter(root, n):
+    """当前最接近成品的正文（refined > checked > raw）。返回 `(text, layer)`。"""
+    for layer in ("refined", "checked", "raw"):
+        p = Path(root) / "data" / "chapters" / layer / ("%02d.md" % int(n))
+        if p.is_file():
+            return p.read_text(encoding="utf-8"), layer
+    return "", ""
+
+
+def _sentence_changes(old_text, new_text):
+    """句级变更（diff）：added / removed / changed，前后句都带上。"""
+    from utils.provenance import sentence_key, split_sentences
+    a = split_sentences(old_text)
+    b = split_sentences(new_text)
+    sm = difflib.SequenceMatcher(a=[sentence_key(x) for x in a],
+                                 b=[sentence_key(x) for x in b], autojunk=False)
+    out = []
+    for tag, i1, i2, j1, j2 in sm.get_opcodes():
+        if tag == "equal":
+            continue
+        if tag == "insert":
+            for s in b[j1:j2]:
+                out.append({"kind": "added", "before": "", "after": s})
+        elif tag == "delete":
+            for s in a[i1:i2]:
+                out.append({"kind": "removed", "before": s, "after": ""})
+        else:                                                   # replace
+            old_part, new_part = a[i1:i2], b[j1:j2]
+            n = max(len(old_part), len(new_part))
+            for k in range(n):
+                if k < len(old_part) and k < len(new_part):
+                    out.append({"kind": "changed", "before": old_part[k],
+                                "after": new_part[k]})
+                elif k < len(old_part):
+                    out.append({"kind": "removed", "before": old_part[k], "after": ""})
+                else:
+                    out.append({"kind": "added", "before": "", "after": new_part[k]})
+    return out
+
+
+def _chapter_change(chapter, old_text, old_layer, new_text):
+    changes = _sentence_changes(old_text, new_text)
+    counts = {"added": 0, "removed": 0, "changed": 0}
+    for c in changes:
+        counts[c["kind"]] = counts.get(c["kind"], 0) + 1
+    return {"chapter": int(chapter), "old_layer": old_layer,
+            "old_missing": not bool(str(old_text or "").strip()),
+            "old_sha": hashlib.sha256(str(old_text).encode("utf-8")).hexdigest(),
+            "new_sha": hashlib.sha256(str(new_text).encode("utf-8")).hexdigest(),
+            "counts": counts, "changes": changes}
+
+
+def _write_change_log(root, payload):
+    d = Path(root) / "data" / "canon" / "imports"
+    d.mkdir(parents=True, exist_ok=True)
+    p = d / ("%s.json" % payload["id"])
+    write_text(p, json.dumps(payload, ensure_ascii=False, indent=2) + "\n")
+    return p
 
 
 # ---------------------------------------------------------------- 2. 切分
@@ -206,6 +291,12 @@ def import_docx(src, tier="raw", root=".", yes=False, single=False,
     if os.path.getsize(src) == 0:
         res["error"] = "输入文件是 0 字节"
         return res
+    busy = _busy_reasons(src)
+    if busy:
+        res.update(status="file_busy",
+                   error="输入 docx 正被占用（请先在 Word 里保存并关闭再导入）："
+                         + "；".join(busy))
+        return res
 
     try:
         before = _sha256(src)
@@ -241,6 +332,21 @@ def import_docx(src, tier="raw", root=".", yes=False, single=False,
                preview=preview_lines(chapters),
                chapter_count=len(chapters),
                total_chars=sum(_chars(c.get("body")) for c in chapters))
+
+    # ---- 2b. 外部 Word 修改导入：句级 diff（preview 也给，能看清改了什么） ----
+    old_before = {}
+    changes_preview = []
+    for i, ch in enumerate(chapters, 1):
+        old_text, old_layer = _current_chapter(root, i)
+        old_before[i] = (old_text, old_layer)
+        body = (ch.get("body") or "").strip()
+        try:
+            from utils.text_norm import normalize_chinese_punctuation
+            new_approx = normalize_chinese_punctuation(body) + "\n"
+        except Exception:                                      # noqa: BLE001
+            new_approx = body + "\n"
+        changes_preview.append(_chapter_change(i, old_text, old_layer, new_approx))
+    res["changes_preview"] = changes_preview
 
     # ---- 3. 预检（未确认不落盘，红线2/4）----
     if preview_only:
@@ -296,6 +402,47 @@ def import_docx(src, tier="raw", root=".", yes=False, single=False,
         except Exception as e:                            # noqa: BLE001
             res["warnings"].append("第 %d 章标点归一化失败：%s" % (i, e))
 
+    # ---- 4b. 逐句变更记录 + 来源标签（外部修改 = 作者改动；新章 = 作者原稿）----
+    import_id = "imp-%s" % hashlib.sha256(
+        ("%s|%s" % (res.get("snapshot_id") or "", time.time_ns())).encode()
+    ).hexdigest()[:12]
+    change_chapters = []
+    for i, ch in enumerate(chapters, 1):
+        target = out_dir / ("%02d.md" % i)
+        new_text = target.read_text(encoding="utf-8")
+        old_text, old_layer = old_before.get(i, ("", ""))
+        rec = _chapter_change(i, old_text, old_layer, new_text)
+        change_chapters.append(rec)
+        try:
+            from utils import provenance as _pv
+            _pv.record_change(
+                root, i, old_text, new_text,
+                _pv.SOURCE_AUTHOR_EDIT if str(old_text or "").strip()
+                else _pv.SOURCE_AUTHOR_ORIGINAL,
+                old_default=_pv.default_for_layer(old_layer) if old_layer else "")
+        except Exception as e:                            # noqa: BLE001
+            res["warnings"].append("第 %d 章来源标签记入失败：%s: %s"
+                                   % (i, type(e).__name__, str(e)[:100]))
+    log_payload = {
+        "id": import_id, "at": time.strftime("%Y-%m-%d %H:%M:%S"),
+        "source": "外部 Word 修改导入", "docx_name": src.name,
+        "docx_sha256": before, "tier": tier,
+        "pattern": mode, "snapshot_id": res.get("snapshot_id") or "",
+        "chapters": change_chapters,
+        "counts": {k: sum(c["counts"].get(k, 0) for c in change_chapters)
+                   for k in ("added", "removed", "changed")},
+    }
+    log_path = _write_change_log(root, log_payload)
+    res["import_id"] = import_id
+    res["change_log"] = "data/canon/imports/%s.json" % import_id
+    res["changes"] = {"counts": log_payload["counts"],
+                      "chapters": [{"chapter": c["chapter"],
+                                    "old_layer": c["old_layer"],
+                                    "old_missing": c["old_missing"],
+                                    "counts": c["counts"]}
+                                   for c in change_chapters]}
+    res["changes_file"] = log_path.name
+
     # ---- 5. 对账 ----
     res["doctor"] = _doctor(root)
     chap_block = res["doctor"].get("chapter_blocking") or []
@@ -348,6 +495,15 @@ def _print_result(res):
             print("  · " + res["suggestion"])
         return
     if res.get("status") == "preview":
+        ch = res.get("changes_preview") or []
+        if ch:
+            print("逐句差异预览：")
+            for c in ch[:8]:
+                if c.get("changes"):
+                    print("  第%d章 %s → +%d −%d 改%d" % (
+                        c["chapter"], c.get("old_layer") or "无旧稿",
+                        c["counts"].get("added", 0), c["counts"].get("removed", 0),
+                        c["counts"].get("changed", 0)))
         print("（--preview：只看不写，未落盘）")
         return
     if res.get("status") == "needs_confirm":
@@ -355,6 +511,11 @@ def _print_result(res):
         return
     print(f"导入成功：{res['wrote']} 章 → data/chapters/{res['tier']}/"
           f"（落位：{TIER_CN[res['tier']]}）")
+    if res.get("changes"):
+        c = res["changes"].get("counts") or {}
+        print("逐句差异：+%d −%d 改%d（记录：%s）" % (
+            c.get("added", 0), c.get("removed", 0), c.get("changed", 0),
+            res.get("change_log") or ""))
     if res.get("snapshot_id"):
         print(f"回退点：{res['snapshot_id']}（python scripts/snapshot.py "
               f"--restore {res['snapshot_id']} --yes）")

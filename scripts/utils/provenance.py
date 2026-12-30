@@ -64,6 +64,8 @@ _PUNCT = "。！？!?…，,；;：:\"“”'‘’（）()【】[]《》〈〉�
 _SENT_RE = re.compile(
     r"[^。！？!?…\n]+[。！？!?…]+[\u201d\u2019\u300d\u300f\"']?"
     r"|[^。！？!?…\n]+$")
+_CHAPTER_TITLE_RE = re.compile(
+    r"^第\s*[0-9一二三四五六七八九十百千零两]+\s*[章回节](?:\s*\S.{0,40})?$")
 
 
 def path(root="."):
@@ -95,6 +97,8 @@ def split_sentences(text):
     for line in str(text or "").splitlines():
         line = line.strip()
         if not line or re.match(r"^#{1,6}\s", line):
+            continue
+        if _CHAPTER_TITLE_RE.match(line):
             continue
         for part in _SENT_RE.findall(line):
             part = part.strip()

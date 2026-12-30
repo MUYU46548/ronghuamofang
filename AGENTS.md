@@ -341,6 +341,18 @@ checked/refined=AI 改写）。**锁定句优先**：每次汇总从第 N 章裁
 ok=False + error（退 1），不冒充全部未记录。账本备份落 `data/canon/history/`（留 10 份），
 不改正文、不调模型。判据 `tests/unit/test_provenance.py`。
 
+## 外部 Word 修改导入（P0-3 第五刀，2026-12-30）
+
+`scripts/import_docx.py` 在原有五段流程（读取→切分→预检→落位→对账）上补三件：
+① **占用检测**（`_busy_reasons`：检查 Word 占用文件 `~$...` 两种命名，并尝试可读写打开；
+占用 → `status=file_busy`、0 写入）；② **句级 diff**（`_sentence_changes` / `_chapter_change`：
+changed / added / removed 带前后句；`preview` 也返回 `changes_preview`，不落盘）；
+③ 落位成功写 `data/canon/imports/<imp-id>.json`（docx sha256、snapshot_id、逐章旧层/旧
+sha/新 sha/逐句变更、counts），并给新/改句写 `utils.provenance`（老章改句=作者改动，
+新章=作者原稿）。输入 docx 仍只读（前后 sha256 一致）、覆盖前 before-import 快照与
+`--preview/--yes/--overwrite` 确认红线不变。句切分跳过章标题行（不把“第1章 X”当句子）。
+判据 `tests/unit/test_import_docx_diff.py`（既有的 `tests/unit/test_import_docx.py` 不降级）。
+
 ## 锚点动作 + 回退（P0-3 第三刀，2026-12-30）
 
 `scripts/utils/anchor_actions.py` 管 `data/canon/actions/`（动作回执 `<id>.json` + 改动前
