@@ -341,6 +341,22 @@ checked/refined=AI 改写）。**锁定句优先**：每次汇总从第 N 章裁
 ok=False + error（退 1），不冒充全部未记录。账本备份落 `data/canon/history/`（留 10 份），
 不改正文、不调模型。判据 `tests/unit/test_provenance.py`。
 
+## 锚点动作 + 回退（P0-3 第三刀，2026-12-30）
+
+`scripts/utils/anchor_actions.py` 管 `data/canon/actions/`（动作回执 `<id>.json` + 改动前
+该层全文 `<id>.before.md`）。改正文必须走 `apply(anchor)`：输入 `chapter` + `quote` +
+`para_hash` + `new_text` + `reason`（`layer` 可选，默认 refined > checked > raw）。`quote`
+在该层必须只出现一次；`para_hash` 是包含 quote 的段落归一后 sha256（`paragraph_hash`
+同一实现）。写盘前：命中裁定卡 `locked_quotes`（与 `anchor_guard` 同一把尺）且无授权 →
+拒绝并写 `denied_locked` 回执；替换后除目标 quote 外逐字符不变；`anchor_guard.check_chapter`
+before/after 对比新增回归锚 issue → 拒绝并写回执。写盘用原子写 + 回读校验，回执记
+before/after sha。回退：`revert(action_id)` / `revert_batch(action_ids)` /
+`revert_round(round_id)`，要求当前正文 hash == 该动作 after_sha（后面还有动作就拒绝），
+回退后文件 sha256 == before 备份。成功后调 `provenance.record_change` 记“作者改动”。
+API：`POST /canon/anchor/apply`、`POST /canon/anchor/revert`（GUI 双因子 + 禁名单），
+只读 `GET /canon/anchor/actions?chapter=N`。锁定句授权账本/界面是后续刀。判据
+`tests/unit/test_anchor_actions.py`。
+
 ## 写作讨论问答（Q&A，2026-12-30 · 问卷 1230 已拍板）
 
 `scripts/utils/qa.py` 管数据层：书内 `data/qa/`（`decks/<id>.json` 题面 +

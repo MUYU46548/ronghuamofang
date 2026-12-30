@@ -116,6 +116,11 @@ FORBIDDEN_IN_AGENT_MODE = frozenset({
     # /canon/card —— 否则写前闸门就成了 Agent 自己写自己过。
     "/canon/ledger",
     "/canon/card",
+    # 锚点动作 + 回退（2026-12-30，P0-3 第三刀）：直接改正文 / 回退改稿动作 —
+    # 与 /chapters/save 同族（零 token 直接改稿），Agent 不能替作者按锚点改稿或回退；
+    # 只读 GET /canon/anchor/actions 不在此列（Agent 可盘点回执）。
+    "/canon/anchor/apply",
+    "/canon/anchor/revert",
     # 服务商增删改（2026-11-04，作者第 8 条）：改的是**计费通道与密钥来源**。
     # 外部 Agent 静默把 base_url 指向别处，作者付的钱去哪都不知道 —— 与
     # /config/token_limit 同族（都是\"别让 Agent 动自己的花销\"）。

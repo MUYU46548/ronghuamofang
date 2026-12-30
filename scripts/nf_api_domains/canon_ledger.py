@@ -7,8 +7,11 @@
 |---|---|---|---|
 | GET  | `/canon/ledger?chapter=N` | 读事实台账 + 第 N 章裁定卡 + 写前体检结果 | ✅ 只读 |
 | GET  | `/canon/provenance?chapter=N` | 读第 N 章逐句来源标签（P0-3 第二刀） | ✅ 只读 |
+| GET  | `/canon/anchor/actions?chapter=N` | 列锚点动作回执（P0-3 第三刀） | ✅ 只读 |
 | POST | `/canon/card`   | **保存第 N 章裁定卡**（time_anchor 必填；旧版备份） | ❌ 403（GUI 双因子） |
 | POST | `/canon/ledger` | **保存事实台账**（facts / cognition；旧版备份） | ❌ 403（GUI 双因子） |
+| POST | `/canon/anchor/apply` | **按锚点原子替换一处引文**（quote+para_hash+reason） | ❌ 403（GUI 双因子） |
+| POST | `/canon/anchor/revert` | **回退锚点动作**（单条 / 批次 / 轮次） | ❌ 403（GUI 双因子） |
 
 ## 边界
 
@@ -111,6 +114,62 @@ def handle_canon_provenance(h):
         return 200, data
     except Exception as e:                                     # noqa: BLE001
         return 500, {"ok": False, "error": "%s: %s" % (type(e).__name__, str(e)[:200])}
+
+
+def handle_canon_anchor_actions(h):
+    """`GET /canon/anchor/actions?chapter=N` —— 列锚点动作回执（只读）。"""
+    try:
+        from utils import anchor_actions as aa
+        q = h._query()
+        chapter = None
+        raw = (q.get("chapter") or [""])[0]
+        if raw not in (None, ""):
+            try:
+                chapter = int(raw)
+            except (TypeError, ValueError):
+                return 400, {"ok": False, "error": "chapter 必须是正整数"}
+        return 200, {"ok": True, "actions": aa.list_actions(str(api.ROOT), chapter)}
+    except Exception as e:                                     # noqa: BLE001
+        return 500, {"ok": False, "error": "%s: %s" % (type(e).__name__, str(e)[:200])}
+
+
+def handle_canon_anchor_apply(h, body):
+    """`POST /canon/anchor/apply` —— 按锚点原子替换（GUI 双因子 + 禁名单）。"""
+    denied = _gui_only(h, "按锚点改正文")
+    if denied:
+        return denied
+    from utils import anchor_actions as aa
+    body = body if isinstance(body, dict) else {}
+    ok, data = aa.apply(
+        str(api.ROOT), body.get("chapter"), body.get("quote"),
+        body.get("para_hash"), body.get("new_text"), body.get("reason"),
+        layer=str(body.get("layer") or ""),
+        round_id=str(body.get("round_id") or ""))
+    if not ok:
+        return 400, {"ok": False,
+                     "error": data.get("detail") or data.get("error") or "锚点动作被拒绝",
+                     "receipt": data}
+    return 200, {"ok": True, "receipt": data}
+
+
+def handle_canon_anchor_revert(h, body):
+    """`POST /canon/anchor/revert` —— 单条 / 批次 / 轮次回退（GUI 双因子 + 禁名单）。"""
+    denied = _gui_only(h, "回退锚点动作")
+    if denied:
+        return denied
+    from utils import anchor_actions as aa
+    body = body if isinstance(body, dict) else {}
+    by = str(body.get("by") or "")
+    if body.get("action_id"):
+        ok, data = aa.revert(str(api.ROOT), str(body.get("action_id")), by=by)
+    elif isinstance(body.get("action_ids"), list):
+        ok, data = aa.revert_batch(str(api.ROOT), body.get("action_ids"), by=by)
+    elif body.get("round_id"):
+        ok, data = aa.revert_round(str(api.ROOT), str(body.get("round_id")), by=by)
+    else:
+        return 400, {"ok": False,
+                     "error": "action_id / action_ids / round_id 至少给一个"}
+    return (200 if ok else 400), data
 
 
 def handle_canon_ledger_save(h, body):
