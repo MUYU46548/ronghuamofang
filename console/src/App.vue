@@ -1684,7 +1684,8 @@ async function loadWordTemplate() {
   // 当前值指向的模板不在 templates/（被移走/改名）时**明说**，不静默显示空
   wordTplMsg.value = r.data.current && !r.data.current_exists
     ? "注意：当前配置的模板文件不在 templates/ —— " + r.data.current
-    + "（阶段7 会不提示地退回程序内置样式，出口校验也会判定没有基准）"
+    + "（导出时会停下并说清缺的是这个文件；清空该项会改用出厂保底模板 "
+    + (r.data.default || "templates/出厂预设模板.docx") + "）"
     : "";
 }
 
