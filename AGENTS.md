@@ -303,7 +303,16 @@ rejected）与 `data/canon/cards/NN.json`（每章裁定卡：`time_anchor` 必�
 “未生效（不是通过）”，不拦旧工作区）；一旦存在任一份就启用：stage4 **发模型请求前**
 先过 `check()` —— 缺台账/缺卡/坏 JSON/`time_anchor` 空、同 `(主体,属性)` 出现 ≥2 个有效
 不同值（`facts` 与本章 `key_values` 对账）、枪长 >2.6m、步幅 >2m → `_fail` 拒发该章
-（不调模型）。只读：不改正文、不从正文抽事实、无界面录入；详情见 `docs/agents/fact-ledger.md`（本机）。
+（不调模型）。闸门只读：不改正文、不从正文抽事实；详情见 `docs/agents/fact-ledger.md`（本机）。
+
+**第二刀（2026-12-30）· 界面录入**：写作讨论页头部“写前裁定”弹层
+（`console/src/PreWritePanel.vue`）可以改事实记录、改本章裁定卡、看 `check` 结果；
+写口是 `fact_ledger.save_ledger(root, facts, cognition)` / `save_card(root, chapter, payload)`
+（校验复用 `_parse_fact`，缺 `time_anchor` / 坏行拒收，覆盖前备份到 `data/canon/history/`）。
+API：`GET /canon/ledger?chapter=N`（只读）；`POST /canon/ledger`、`POST /canon/card`
+（作者动作，`gui_refusal` 双因子 + `FORBIDDEN_IN_AGENT_MODE`）。判据：
+`tests/unit/test_fact_ledger.py`（[7]）、`tests/http/test_canon_ledger_api.py`（28）、
+`tests/e2e/e2e_prewrite_panel.py`（24）。
 
 ## 回归锚 + 作者原句锁定（P0-3 第一刀，2026-12-30）
 

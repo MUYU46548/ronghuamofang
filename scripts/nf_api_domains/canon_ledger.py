@@ -1,0 +1,140 @@
+# -*- coding: utf-8 -*-
+"""`/canon/ledger` 与 `/canon/card`：写前裁定卡 + 事实台账的读写（2026-12-30 · P0-1 第二刀）。
+
+端点（本文件为唯一事实来源；实现在 `utils/fact_ledger.py`）：
+
+| 方法 | 路径 | 干什么 | Agent 可调用 |
+|---|---|---|---|
+| GET  | `/canon/ledger?chapter=N` | 读事实台账 + 第 N 章裁定卡 + 写前体检结果 | ✅ 只读 |
+| POST | `/canon/card`   | **保存第 N 章裁定卡**（time_anchor 必填；旧版备份） | ❌ 403（GUI 双因子） |
+| POST | `/canon/ledger` | **保存事实台账**（facts / cognition；旧版备份） | ❌ 403（GUI 双因子） |
+
+## 边界
+
+- 校验判据只有一份：`fact_ledger.save_ledger/save_card` + `fact_ledger.check`；
+  本文件只做参数/来源闸与响应形状，不复制冲突/物理量判定。
+- 写入是作者动作（时间锚、事实口径归作者），进 `agent_guard.FORBIDDEN_IN_AGENT_MODE`
+  且端点内 `agent_guard.gui_refusal` 双因子；只读 GET 不拦。
+- 路径一律经 `api.ROOT`（`--root` 场景下不许读错书）；不调模型、不写正文。
+"""
+from __future__ import annotations
+
+import nf_api as api
+
+
+def _bad(msg, code=400):
+    return code, {"ok": False, "error": str(msg)}
+
+
+def _qs(h, key, default=""):
+    try:
+        q = h._query()
+    except Exception:                                          # noqa: BLE001
+        return default
+    v = (q.get(key) or [default])[0]
+    return str(v if v is not None else default).strip()
+
+
+def _chapter_of(h, body=None):
+    """章节号：优先 body.chapter，其次 ?chapter=，默认 1；非法值回落 1。"""
+    raw = None
+    if isinstance(body, dict):
+        raw = body.get("chapter")
+    if raw in (None, ""):
+        raw = _qs(h, "chapter")
+    try:
+        n = int(raw)
+    except (TypeError, ValueError):
+        n = 1
+    return n if n >= 1 else 1
+
+
+def _gui_only(h, what):
+    from utils import agent_guard
+    code, why = agent_guard.gui_refusal(h.headers)
+    if code is not None:
+        return 403, {"ok": False, "code": code, "error": "%s被拒：%s" % (what, why)}
+    return None
+
+
+def _chapters(root):
+    try:
+        from utils.project_config import get_project_config
+        cfg = get_project_config() or {}
+        book = cfg.get("book") if isinstance(cfg.get("book"), dict) else {}
+        return int(book.get("chapters") or 0)
+    except Exception:                                          # noqa: BLE001
+        return 0
+
+
+def _snapshot(root, chapter):
+    from utils import fact_ledger as fl
+    ledger = fl.load_ledger(root)
+    raw_card = fl.load_card(root, chapter, inherit=False)
+    effective = fl.load_card(root, chapter, inherit=True)
+    check = fl.check(root, chapter)
+    return {
+        "ok": True,
+        "active": bool(fl.active(root)),
+        "chapter": chapter,
+        "chapters": _chapters(root),
+        "ledger": ledger,
+        "card": {
+            "exists": bool(raw_card.get("exists")),
+            "ok": bool(raw_card.get("ok")),
+            "error": raw_card.get("error") or "",
+            "data": raw_card.get("card"),
+            "inherited": effective.get("inherited") or [],
+            "warnings": effective.get("warnings") or [],
+            "effective": effective.get("card") if effective.get("ok") else None,
+        },
+        "check": check,
+    }
+
+
+def handle_canon_ledger(h):
+    """`GET /canon/ledger?chapter=N` —— 台账 + 裁定卡 + 写前体检（只读）。"""
+    try:
+        chapter = _chapter_of(h)
+        return 200, _snapshot(str(api.ROOT), chapter)
+    except Exception as e:                                     # noqa: BLE001
+        return 500, {"ok": False, "error": "%s: %s" % (type(e).__name__, str(e)[:200])}
+
+
+def handle_canon_ledger_save(h, body):
+    """`POST /canon/ledger {facts:[], cognition:[]}` —— 保存事实台账（作者动作）。"""
+    from utils import fact_ledger as fl
+    denied = _gui_only(h, "保存事实台账")
+    if denied:
+        return denied
+    body = body if isinstance(body, dict) else {}
+    if not isinstance(body.get("facts"), list):
+        return _bad("facts 必须是列表（要清空请传 []）")
+    if not isinstance(body.get("cognition"), list):
+        return _bad("cognition 必须是列表（要清空请传 []）")
+    ok, msg, _saved = fl.save_ledger(str(api.ROOT), body.get("facts"),
+                                     body.get("cognition"))
+    if not ok:
+        return _bad(msg)
+    chapter = _chapter_of(h, body)
+    snap = _snapshot(str(api.ROOT), chapter)
+    snap["message"] = msg
+    return 200, snap
+
+
+def handle_canon_card_save(h, body):
+    """`POST /canon/card {...chapter, time_anchor, …}` —— 保存本章裁定卡（作者动作）。"""
+    from utils import fact_ledger as fl
+    denied = _gui_only(h, "保存本章裁定卡")
+    if denied:
+        return denied
+    body = body if isinstance(body, dict) else {}
+    chapter = _chapter_of(h, body)
+    if chapter < 1:
+        return _bad("chapter 必须是正整数")
+    ok, msg, _saved = fl.save_card(str(api.ROOT), chapter, body)
+    if not ok:
+        return _bad(msg)
+    snap = _snapshot(str(api.ROOT), chapter)
+    snap["message"] = msg
+    return 200, snap

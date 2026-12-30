@@ -41,6 +41,7 @@ import DiscussEvidenceReport from "./components/DiscussEvidenceReport.vue";
 import BriefingPanel from "./BriefingPanel.vue";
 import CritiquePanel from "./CritiquePanel.vue";
 import QaPanel from "./QaPanel.vue";
+import PreWritePanel from "./PreWritePanel.vue";
 
 const props = defineProps({
   api: { type: Function, default: null },
@@ -441,6 +442,9 @@ const critiqueOpen = ref(false);
 /* 写作讨论问答（2026-12-30，问卷 1230 D1=A）：独立问答分区，挂在写作讨论页头部
    动作区（唯一入口，不新增顶层页签）；数据只存墨坊自己（data/qa + data/preferences）。 */
 const qaOpen = ref(false);
+/* 写前裁定卡 + 事实记录（2026-12-30，P0-1 第二刀）：与 问询台/批评记录/问答
+   同一族，只在写作讨论页头部留唯一入口；稿件层与设定层的数据由 PreWritePanel 读。 */
+const prewriteOpen = ref(false);
 
 function toggleDecide() {
   decideOpen.value = !decideOpen.value;
@@ -703,6 +707,10 @@ function switchTo(t) { openThread(t); }
                     title="AI 出题：点选 / 改一句 / 否定 / 撕题反问；答完由你点并进讨论定稿或规格书">
             问答
           </UiButton>
+          <UiButton data-f="open-prewrite" @click="prewriteOpen = true"
+                    title="写前裁定卡与事实记录：逐章填时间、在场、知情、道具、数值、目标与作者原句锁定">
+            写前裁定
+          </UiButton>
           <UiButton v-if="cur" :disabled="busy || !messages.length" @click="compress"
                     title="把老轮次压成摘要（只动模型视图，讨论原文不改）">压缩老轮次</UiButton>
           <UiButton v-if="cur" @click="toggleDecide"
@@ -927,6 +935,7 @@ function switchTo(t) { openThread(t); }
                    @update:open="critiqueOpen = $event" @say="say" />
     <QaPanel :api="call" :open="qaOpen" @update:open="qaOpen = $event"
              @say="say" @merged="loadSpec" />
+    <PreWritePanel :api="call" :open="prewriteOpen" @update:open="prewriteOpen = $event" />
   </div>
 </template>
 

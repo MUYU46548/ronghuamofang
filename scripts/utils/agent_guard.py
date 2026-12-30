@@ -111,6 +111,11 @@ FORBIDDEN_IN_AGENT_MODE = frozenset({
     # 但不能替作者点选/否定/撕题（/qa/answer），也不能替作者并进讨论/规格书（/qa/merge）。
     "/qa/answer",
     "/qa/merge",
+    # 写前裁定卡 + 事实台账（2026-12-30，P0-1 第二刀）：时间锚、事实口径、谁改了什么
+    # 都是作者拍板；Agent 可以读 /canon/ledger，但不能替作者写 /canon/ledger 与
+    # /canon/card —— 否则写前闸门就成了 Agent 自己写自己过。
+    "/canon/ledger",
+    "/canon/card",
     # 服务商增删改（2026-11-04，作者第 8 条）：改的是**计费通道与密钥来源**。
     # 外部 Agent 静默把 base_url 指向别处，作者付的钱去哪都不知道 —— 与
     # /config/token_limit 同族（都是\"别让 Agent 动自己的花销\"）。

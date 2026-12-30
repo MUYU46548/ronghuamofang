@@ -179,6 +179,7 @@ try:
     from nf_api_domains import ask as dom_ask              # noqa: E402 (Agent 提问通道)
     from nf_api_domains import briefing as dom_briefing    # noqa: E402 (写前问询台 2026-12-02)
     from nf_api_domains import qa as dom_qa                # noqa: E402 (写作讨论问答 2026-12-30)
+    from nf_api_domains import canon_ledger as dom_canon_ledger  # noqa: E402 (写前裁定卡/事实台账 2026-12-30)
     from nf_api_domains import vault_tools as dom_vault_tools  # noqa: E402 (存量库整理 2026-12-05)
     from nf_api_domains import materials as dom_materials  # noqa: E402
     from nf_api_domains import misc as dom_misc            # noqa: E402
@@ -236,6 +237,7 @@ except Exception as _dom_err:                            # noqa: BLE001
     dom_post_misc = None
     dom_project = None
     dom_qa = None
+    dom_canon_ledger = None
     dom_runtime = None
     dom_sandbox = None
     dom_writeback = None
@@ -3358,6 +3360,9 @@ class Handler(BaseHTTPRequestHandler):
         elif p == "/qa/read":
             # 写作讨论问答：读一卷（题面 + 每题答案/历史 + summary；只读）
             self._send(*_dom(dom_qa.handle_qa_read(self)))
+        elif p == "/canon/ledger":
+            # 写前裁定卡 + 事实台账：读（只读；?chapter=N）
+            self._send(*_dom(dom_canon_ledger.handle_canon_ledger(self)))
         elif p == "/vault/plan":
             # 存量库盘点（只读）：资料 / 元文件 / 重复 / 同名冲突。不写任何文件。
             self._send(*_dom(dom_vault_tools.handle_vault_plan(self)))
@@ -4642,6 +4647,12 @@ class Handler(BaseHTTPRequestHandler):
             elif p == "/qa/merge":
                 # 写作讨论问答：并进书级讨论定稿 / 并进规格书 —— 作者本人点（GUI 双因子）
                 self._send(*_dom(dom_qa.handle_qa_merge(self, body)))
+            elif p == "/canon/ledger":
+                # 写前裁定卡 + 事实台账：保存台账（作者动作；GUI 双因子 + 禁名单）
+                self._send(*_dom(dom_canon_ledger.handle_canon_ledger_save(self, body)))
+            elif p == "/canon/card":
+                # 写前裁定卡 + 事实台账：保存本章裁定卡（作者动作；GUI 双因子 + 禁名单）
+                self._send(*_dom(dom_canon_ledger.handle_canon_card_save(self, body)))
             elif p == "/vault/candidates":
                 # 存量资料 → 候选词条（2026-12-05）。**只列不写**，Agent 也可调。
                 self._send(*_dom(dom_vault_tools.handle_vault_candidates(self, body)))

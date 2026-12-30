@@ -53,22 +53,29 @@
 - 启用后：缺台账/缺卡/JSON 坏、`time_anchor` 空、同一 `(主体, 属性)` 在本书
   事实与本章 `key_values` 中出现 ≥2 个不同有效值、枪长 >2.6m、步幅 >2m
   → issue；`ok=False`。
-- **只读**：本模块不改任何正文、不从正文抽事实、不覆盖作者数据。
+- **闸门只读**：`check()` 不改任何正文、不从正文抽事实、不覆盖作者数据。
+  （2026-12-30 第二刀：`save_ledger` / `save_card` 是作者在界面上录入用的写口，
+  写前把旧文件备份到 `data/canon/history/`；它们不改正文。）
 
 边界（本刀没做的，不许冒充已做）：完整时间线约束图、知情链、道具生命周期、
-术语别名全量扫描、从正文自动抽三元组、“库词覆盖正文”硬拦、界面录入。
+术语别名全量扫描、从正文自动抽三元组、“库词覆盖正文”硬拦；界面录入见
+`console/src/PreWritePanel.vue`（`/canon/ledger` / `/canon/card`）。
 """
 from __future__ import annotations
 
 import json
 import re
+import shutil
+import time
 from pathlib import Path
 
-from utils.file_io import read_text
+from utils.file_io import read_text, write_text
 
 
 FACTS_REL = Path("data") / "canon" / "facts.json"
 CARDS_DIR_REL = Path("data") / "canon" / "cards"
+HISTORY_REL = Path("data") / "canon" / "history"
+MAX_HISTORY = 10
 
 #: 上一章可以传给下一章的字段；**time_anchor 不在里面**（每章必须自己写）。
 INHERITABLE = ("location", "present", "knowledge", "props", "key_values",
@@ -404,3 +411,209 @@ def summary(result):
     return "写前闸未通过（%d 项）：%s" % (
         len(r.get("issues") or []),
         "；".join(str(it.get("detail") or "") for it in (r.get("issues") or [])[:3]))
+
+
+# ---------------------------------------------------------------- 作者录入（写口）
+def history_dir(root="."):
+    return Path(root) / HISTORY_REL
+
+
+def _backup_file(p, root="."):
+    """把将被覆盖的旧文件复制到 `data/canon/history/`（该文件名留最近 10 份）。"""
+    p = Path(p)
+    if not p.is_file():
+        return
+    d = history_dir(root)
+    d.mkdir(parents=True, exist_ok=True)
+    ts = time.strftime("%Y%m%d_%H%M%S")
+    dest = d / ("%s_%s%s" % (p.stem, ts, p.suffix))
+    n = 1
+    while dest.exists():
+        dest = d / ("%s_%s_%d%s" % (p.stem, ts, n, p.suffix))
+        n += 1
+    shutil.copy2(p, dest)
+    mine = sorted(d.glob("%s_*%s" % (p.stem, p.suffix)))
+    for old in mine[:-MAX_HISTORY]:
+        try:
+            old.unlink()
+        except OSError:
+            pass
+
+
+def _str_list(v, *, field="字段"):
+    """把“一行一个”或字符串列表规整为字符串列表；其他形状报错（不猜）。"""
+    if v is None:
+        return []
+    if isinstance(v, str):
+        return [x.strip() for x in v.splitlines() if x.strip()]
+    if isinstance(v, (list, tuple)):
+        out = []
+        for x in v:
+            s = str(x).strip()
+            if s:
+                out.append(s)
+        return out
+    raise ValueError("%s 必须是字符串列表或按行文本" % field)
+
+
+def _role_map(v, *, field="字段"):
+    """`{角色: [条目…]}`；字符串值也按行拆（兼容手写）。"""
+    if v is None:
+        return {}
+    if not isinstance(v, dict):
+        raise ValueError("%s 必须是 {角色: 字符串列表}" % field)
+    out = {}
+    for k, vals in v.items():
+        key = str(k).strip()
+        if not key:
+            continue
+        try:
+            out[key] = _str_list(vals, field="%s[%s]" % (field, key))
+        except ValueError:
+            raise ValueError("%s[%s] 必须是字符串列表" % (field, key))
+    return out
+
+
+def save_ledger(root=".", facts=None, cognition=None):
+    """保存事实台账（作者界面写口）。返回 `(ok, msg, saved)`。
+
+    校验口径复用 `_parse_fact`：坏行直接拒收（带行号），不半截写入。
+    `facts` = 事实；`cognition` = 人物认知/话术（单独存，不参与冲突判定）。
+    """
+    p = facts_path(root)
+    existing = {}
+    if p.is_file():
+        try:
+            ex = json.loads(read_text(p))
+            if isinstance(ex, dict):
+                existing = dict(ex)
+        except Exception:                                      # noqa: BLE001
+            existing = {}
+    if facts is None:
+        facts = []
+    if not isinstance(facts, list):
+        return False, "facts 必须是列表", None
+    if cognition is None:
+        cognition = []
+    if not isinstance(cognition, list):
+        return False, "cognition 必须是列表", None
+    out_facts = []
+    for i, raw in enumerate(facts, 1):
+        ent, err = _parse_fact(raw, default_source="", default_state="open")
+        if err:
+            return False, "facts[%d] %s" % (i, err), None
+        out_facts.append(ent)
+    out_cog = []
+    for i, raw in enumerate(cognition, 1):
+        ent, err = _parse_fact(raw, default_source="", default_state="cognition")
+        if err:
+            return False, "cognition[%d] %s" % (i, err), None
+        ent["who"] = str((raw or {}).get("who") or "").strip()
+        out_cog.append(ent)
+    ordered = {"version": 1, "facts": out_facts, "cognition": out_cog}
+    for k, v in existing.items():
+        if k not in ordered:
+            ordered[k] = v
+    try:
+        _backup_file(p, root)
+    except Exception as e:                                     # noqa: BLE001
+        return False, "保存前备份旧台账失败（未写入）：%s" % str(e)[:120], None
+    try:
+        p.parent.mkdir(parents=True, exist_ok=True)
+        write_text(p, json.dumps(ordered, ensure_ascii=False, indent=2) + "\n")
+    except Exception as e:                                     # noqa: BLE001
+        return False, "事实台账写不进：%s" % str(e)[:160], None
+    return True, "已保存事实台账（%d 条事实 / %d 条人物认知；旧版已备份）" % (
+        len(out_facts), len(out_cog)), ordered
+
+
+def save_card(root=".", chapter=None, payload=None):
+    """保存某章裁定卡（作者界面写口）。返回 `(ok, msg, saved)`。
+
+    缺 `time_anchor` 直接拒收；`present/goals/locked_quotes` 是字符串列表，
+    `knowledge/props` 是 `{角色: 字符串列表}`，`key_values` 每项
+    `{subject, attribute, value}`（用 `_parse_fact` 校验）。没传的字段保留
+    原值（不清空）—— 界面总是传全字段，手工 POST 少传不会误删。
+    """
+    data = payload if isinstance(payload, dict) else {}
+    if chapter is None:
+        chapter = data.get("chapter")
+    try:
+        n = int(chapter)
+    except (TypeError, ValueError):
+        return False, "chapter 必须是正整数", None
+    if n < 1:
+        return False, "chapter 必须是正整数", None
+    p = card_path(root, n)
+    existing = {}
+    if p.is_file():
+        try:
+            ex = json.loads(read_text(p))
+            if isinstance(ex, dict):
+                existing = dict(ex)
+        except Exception:                                      # noqa: BLE001
+            existing = {}
+    time_anchor = str(data.get("time_anchor", existing.get("time_anchor", ""))
+                      or "").strip()
+    if not time_anchor:
+        return False, ("第%d章缺 time_anchor（每章的时间锚不能继承、不能空着）" % n), None
+
+    def pick(key, default):
+        if key in data:
+            return data.get(key)
+        return existing.get(key, default)
+
+    try:
+        present = _str_list(pick("present", []), field="present")
+        goals = _str_list(pick("goals", []), field="goals")
+        locked = _str_list(pick("locked_quotes", []), field="locked_quotes")
+        knowledge = _role_map(pick("knowledge", {}), field="knowledge")
+        props = _role_map(pick("props", {}), field="props")
+    except ValueError as e:
+        return False, "裁定卡字段不合规：%s" % str(e)[:160], None
+    kv_raw = pick("key_values", [])
+    if kv_raw is None:
+        kv_raw = []
+    if not isinstance(kv_raw, list):
+        return False, "key_values 必须是列表", None
+    key_values = []
+    for i, item in enumerate(kv_raw, 1):
+        ent, err = _parse_fact(item, default_source="本章裁定卡",
+                               default_state="settled", require_subject=True)
+        if err:
+            return False, "key_values[%d] %s" % (i, err), None
+        key_values.append({"subject": ent["subject"],
+                           "attribute": ent["attribute"],
+                           "value": ent["value"]})
+    inherit_raw = pick("inherit", False)
+    if isinstance(inherit_raw, bool):
+        inherit = inherit_raw
+    else:
+        inherit = str(inherit_raw or "").strip().lower() in (
+            "true", "1", "yes", "是", "上章")
+
+    ordered = {
+        "chapter": n,
+        "time_anchor": time_anchor,
+        "location": str(pick("location", "") or "").strip(),
+        "present": present,
+        "knowledge": knowledge,
+        "props": props,
+        "key_values": key_values,
+        "goals": goals,
+        "locked_quotes": locked,
+        "inherit": inherit,
+    }
+    for k, v in existing.items():
+        if k not in ordered:
+            ordered[k] = v
+    try:
+        _backup_file(p, root)
+    except Exception as e:                                     # noqa: BLE001
+        return False, "保存前备份旧裁定卡失败（未写入）：%s" % str(e)[:120], None
+    try:
+        p.parent.mkdir(parents=True, exist_ok=True)
+        write_text(p, json.dumps(ordered, ensure_ascii=False, indent=2) + "\n")
+    except Exception as e:                                     # noqa: BLE001
+        return False, "裁定卡写不进：%s" % str(e)[:160], None
+    return True, "已保存第%d章裁定卡（旧版已备份）" % n, ordered

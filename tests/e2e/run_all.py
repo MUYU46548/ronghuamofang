@@ -367,6 +367,14 @@ SUITES = {
         "browser": True,
         "env": {},
     },
+    # 2026-12-30：写前裁定卡 + 事实记录（P0-1 第二刀）。自带 fixture 工作区 + nf_api + 静态站 + 截图。
+    "prewrite": {
+        "script": "e2e_prewrite_panel.py",
+        "desc": "写前裁定（入口唯一 / 事实记录 / 本章裁定卡 / 写前检查 / 落盘回读 / 截图）",
+        "stack": False,
+        "browser": True,
+        "env": {},
+    },
 }
 
 # 默认端口：与各脚本历史默认值一致，便于对照旧文档

@@ -272,12 +272,82 @@ def case_stage4_refuses():
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def case_save_roundtrip():
+    print("\n[7] 界面写口：保存 / 校验 / 备份 / 只传部分不清空")
+    tmp = make_root(facts=None, card=None, total=2)
+    try:
+        ok, msg, saved = fl.save_ledger(tmp, facts=[
+            {"subject": "主角", "attribute": "枪长", "value": "2米",
+             "source": "正文", "state": "settled"},
+            {"subject": "主角", "attribute": "称谓", "value": "他",
+             "source": "正文", "state": "settled"},
+        ], cognition=[{
+            "subject": "主角", "attribute": "随身器物来源",
+            "value": "他记错了", "who": "主角", "source": "第3章",
+        }])
+        check("S1 保存事实台账成功", ok is True, msg)
+        check("S1 写进 facts.json 且 version=1",
+              (tmp / "data" / "canon" / "facts.json").is_file()
+              and saved.get("version") == 1)
+        led = fl.load_ledger(tmp)
+        check("S1 回读 2 条事实 + 1 条认知",
+              len(led.get("facts") or []) == 2
+              and len(led.get("cognition") or []) == 1, led)
+        check("S1 认知保留 who / state=cognition",
+              led["cognition"][0].get("who") == "主角"
+              and led["cognition"][0].get("state") == "cognition",
+              led["cognition"])
+        bad_ok, bad_msg, _ = fl.save_ledger(
+            tmp, facts=[{"subject": "", "attribute": "签名", "value": "x",
+                         "source": "", "state": "open"}], cognition=[])
+        check("S2 坏行拒收（带行号）", bad_ok is False and "facts[1]" in bad_msg, bad_msg)
+        check("S2 拒收时旧数据不变", len(fl.load_ledger(tmp).get("facts") or []) == 2)
+        ok_m, msg_m, _ = fl.save_ledger(
+            tmp, facts=[{"subject": "主角", "attribute": "习惯",
+                         "value": "沉默", "source": "正文", "state": "settled"}],
+            cognition=[])
+        check("S2b 再保存一次成功", ok_m is True, msg_m)
+        hist = list(fl.history_dir(tmp).glob("facts_*.json"))
+        check("S3 覆盖写前备份旧版（facts_*.json 至少 1 份）", len(hist) >= 1,
+              [p.name for p in hist])
+        ok2, msg2, _card = fl.save_card(tmp, 2, {
+            "time_anchor": "2026-05", "location": "旧城档案馆",
+            "present": ["主角", "师姐"], "knowledge": {"主角": ["任务文书"]},
+            "props": {"主角": ["长枪"]},
+            "key_values": [{"subject": "主角", "attribute": "枪长", "value": "2米"}],
+            "goals": ["接任务"], "locked_quotes": ["踩镲"], "inherit": False,
+        })
+        check("S4 保存裁定卡成功", ok2 is True, msg2)
+        card_disk = json.loads(
+            (tmp / "data" / "canon" / "cards" / "02.json").read_text(encoding="utf-8"))
+        check("S4 落盘字段齐",
+              card_disk.get("time_anchor") == "2026-05"
+              and card_disk.get("present") == ["主角", "师姐"]
+              and card_disk.get("knowledge") == {"主角": ["任务文书"]}
+              and card_disk.get("locked_quotes") == ["踩镲"], card_disk)
+        ok3, msg3, _ = fl.save_card(tmp, 2, {"time_anchor": ""})
+        check("S5 缺时间锚拒收", ok3 is False and "time_anchor" in msg3, msg3)
+        ok4, msg4, _ = fl.save_card(tmp, 2, {"location": "新地点"})
+        raw4 = fl.load_card(tmp, 2, inherit=False).get("card") or {}
+        check("S6 只传部分字段 → 其余保留（不清空）",
+              ok4 is True and raw4.get("present") == ["主角", "师姐"]
+              and raw4.get("location") == "新地点", msg4)
+        check("S6 覆盖写前旧卡备份（02_*.json）",
+              bool(list(fl.history_dir(tmp).glob("02_*.json"))))
+        r = fl.check(tmp, 2)
+        check("S7 保存后写前体检通过（有事实有卡有锚）",
+              r.get("active") is True and r.get("ok") is True, r)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def main():
     print("=" * 66)
     print("写前裁定卡 + 事实台账（P0-1 第一刀）")
     print("=" * 66)
     for fn in (case_inactive, case_missing_shapes, case_conflict_and_cognition,
-               case_physical, case_inherit, case_stage4_refuses):
+               case_physical, case_inherit, case_stage4_refuses,
+               case_save_roundtrip):
         fn()
     print("-" * 66)
     print("通过 %d / 失败 %d" % (len(PASS), len(FAIL)))
