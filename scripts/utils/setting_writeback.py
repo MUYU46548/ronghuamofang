@@ -89,6 +89,7 @@ CALL_OUT_RE = re.compile(r"^\s*>\s?.*$")
 FIELD_RE = re.compile(r"^(\s*(?:[-*+]|\d+\.)\s+)([^：:]{1,16}?)\s*([：:])\s*(.*)$")
 KEY_OK_RE = re.compile(r"^[\w\u4e00-\u9fff ·/\-]+$")
 FM_KV_RE = re.compile(r"^(\s*)([^:#\s][^:：]*?)([:：])\s*(.*)$")
+FM_LIST_ITEM_RE = re.compile(r"^\s*-\s+\S")
 WIKILINK_RE = re.compile(r"!?\[\[([^\]|#]+)(?:#([^\]|]*))?(?:\|([^\]]*))?\]\]")
 
 CATEGORY_TEMPLATE_KEYWORDS = {
@@ -179,6 +180,34 @@ def _one_line(value: Any, default: str = "") -> str:
     return t or default
 
 
+def _frontmatter_yaml_error(text: str) -> str:
+    """frontmatter 是否合法 YAML（只查开头 `---` 那一段；没有 frontmatter 不算错）。"""
+    raw = _norm_text(text)
+    lines = raw.split("\n")
+    if not lines or lines[0].strip() != "---":
+        return ""
+    end = None
+    for j in range(1, len(lines)):
+        if lines[j].strip() == "---":
+            end = j
+            break
+    if end is None:
+        return "frontmatter 没闭合（缺少结尾 ---）"
+    fm = "\n".join(lines[1:end]).strip()
+    if not fm:
+        return ""
+    try:
+        # 判据与墨坊配置同一份（重复键/语法错都在这里报），不用裸 safe_load。
+        from utils.config_io import load_config_text
+        data = load_config_text(fm)
+    except Exception as e:                                      # noqa: BLE001
+        first = (str(e).splitlines() or [""])[0]
+        return "frontmatter 不是有效 YAML：%s" % first[:160]
+    if data is not None and not isinstance(data, dict):
+        return "frontmatter 顶层不是键值对象"
+    return ""
+
+
 # ---------------------------------------------------------------- 模板解析
 
 def _new_slot(slots: List[Dict[str, Any]], kind: str, label: str, hint: str = "",
@@ -214,6 +243,9 @@ def parse_template(text: str, name: str = "") -> Dict[str, Any]:
     if not raw.strip():
         raise TemplateError("模板是空文件：%s" % (name or "?"))
     lines = raw.split("\n")
+    fm_err = _frontmatter_yaml_error(raw)
+    if fm_err:
+        raise TemplateError("模板 %s：%s" % (name or "?", fm_err))
     tokens: List[Dict[str, Any]] = []
     slots: List[Dict[str, Any]] = []
     current_heading = ""
@@ -256,13 +288,16 @@ def parse_template(text: str, name: str = "") -> Dict[str, Any]:
         if fm_end < 0:
             raise TemplateError("frontmatter 没闭合（缺少结尾 ---）：%s" % (name or "?"))
         add_fixed("---")
-        for k in range(1, fm_end):
+        k = 1
+        while k < fm_end:
             ln = lines[k]
             if not ln.strip():
                 add_blank()
+                k += 1
                 continue
             if ln.lstrip().startswith(("-", "*")):
                 add_fixed(ln)
+                k += 1
                 continue
             m = FM_KV_RE.match(ln)
             if m:
@@ -271,6 +306,18 @@ def parse_template(text: str, name: str = "") -> Dict[str, Any]:
                 val = m.group(4).strip()
                 prefix = m.group(1) + m.group(2).strip() + colon
                 if val in ("", "null", "~", "[]", '""', "''"):
+                    # 2026-12-30：空值键紧跟块列表（如 tags: 换行 - 模板文件）时，
+                    # 那是这个键的值本身（模板固定内容），不是空槽位。整块原样保留；
+                    # 否则模型填的 inline 列表会和块列表项拼成非法 YAML。
+                    j = k + 1
+                    while j < fm_end and FM_LIST_ITEM_RE.match(lines[j]):
+                        j += 1
+                    if j > k + 1:
+                        add_fixed(ln)
+                        for q in range(k + 1, j):
+                            add_fixed(lines[q])
+                        k = j
+                        continue
                     sid = _new_slot(slots, "fm", key, val, prefix=prefix, joiner=" ")
                     tokens.append({"kind": "fm", "slot": sid, "prefix": prefix,
                                    "key": key, "joiner": " "})
@@ -278,6 +325,7 @@ def parse_template(text: str, name: str = "") -> Dict[str, Any]:
                     add_fixed(ln)
             else:
                 add_fixed(ln)
+            k += 1
         add_fixed("---")
         i = fm_end + 1
     else:
@@ -386,8 +434,14 @@ def validate_slot_values(tpl: Dict[str, Any], values: Dict[str, Any]) -> List[st
             if v is None:
                 continue
             for line in _norm_text(v).split("\n"):
-                if HEADING_RE.match(line.strip()):
+                s = line.strip()
+                if HEADING_RE.match(s):
                     errors.append("槽位 %s 里不能写标题行（会改变模板结构）" % tok["slot"])
+                    break
+                if s.startswith(">") or re.match(r"^\[![A-Za-z0-9_-]+\]", s):
+                    errors.append(
+                        "槽位 %s 里不能写引用块/引用块头（程序会统一加 >，"
+                        "写了会变成嵌套引用块）" % tok["slot"])
                     break
     return errors
 
@@ -560,10 +614,16 @@ def _match_draft(draft_text: str, tpl: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def recheck(draft_text: str, tpl: Dict[str, Any]) -> Dict[str, Any]:
-    """结构回检：草稿删掉槽位内容后与模板原文逐字相同（diff = 0）→ ok。"""
+    """结构回检：草稿删掉槽位内容后与模板原文逐字相同（diff = 0），
+    且 frontmatter 必须是合法 YAML → ok。"""
     res = _match_draft(draft_text, tpl)
-    return {"ok": bool(res["ok"]), "errors": list(res["errors"]),
-            "diff_lines": 0 if res["ok"] else max(1, len(res["errors"]))}
+    errors = list(res["errors"]) if not res["ok"] else []
+    if not errors:
+        ferr = _frontmatter_yaml_error(draft_text)
+        if ferr:
+            errors.append(ferr)
+    return {"ok": not errors, "errors": errors,
+            "diff_lines": 0 if not errors else max(1, len(errors))}
 
 
 def strip_slots(draft_text: str, tpl: Dict[str, Any]) -> List[str]:

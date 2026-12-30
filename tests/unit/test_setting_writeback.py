@@ -85,6 +85,9 @@ def test_template_recheck(tmp):
     tpl, sha = wb.load_template(ws["templates"], "角色模板.md")
     check("模板能切出槽位", len(tpl["slots"]) >= 5, len(tpl["slots"]))
     check("模板 sha256 已记", len(sha) == 64, sha[:12])
+    check("模板里的 tags 块列表不被切成空槽位",
+          not any((s.get("label") or "") == "tags" for s in tpl["slots"]),
+          [s for s in tpl["slots"] if s.get("label") == "tags"])
 
     draft = wb.render_with_values(tpl, {})
     r = wb.recheck(draft, tpl)
@@ -96,6 +99,19 @@ def test_template_recheck(tmp):
     check("无删节（标题数不变）",
           len([x for x in draft.splitlines() if x.startswith("#")])
           == len([x for x in tpl["text"].splitlines() if x.startswith("#")]))
+    import yaml
+    fm0 = yaml.safe_load(frontmatter_of(draft))
+    check("空值草稿 frontmatter 合法 YAML 且 tags 保留模板列表",
+          isinstance(fm0, dict) and fm0.get("tags") == ["模板文件"], fm0)
+    bad_yaml_tags = draft.replace("tags:\n- 模板文件",
+                                  "tags: [新作]\n- 模板文件")
+    check("反例·tags 拼 inline 列表 + 块项 → 回检红",
+          not wb.recheck(bad_yaml_tags, tpl)["ok"],
+          wb.recheck(bad_yaml_tags, tpl)["errors"])
+    bad_tags_changed = draft.replace("- 模板文件", "- 模板文件\n- 新作")
+    check("反例·模板 tags 列表多一项 → 回检红",
+          not wb.recheck(bad_tags_changed, tpl)["ok"],
+          wb.recheck(bad_tags_changed, tpl)["errors"])
 
     filled = {}
     for s in tpl["slots"]:
@@ -107,6 +123,25 @@ def test_template_recheck(tmp):
             filled[s["id"]] = "2026-12-27"
     draft2 = wb.render_with_values(tpl, filled)
     check("填满槽位后回检仍过", wb.recheck(draft2, tpl)["ok"], wb.recheck(draft2, tpl)["errors"])
+    fm2 = yaml.safe_load(frontmatter_of(draft2))
+    check("填满槽位后 frontmatter 仍是合法 YAML", isinstance(fm2, dict), fm2)
+
+    # 反例：模板本身的 frontmatter 不是合法 YAML → 载入就报错
+    bad_tpl_err = None
+    try:
+        wb.parse_template("---\ntitle: 坏: 值\n---\n\n# 正文\n\n- 名称：\n", "坏模板.md")
+    except Exception as e:                                      # noqa: BLE001
+        bad_tpl_err = e
+    check("反例·模板 frontmatter 不是合法 YAML → 载入报错",
+          bad_tpl_err is not None, bad_tpl_err)
+    # 反例：模型把值写成会破坏 YAML 的单行 → 回检红
+    tpl_yaml = wb.parse_template("---\ntitle:\n---\n\n# 正文\n\n- 名称：\n",
+                                 "yaml校验模板.md")
+    yaml_slot = next(s for s in tpl_yaml["slots"] if s["kind"] == "fm")
+    bad_yaml_draft = wb.render_with_values(tpl_yaml, {yaml_slot["id"]: "坏: 值"})
+    check("反例·字段值让 frontmatter 变非法 YAML → 回检红",
+          not wb.recheck(bad_yaml_draft, tpl_yaml)["ok"],
+          wb.recheck(bad_yaml_draft, tpl_yaml)["errors"])
 
     # 反例：少一节 / 多一个字段 / 改字段名 / 删字段 / 内容里加标题
     bad_rename_sec = draft.replace("## 角色介绍", "## 人物介绍")
@@ -147,6 +182,15 @@ def test_template_recheck(tmp):
     check("反例·字段值写多行 → 报错", e1 is not None)
     e2 = expect_raises(lambda: wb.render_with_values(tpl, {content_slot["id"]: "## 新节"}))
     check("反例·槽位值带标题行 → 报错", e2 is not None)
+    callout_slot = next((s for s in tpl["slots"] if s["kind"] == "callout"), None)
+    if callout_slot is not None:
+        e3 = expect_raises(lambda: wb.render_with_values(
+            tpl, {callout_slot["id"]: "> [!info] 嵌套引用块"}))
+        check("反例·callout 槽位里写 > 引用块头 → 报错", e3 is not None)
+    else:
+        e3 = expect_raises(lambda: wb.render_with_values(
+            tpl, {content_slot["id"]: "> [!info] 嵌套引用块"}))
+        check("反例·内容槽位里写引用块头 → 报错", e3 is not None)
 
     # 结构不同的模板（地点）也能套
     tpl_b, sha_b = wb.load_template(ws["templates"], "地点模板.md")
