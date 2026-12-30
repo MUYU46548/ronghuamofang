@@ -7,6 +7,20 @@ CHANGELOG”）。本文件从工程审查修复起正式启用。
 
 ---
 
+## [0.12.1] — 2026-12-30
+
+### 修复
+
+- **发布包配置泄露**（用户点名本机模板目录要发布）：`console/package.json`
+  的 `extraResources` 把整个 `../config` 原样打进 `payload/config`，把本机 gitignored 的
+  `config/system.local.yaml`、`config/writeback.local.yaml`、`config/project.yaml` 与
+  `config/history/` 一起随 0.12.0 安装包发了出去（含本机库目录结构 / 私人库注释）。
+  现在打包侧排除这些本地文件，`seedWorkspace` 配置播种也逐文件过滤（缺 `project.yaml`
+  时由随包的 `project.yaml.example` 生成新工作区骨架），`nfctl release-check` 的打包核验
+  新增“payload/config 不得含本机/私密配置”硬闸。
+- 源码本身从未写死该路径（`tests/unit/test_no_hardcoded_paths.py` 一直守着）；这次漏的是
+  “本机配置文件被整目录打进安装包”这条线，已补 `tests/unit/test_release_payload_hygiene.py`。
+
 ## [0.12.0] — 2026-12-30
 
 0.11.4 之后的 51 个提交。这一段把“写前裁定 / 成稿讨论 / 成品回写 / 导出闸门”四段的

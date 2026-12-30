@@ -1693,6 +1693,7 @@ PAYLOAD_MUST_MATCH = [
     "scripts/nf_api_domains/discuss_thread.py", "scripts/utils/discussion.py",
     "scripts/utils/license.py",
     "prompts/stage1_materials.md", "config/system.yaml",
+    "config/project.yaml.example",
 ]
 
 
@@ -1824,6 +1825,33 @@ def _latest_yml_version(dist):
     return ""
 
 
+def payload_config_leaks(payload_root):
+    """返回 payload/config 下不应随安装包发布的本地/私密配置文件。
+
+    2026-12-30（用户要求发布前清掉本机目录设置）：`config/` 里混着
+    gitignored 的本机文件（*.local.yaml / project.yaml / license_ack.json / history/），
+    它们只能存在作者工作区，不能给用户装机。打包与播种两侧都已排除，这里在发版前
+    再对**真正解包后的 payload**查一遍，避免"只改了源码、旧包还在"假绿。
+    """
+    cfg = Path(payload_root) / "config"
+    leaks = []
+    if not cfg.is_dir():
+        return leaks
+    for p in cfg.rglob("*"):
+        if not p.is_file():
+            continue
+        rel = p.relative_to(cfg).as_posix()
+        low = rel.lower()
+        name = p.name.lower()
+        if (low == "project.yaml"
+                or name.endswith((".local.yaml", ".local.yml"))
+                or name == "license_ack.json"
+                or low.startswith("history/")
+                or ".bak" in name):
+            leaks.append("config/" + rel)
+    return sorted(set(leaks))
+
+
 def _dist_step(root):
     """核对“装出来的包”是否仍与工作区一致 —— 抓“改了代码但没重打包”。"""
     import hashlib
@@ -1851,6 +1879,11 @@ def _dist_step(root):
         h = lambda p: hashlib.sha256(p.read_bytes()).hexdigest()      # noqa: E731
         if h(src) != h(dst):
             stale.append(rel)
+    leaks = payload_config_leaks(payload_root)
+    if leaks:
+        return {"name": "打包产物核验", "status": "FAIL",
+                "tail": "payload/config 混入本机/私密配置（发布前必须重打包）: %s"
+                        % "、".join(leaks[:8])}
     if stale:
         return {"name": "打包产物核验", "status": "FAIL",
                 "tail": "payload 落后于工作区: %s —— 需 bump SEED_VERSION 后重打包（先 bump 再 dist）"

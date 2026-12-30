@@ -1,6 +1,6 @@
 {
   "name": "ronghuamofang-console",
-  "version": "0.12.0",
+  "version": "0.12.1",
   "description": "绒花墨坊-AI小说创作工作台",
   "author": "暮雨 (MUYU46548)",
   "private": true,
@@ -85,7 +85,17 @@
       },
       {
         "from": "../config",
-        "to": "payload/config"
+        "to": "payload/config",
+        "filter": [
+          "**/*",
+          "!**/*.local.yaml",
+          "!**/*.local.yml",
+          "!**/project.yaml",
+          "!**/license_ack.json",
+          "!**/history/**",
+          "!**/*.bak",
+          "!**/*.bak-*"
+        ]
       },
       {
         "from": "../templates",

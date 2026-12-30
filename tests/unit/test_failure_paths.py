@@ -644,6 +644,8 @@ def case_f7():
                   # 2026-11-29：copyMissingOnly / listFilesUnder 调 seedSkipDir/seedSkipFile
                   #（播种不许拷 __pycache__，见 index.js 里 SEED_SKIP_DIRS 的说明）。
                   "function seedSkipDir(", "function seedSkipFile(",
+                  # 2026-12-30：配置播种不拷本机私密文件（*.local.yaml / project.yaml 等）
+                  "function seedSkipConfig(",
                   "function sha256OfFile(", "function countCodeDrift(",
                   "function recordFactoryManifest(", "function migrateConfigKeys(",
                   "function ensureEnhancedMode(",
@@ -665,6 +667,7 @@ def case_f7():
     for cname, cpat in (
         ("SEED_SKIP_DIRS", r"const SEED_SKIP_DIRS = new Set\(\[.*?\]\);"),
         ("SEED_SKIP_FILE_RE", r"const SEED_SKIP_FILE_RE = /[^\n]+/i;"),
+        ("SEED_CONFIG_SKIP_RE", r"const SEED_CONFIG_SKIP_RE = /[^\n]+/i;"),
     ):
         m = re.search(cpat, src, re.S)
         check(m is not None, "F7 能抽取常量名单 " + cname, "未匹配到 " + cname)
@@ -679,13 +682,15 @@ def case_f7():
     listed = {h[len("function "):-1] for h in (
         "function listFilesUnder(", "function copyMissingOnly(",
         "function seedSkipDir(", "function seedSkipFile(",
+        "function seedSkipConfig(",
         "function sha256OfFile(", "function countCodeDrift(",
         "function recordFactoryManifest(", "function migrateConfigKeys(",
         "function ensureEnhancedMode(", "function snapshotFactoryShas(")}
     # 常量名单同样要抽（const SEED_SKIP_* 是 copyMissingOnly/listFilesUnder 的依赖）。
     # 判据：代码里定义了、而抽取列表里没有的 → 报漏登记（而不是等探针 ReferenceError）。
-    listed_consts = {"SEED_SKIP_DIRS", "SEED_SKIP_FILE_RE"}
-    defined_consts = set(re.findall(r"(?m)^const (SEED_SKIP_\w+) = ", src))
+    listed_consts = {"SEED_SKIP_DIRS", "SEED_SKIP_FILE_RE", "SEED_CONFIG_SKIP_RE"}
+    defined_consts = set(re.findall(
+        r"(?m)^const (SEED_(?:SKIP|CONFIG_SKIP)_\w+) = ", src))
     check("F7 暴露给探针的常量名单都已登记",
           defined_consts <= listed_consts,
           "漏登记常量：" + ", ".join(sorted(defined_consts - listed_consts))

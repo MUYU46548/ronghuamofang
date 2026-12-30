@@ -413,11 +413,17 @@ function getWorkspaceSource() {
 //   · scripts/utils/fact_ledger.py / anchor_guard.py / qa.py：写前裁定卡、回归锚、问答
 //   · scripts/nf_api_domains/canon_ledger.py + PreWritePanel.vue / WritebackPanel.vue
 //   · console/src/help/18-writeback.md 等内置手册同步
+// 2026-12-30（0.12.1）→ 109：payload 实质变更（发布卫生修复）：
+//   · scripts/nfctl.py：打包核验新增 payload_config_leaks —— gitignored 的本机配置
+//     （*.local.yaml / project.yaml / license_ack.json / history/）混进安装包一律 FAIL
+//   · console/package.json：payload/config 排除上述本机文件（0.12.0 曾把作者的
+//     system.local.yaml / writeback.local.yaml / project.yaml / history/ 发进安装包）
+//   · console/main/index.js：配置播种逐文件过滤，缺 project.yaml 由随包 example 生成
 // 2026-12-23（卡 9997f63c）→ 107：payload 实质变更：
 //   · scripts/utils/app_probe.py（新）：按环境根动态探测 DSH 落点
 //   · scripts/utils/dsh_client.py：resolve_dsh_bin 不再只查 LOCALAPPDATA
 //   · scripts/nf_api_domains/dsh_diag.py：_dsh_asar_candidates 走 app_probe
-const SEED_VERSION = 108;
+const SEED_VERSION = 109;
 // 历史：0.11.0 → 106（设定库绑定 + 从库同步，2026-12-06）：payload 实质变更 ——
                            //   · scripts/obsidian_integrate.py：merge_vault_into_setting（多库源 / 绝对路径备份 /
                            //     不写空 setting.json）+ merge_setting_from_vault(vault_data=)
@@ -620,6 +626,20 @@ const SEED_SKIP_DIRS = new Set([
   "__pycache__", ".git", ".venv", "venv", "node_modules", ".pytest_cache", ".mypy_cache",
 ]);
 const SEED_SKIP_FILE_RE = /\.(pyc|pyo|pyd)$|~$|\.swp$|^\.DS_Store$/i;
+
+// config/ 里藏着**本机私密文件**（用户点名 2026-12-30：本机模板/库目录这类
+// 路径发布时不能跟着走）。它们本来就 gitignored，但旧版打包把整个 ../config 塞进
+// payload/config，播种又整目录拷 —— 作者的本地库设置就随安装包发给了别人。
+// 这里再做一层兜底（package.json 侧负责不打包，这里负责不播种）：
+//   · *.local.yaml / *.local.yml（system.local / writeback.local）
+//   · project.yaml（每本书不同；新工作区用随包的 project.yaml.example 生成骨架）
+//   · license_ack.json（本机许可同意记录）
+//   · history/（配置备份）与 *.bak*（手改残留）
+const SEED_CONFIG_SKIP_RE = /(^|[\\/])(?:.*\.local\.ya?ml|project\.yaml|license_ack\.json|.*\.bak(?:$|[-.]))$|(?:^|[\\/])history(?:[\\/]|$)/i;
+
+function seedSkipConfig(name) {
+  return SEED_CONFIG_SKIP_RE.test(name);
+}
 
 function seedSkipDir(name) {
   return SEED_SKIP_DIRS.has(name);
@@ -1164,9 +1184,20 @@ function seedWorkspace() {
   const cfgSrc = path.join(payloadRoot, SEED_CONFIG_DIR);
   const cfgDst = path.join(ws, SEED_CONFIG_DIR);
   if (fs.existsSync(cfgSrc)) {
+    const copyConfigFile = (f) => {
+      if (seedSkipConfig(f)) return false;
+      const s = path.join(cfgSrc, f);
+      const t = path.join(cfgDst, f);
+      if (!fs.statSync(s).isFile()) return false;
+      fs.mkdirSync(cfgDst, { recursive: true });
+      fs.copyFileSync(s, t);
+      seededRels.push(path.join(SEED_CONFIG_DIR, f));
+      return true;
+    };
     if (!fs.existsSync(cfgDst)) {
-      fs.cpSync(cfgSrc, cfgDst, { recursive: true });
-      listFilesUnder(ws, cfgDst, seededRels);
+      for (const f of fs.readdirSync(cfgSrc)) {
+        if (copyConfigFile(f)) console.log(`[console] seedWorkspace: 播种配置 ${f}`);
+      }
     } else {
       // 逐文件补缺：**只在整个文件缺失时**才从 payload 复制。
       // ⚠️ 这只做到“文件粒度”，**不会**把新版本新增的 provider 并进用户已有的
@@ -1176,6 +1207,7 @@ function seedWorkspace() {
       // 贴进工作区那份；`python scripts/nfctl.py model-check <provider>` 可确认是否已到位。
       // .env 天然安全（它不在 payload 里）。
       for (const f of fs.readdirSync(cfgSrc)) {
+        if (seedSkipConfig(f)) continue;      // 本机私密 / 每书文件不播种（见上）
         const s = path.join(cfgSrc, f);
         const t = path.join(cfgDst, f);
         if (fs.statSync(s).isFile() && !fs.existsSync(t)) {
@@ -1183,6 +1215,25 @@ function seedWorkspace() {
           seededRels.push(path.join(SEED_CONFIG_DIR, f));
           console.log(`[console] seedWorkspace: 补充配置 ${f}`);
         }
+      }
+    }
+    // 新工作区 / 缺 project.yaml 的旧工作区：从随包的 project.yaml.example 生成骨架。
+    // 为什么不能再靠随包带作者的 project.yaml：那是每本书不同的用户文件（gitignored），
+    // 以前整个 ../config 打进 payload 等于把自己的书配置发给别人，干净安装起来还顶着
+    // 别人的书名。README 一直是“复制 example 再改”，现在播种按这个口径自动做。
+    const projDst = path.join(cfgDst, "project.yaml");
+    if (fs.existsSync(cfgDst) && !fs.existsSync(projDst)) {
+      const exSrc = path.join(cfgSrc, "project.yaml.example");
+      const exDst = path.join(cfgDst, "project.yaml.example");
+      try {
+        if (fs.existsSync(exDst)) fs.copyFileSync(exDst, projDst);
+        else if (fs.existsSync(exSrc)) fs.copyFileSync(exSrc, projDst);
+        if (fs.existsSync(projDst)) {
+          seededRels.push(path.join(SEED_CONFIG_DIR, "project.yaml"));
+          console.log("[console] seedWorkspace: 由 project.yaml.example 生成 project.yaml 骨架");
+        }
+      } catch (e) {
+        console.warn("[console] seedWorkspace: 生成 project.yaml 失败（不影响启动）:", e && e.message);
       }
     }
   }
