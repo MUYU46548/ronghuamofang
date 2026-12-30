@@ -215,6 +215,16 @@ def _collect_author(root):
                     negative.append(s)
         if len(negative) >= 10:
             break
+    # 改稿回执（P1-3）：作者删掉的句子也作为声纹负样本，形成学习回路
+    try:
+        from utils import rewrite_audit as _ra
+        for s in _ra.negative_for_voice(root, limit=10):
+            s = str(s or "").strip()
+            if 5 <= len(s) <= 200 and s not in seen:
+                seen.add(s)
+                negative.append(s)
+    except Exception:                                          # noqa: BLE001
+        pass
     return {"ok": True, "sentences": author_sents, "paragraphs": author_paras,
             "chapters": chapters, "negative": negative[:10], "error": ""}
 

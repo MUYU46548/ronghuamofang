@@ -84,6 +84,20 @@ def _author_voice_block():
         return ""
 
 
+def _rewrite_audit_block():
+    """上一版改稿回执（P1-3）：只读 data/review 回执，指下一版少犯什么。"""
+    try:
+        from utils import rewrite_audit as _ra
+        text = _ra.prompt_block(".")
+        if text:
+            print("[stage4] 注入改稿回读块（%d 字）" % len(text))
+        return text or ""
+    except Exception as e:                                     # noqa: BLE001
+        print("[stage4] WARN 改稿回读块注入失败（本章少带这块）：%s: %s"
+              % (type(e).__name__, str(e)[:120]))
+        return ""
+
+
 def _facts_block():
     """作者手写的事实依据（`materials/facts/`）。没有 → 空串。
 
@@ -1144,7 +1158,8 @@ def build_chapter_task(cfg, proj, n, outline_path, setting_path, rolling_path, p
                           + _writing_skills_block("write")
                           + _dialogue_ratio_block(cfg)
                           + _forbidden_block()
-                          + _author_voice_block()),
+                          + _author_voice_block()
+                          + _rewrite_audit_block()),
         "kb_context": kb_context,
         "citations_block": citations_block,
         "chapter_samples": chapter_samples_block,

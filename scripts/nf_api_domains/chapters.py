@@ -469,6 +469,20 @@ def handle_chapters_save(h, body):
         except Exception as _pe:                             # noqa: BLE001
             print("[provenance] WARN 作者手改来源记录失败：%s: %s"
                   % (type(_pe).__name__, str(_pe)[:160]))
+        # 改稿回执（P1-3）：作者手改后自动落“本轮改了什么/返工/下一版规则”。
+        # 只写 data/review/，不改正文、不阻断保存。
+        rewrite_receipt = None
+        try:
+            from utils import rewrite_audit as _rw_audit
+            _rr = _rw_audit.receipt_from_text(
+                api.ROOT, old_content, content,
+                source="作者手改正文", chapter=n,
+                name="第%d章 %s 手改" % (n, layer))
+            if _rr:
+                rewrite_receipt = _rr.get("path")
+        except Exception as _re:                             # noqa: BLE001
+            print("[rewrite-audit] WARN 手改回执未生成（保存已成功）：%s: %s"
+                  % (type(_re).__name__, str(_re)[:160]))
 
         tw = _target_words()
         words = _count_words(content)
@@ -492,6 +506,7 @@ def handle_chapters_save(h, body):
             "mtime_text": time.strftime("%Y-%m-%d %H:%M", time.localtime(st.st_mtime)),
             "target_words": tw,
             "warning": warn,
+            "rewrite_receipt": rewrite_receipt,
             "message": "已保存第 %d 章 %s 稿（%d 字）%s"
                        % (n, layer, words, ("；" + warn) if warn else ""),
         }

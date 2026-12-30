@@ -42,6 +42,26 @@ const headline = computed(() => {
     + " · 对白段 " + mb.dialogue_paragraphs + " → " + ma.dialogue_paragraphs;
 });
 
+const sentenceLine = computed(() => {
+  const sa = data.value?.sentence_audit;
+  if (!sa) return "";
+  const pct1 = (v) => ((Number(v) || 0) * 100).toFixed(1) + "%";
+  return "句级：旧句 " + sa.before_count + " → 新句 " + sa.after_count
+    + " · 逐字保留 " + pct1(sa.exact_ratio_after)
+    + " · 新句占比 " + pct1(sa.new_ratio_after)
+    + " · 0.8 宽松匹配 " + pct1(sa.matched_08_ratio_after)
+    + " · 合并 " + (sa.merged_count || 0)
+    + " / 拆分 " + (sa.split_count || 0)
+    + " / 移动 " + (sa.moved_count || 0)
+    + " · 6-gram 复读 " + ((data.value.metrics?.after?.top_6grams || []).length);
+});
+
+const sentenceAttributions = computed(() => {
+  const rows = data.value?.attributions_sentence || [];
+  return rows.filter((a) => !["新增句", "删除句", "合并", "拆分", "移动",
+    "移动改写", "整句删除"].includes(a.tag));
+});
+
 async function run() {
   const b = (before.value || "").trim();
   const a = (after.value || "").trim();
@@ -103,13 +123,16 @@ async function run() {
       <UiButton variant="primary" :disabled="busy" @click="run">
         {{ busy ? "比对中…" : "对比" }}
       </UiButton>
-      <span class="meta">只读工作区里的 .md / .txt；只比字面，不改任何文件</span>
+      <span class="meta">只读工作区里的 .md / .txt / .docx；只比字面，不改任何文件</span>
     </div>
 
     <div v-if="err" class="meta mt-3" style="color: var(--bad)">⚠ {{ err }}</div>
 
     <div v-if="data" class="mt-4 flex flex-col gap-4">
       <div class="text-[13px]">{{ headline }}</div>
+      <div v-if="sentenceLine" class="text-[13px]" style="color: var(--ink-mute)">
+        {{ sentenceLine }}
+      </div>
 
       <div class="flex flex-col gap-2">
         <span class="meta">三、为什么要重写（按归因计数）</span>
@@ -117,6 +140,17 @@ async function run() {
           <b>{{ a.tag }}</b> × {{ a.count }} <span class="meta">—— {{ a.fix }}</span>
         </div>
         <span v-if="!data.attributions" class="meta">没有可归因的改动。</span>
+      </div>
+
+      <div v-if="sentenceAttributions.length" class="flex flex-col gap-2">
+        <span class="meta">句级归因（合并/拆分/移动单列，不算纯删除）</span>
+        <div v-for="a in sentenceAttributions.slice(0, 8)" :key="'s-' + a.tag"
+             class="text-[13px]">
+          <b>{{ a.tag }}</b> × {{ a.count }}
+          <span v-if="a.examples && a.examples.length" class="meta">
+            —— 如：{{ a.examples[0] }}
+          </span>
+        </div>
       </div>
 
       <div class="flex flex-col gap-2">

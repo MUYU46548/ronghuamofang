@@ -4,6 +4,7 @@
 | 方法 | 路径 | 干什么 |
 |---|---|---|
 | GET | `/rewrite/audit?before=相对路径&after=相对路径[&name=]` | 对比两稿，给出“哪里/为什么/怎么重写” |
+| GET | `/rewrite/audit?series=相对路径[&name=]` | 过程稿目录：逐轮对比 + 回退识别 |
 
 两条硬边界（不是可选项）：
 
@@ -35,12 +36,23 @@ def _safe_path(api, raw):
 def handle_rewrite_audit(h):
     """`GET /rewrite/audit?before=...&after=...` —— 只看工作区内的稿。"""
     import nf_api as api
-    from utils.rewrite_audit import audit, read_source
+    from utils.rewrite_audit import audit, audit_series, read_source
 
     q = h._query()
     before_raw = (q.get("before") or [""])[0]
     after_raw = (q.get("after") or [""])[0]
+    series_raw = (q.get("series") or [""])[0]
     name = (q.get("name") or [""])[0]
+    if str(series_raw).strip():
+        sp = _safe_path(api, series_raw)
+        if sp is None or not sp.is_dir():
+            return 400, {"ok": False,
+                         "error": "series 必须是工作区内的过程稿目录（越界不读）"}
+        try:
+            data = audit_series(str(sp), name=str(name or ""))
+        except ValueError as exc:
+            return 400, {"ok": False, "error": str(exc)}
+        return 200, data
     if not str(before_raw).strip() or not str(after_raw).strip():
         return 400, {"ok": False, "error": "before 与 after 都要给（相对工作区的路径，文件或目录）"}
 

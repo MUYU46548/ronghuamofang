@@ -407,6 +407,7 @@ def import_docx(src, tier="raw", root=".", yes=False, single=False,
         ("%s|%s" % (res.get("snapshot_id") or "", time.time_ns())).encode()
     ).hexdigest()[:12]
     change_chapters = []
+    rewrite_receipts = []
     for i, ch in enumerate(chapters, 1):
         target = out_dir / ("%02d.md" % i)
         new_text = target.read_text(encoding="utf-8")
@@ -422,6 +423,18 @@ def import_docx(src, tier="raw", root=".", yes=False, single=False,
                 old_default=_pv.default_for_layer(old_layer) if old_layer else "")
         except Exception as e:                            # noqa: BLE001
             res["warnings"].append("第 %d 章来源标签记入失败：%s: %s"
+                                   % (i, type(e).__name__, str(e)[:100]))
+        # 改稿回执（P1-3）：外部 Word 修改导入后自动生成句级审计回执。
+        try:
+            from utils import rewrite_audit as _rw_audit
+            _rr = _rw_audit.receipt_from_text(
+                root, old_text, new_text,
+                source="外部 Word 导入", chapter=i,
+                name="第%d章 Word 导入" % i)
+            if _rr:
+                rewrite_receipts.append({"chapter": i, "path": _rr.get("path")})
+        except Exception as e:                            # noqa: BLE001
+            res["warnings"].append("第 %d 章改稿回执未生成：%s: %s"
                                    % (i, type(e).__name__, str(e)[:100]))
     log_payload = {
         "id": import_id, "at": time.strftime("%Y-%m-%d %H:%M:%S"),
@@ -442,6 +455,7 @@ def import_docx(src, tier="raw", root=".", yes=False, single=False,
                                     "counts": c["counts"]}
                                    for c in change_chapters]}
     res["changes_file"] = log_path.name
+    res["rewrite_receipts"] = rewrite_receipts
 
     # ---- 5. 对账 ----
     res["doctor"] = _doctor(root)

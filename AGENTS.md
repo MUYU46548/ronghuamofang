@@ -350,6 +350,24 @@ API：`GET /canon/ledger?chapter=N`（只读）；`POST /canon/ledger`、`POST /
 旧行为不变。CLI `nfctl author-voice [--build] [--check] [--chapter N] [--json]`；判据
 `tests/unit/test_author_voice.py`；手册 `console/src/help/08-writing-rules.md`。
 
+## 句子级改稿审计（P1-3，2026-12-30）
+
+`scripts/utils/rewrite_audit.py` 在段落级对账上新增句级对齐（`_align_sentences`：
+逐字保留 / 改写 / 新增 / 删除 / 合并 / 拆分 / 移动；句级相似用 4-gram 倒排候选 + SequenceMatcher，
+原文不一致不算逐字）。`audit()` 仍保留旧键（`changes` / `attributions` / `criteria`），
+新增 `sentence_audit`（counts + 逐句 `changes`。`metrics` 补段长中位/P90、单句成段、
+对白字符/段占比、6-gram 复读、重复句）、`chapter_stats`、`attributions_sentence`。
+`read_source` 支持 `.docx`（只读原件，推理走 `import_docx.extract_text`）；`audit_series(dir)`
+逐轮对比并识别“下一轮几乎整轮回退”（相似度 ≥0.99，`reverts`）。回执：
+`receipt_from_text` 写 `data/review/rewrite_receipts/` + `data/review/rewrite_latest.json`
+（`how_much / what / rework / next_rules / anchor_candidates / negative_sentences`），
+已挂钩 `POST /chapters/save`（响应带 `rewrite_receipt`）与 `import_docx`（`rewrite_receipts`）；
+`learning_digest` / `prompt_block` / `negative_for_voice` 给 stage4 `writing_rules`、
+`author_voice` 负样本、回归锚候选消费（只提示，不改正文/不自动写规则）。
+CLI `nfctl rewrite-audit --before ... --after ... [--series DIR] [--write-receipt]`；
+判据 `tests/unit/test_p1_3_rewrite_audit.py`（旧 `tests/unit/test_rewrite_audit.py` 保持通过）；
+面板 `console/src/RewriteAuditPanel.vue` 显示句级账与句级归因；手册 `console/src/help/02-judge.md`。
+
 ## 写作讨论问答（Q&A，2026-12-30 · 问卷 1230 已拍板）
 
 `scripts/utils/qa.py` 管数据层：书内 `data/qa/`（`decks/<id>.json` 题面 +

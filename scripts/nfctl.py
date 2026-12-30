@@ -2285,9 +2285,14 @@ def main(argv=None):
                            help="正文专名对账：哪些名字正文在用、设定/素材/口径里却没有")
     p_ent.add_argument("--chapter", type=int, default=None, help="只查第 N 章（默认全书）")
     p_ra = sub.add_parser("rewrite-audit", parents=[common],
-                          help="改稿前后对比：从你删/改/加了什么，反推写作判据（只读，不调模型）")
-    p_ra.add_argument("--before", required=True, help="改前：一个 .md/.txt 文件，或一个目录")
-    p_ra.add_argument("--after", required=True, help="改后：一个 .md/.txt 文件，或一个目录")
+                          help="改稿前后对比：从你删/改/加了什么，反推写作判据"
+                               "（只读，不调模型；支持 .docx 与过程稿序列）")
+    p_ra.add_argument("--before", help="改前：一个 .md/.txt/.docx 文件，或一个目录")
+    p_ra.add_argument("--after", help="改后：一个 .md/.txt/.docx 文件，或一个目录")
+    p_ra.add_argument("--series", default=None,
+                      help="过程稿目录：逐轮对比 + 识别“下一轮回退”")
+    p_ra.add_argument("--write-receipt", action="store_true",
+                      help="把这次对比写成回执（仅显式要求时写；手改/导入自动写）")
     p_ra.add_argument("--name", default="", help="这轮对比的名字（写进报告抬头）")
     sub.add_parser("doc-audit", parents=[common],
                    help="设定集 + 大纲体检：同名说法不一/空字段/只有名字/时间线乱序/大纲里的人地"
@@ -2640,6 +2645,25 @@ def main(argv=None):
         from utils.rewrite_audit import audit as _audit_rw
         from utils.rewrite_audit import read_source as _read_rw
         from utils.rewrite_audit import render as _render_rw
+        if args.series:
+            from utils.rewrite_audit import audit_series as _series_rw
+            from utils.rewrite_audit import render_series as _render_series
+            try:
+                data = _series_rw(args.series, name=args.name)
+            except (ValueError, OSError) as exc:
+                print(json.dumps({"ok": False, "error": str(exc)},
+                                 ensure_ascii=False)
+                      if as_json else "[rewrite-audit] 读不了：%s" % exc)
+                return 2
+            print(json.dumps(data, ensure_ascii=False, indent=2) if as_json
+                  else _render_series(data))
+            return 0 if data.get("ok") else 1
+        if not args.before or not args.after:
+            print(json.dumps({"ok": False,
+                              "error": "before 与 after 都要给（或给 --series）"},
+                             ensure_ascii=False)
+                  if as_json else "[rewrite-audit] before 与 after 都要给（或给 --series）")
+            return 2
         try:
             before_text, before_files = _read_rw(args.before)
             after_text, after_files = _read_rw(args.after)
@@ -2649,6 +2673,14 @@ def main(argv=None):
             return 2
         data = _audit_rw(before_text, after_text, name=args.name)
         data["files"] = {"before": before_files, "after": after_files}
+        if args.write_receipt:
+            try:
+                from utils.rewrite_audit import write_receipt as _write_rcp
+                _rp, _rc = _write_rcp(root, data, source="CLI rewrite-audit",
+                                      name=args.name)
+                data["receipt"] = str(_rp)
+            except Exception as exc:                           # noqa: BLE001
+                data["receipt_error"] = "%s: %s" % (type(exc).__name__, exc)
         print(json.dumps(data, ensure_ascii=False, indent=2) if as_json
               else _render_rw(data))
         return 0
