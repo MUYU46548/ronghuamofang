@@ -27,7 +27,9 @@
 判据刻意不认模板的具体样式表内容（字体/页面设置由 template_check.py 那套
 逐字比对负责）—— 本模块只管“能不能出一份不残缺、不错位的文件”。
 """
+import hashlib
 import re
+import time
 import zipfile
 from pathlib import Path
 
@@ -47,6 +49,60 @@ COMPLEX_PATTERNS = [
     (re.compile(r"^```", re.M), "代码块"),
 ]
 CHAPTER_NUM_RE = re.compile(r"^##\s*第\s*(\d+)\s*章", re.M)
+MD_STAR_RE = re.compile(r"\*")
+CHAPTER_END_RE = re.compile(
+    r"[（(]\s*(?:第\s*[0-9一二三四五六七八九十百千零两]+\s*章?\s*)?(?:完|终|结束)\s*[）)]"
+    r"|^\s*本?章?完\s*$", re.M)
+EMPTY_HEADING_RE = re.compile(r"^[ \t]*#{1,6}[ \t]*$", re.M)
+_CN_NUM = {"零": 0, "一": 1, "二": 2, "两": 2, "三": 3, "四": 4, "五": 5,
+           "六": 6, "七": 7, "八": 8, "九": 9}
+_NUM_QUOTE_RE = re.compile(r"([0-9]+|[一二三四五六七八九十两百零]+)\s*个?\s*字")
+_QUOTE_RE = re.compile(
+    r"[“\"\u300c\u300e《]([^”\"\u300d\u300f》\n]{1,40})[”\"\u300d\u300f》]")
+
+
+def _cn_int(s):
+    s = str(s or "").strip()
+    if not s:
+        return None
+    if s.isdigit():
+        return int(s)
+    if "十" in s:
+        left, right = s.split("十", 1)
+        tens = _CN_NUM.get(left, 1) if left else 1
+        ones = _CN_NUM.get(right, 0) if right else 0
+        return tens * 10 + ones
+    return _CN_NUM.get(s)
+
+
+def _plain_len(s):
+    """引文“几个字”的口径：去掉空白与常见标点后的字符数。"""
+    return len(re.sub(
+        r"[\s“”\"'\u300c\u300d\u300e\u300f《》〈〉，。！？；：、,.!?;:—…\-（）()\[\]【】]",
+                      "", str(s or "")))
+
+
+def _number_quote_issues(text):
+    """“四个字”与紧挨引文长度对不上 → 硬错（OB35 末校：四字五字）。"""
+    out = []
+    t = text or ""
+    for m in _NUM_QUOTE_RE.finditer(t):
+        n = _cn_int(m.group(1))
+        if not n:
+            continue
+        lo, hi = max(0, m.start() - 80), min(len(t), m.end() + 80)
+        qs = list(_QUOTE_RE.finditer(t, lo, hi))
+        if not qs:
+            continue
+        q = min(qs, key=lambda x: min(abs(x.start() - m.start()),
+                                      abs(x.end() - m.end())))
+        qn = _plain_len(q.group(1))
+        if qn and qn != n:
+            out.append("数字与引文不一致：说 %s 个字，引文“%s”是 %d 字"
+                       % (m.group(1), q.group(1)[:24], qn))
+            if len(out) >= 6:
+                break
+    return out
 
 
 def check_merged_md(md_text, expect_chapters=None):
@@ -168,6 +224,38 @@ def check_merged_md(md_text, expect_chapters=None):
     except Exception as _e:                                  # noqa: BLE001
         errors.append("标点密度/碎段检查没跑起来（%s: %s）—— 不当作通过"
                       % (type(_e).__name__, str(_e)[:120]))
+
+    # ---- Markdown / 章末残留 / 空标题 / 软换行 / 重复空段（OB35 P1-2，2026-12-30）----
+    if MD_STAR_RE.search(text):
+        errors.append("结构残留：正文含 markdown 星号 *（成稿应清零）")
+    _end = CHAPTER_END_RE.search(text)
+    if _end:
+        errors.append("章末残留：出现章末标记 %r（如“（第二章完）”，成稿应清零）"
+                      % _end.group(0).strip()[:20])
+    _empty_h = EMPTY_HEADING_RE.findall(text)
+    if _empty_h:
+        warnings.append("空标题：%d 个（按模板允许可保留，建议清理）" % len(_empty_h))
+    _lines = text.splitlines()
+    _soft = []
+    for _i in range(len(_lines) - 1):
+        _a, _b = _lines[_i].strip(), _lines[_i + 1].strip()
+        if not _a or not _b or _a.startswith("#") or _b.startswith("#"):
+            continue
+        if _a.endswith(("。", "！", "？", "…", "”", "’",
+                        "\u300d", "\u300f", '"', "'")):
+            continue
+        if _b.startswith(("。", "！", "？", "”", "’")):
+            continue
+        _soft.append(_a[-12:])
+    if _soft:
+        warnings.append("段内软换行：%d 处（如 …%s）" % (len(_soft), _soft[0]))
+    _blank_runs = len(re.findall(r"\n[ \t]*\n[ \t]*\n", text))
+    if _blank_runs:
+        warnings.append("重复空段：%d 处连续 3 个以上换行" % _blank_runs)
+
+    # ---- 数字与引文一致（OB35 末校：四个字 vs 引文五个字）----
+    for _nq in _number_quote_issues(text)[:4]:
+        errors.append(_nq)
 
     # ---- 复杂元素（md_to_docx 会降级为文本，不拦只报）----
     for pat, name in COMPLEX_PATTERNS:
@@ -358,4 +446,73 @@ def check_docx_output(docx_path, md_text=None):
         if want and got < want:
             errors.append(f"成品章标题数不足：docx {got} 个 Heading 1 < "
                           f"md {want} 个章标题（结构错位）")
+    # ---- 字体 / 标点严格体检（P1-2，2026-12-30）：和导出前闸门同一档 ----
+    # strict 判脏：混排 run 未拆、数字/字母被中文字体吃掉、标点仍会看错、残留半角引号，
+    # 任一出现都不出成品（OB35：strict exit 1 的成品不该放行）。
+    try:
+        from utils.docx_punct import normalize_docx_file as _nd, DEFAULT_LATIN_FONT
+        _rep = _nd(p, dry_run=True)
+        if _rep.check_dirty(strict=True):
+            if _rep.unsafe_runs:
+                errors.append("成品标点字体：%d 个标点 run 会看错（无 hint 且有效 ascii 非中文字体）"
+                              % _rep.unsafe_runs)
+            if _rep.latin_cjk_runs:
+                errors.append("成品数字/字母字体：%d 个 run 的 ascii 字体是中文（应为 %s）"
+                              % (_rep.latin_cjk_runs, DEFAULT_LATIN_FONT))
+            if _rep.changed_paragraphs:
+                errors.append("成品标点形态：%d 段会被改写（导出前应已归一）"
+                              % _rep.changed_paragraphs)
+            if _rep.residual:
+                errors.append("成品标点残留：" + "，".join(
+                    "%s %d" % (k, v) for k, v in sorted(_rep.residual.items())))
+            if _rep.runs_split:
+                errors.append("成品字体混排：%d 个混排 run 未拆（strict 不算干净）"
+                              % _rep.runs_split)
+    except Exception as e:                                    # noqa: BLE001
+        errors.append("成品字体/标点体检没跑起来（%s: %s）—— 不当作通过"
+                      % (type(e).__name__, str(e)[:120]))
     return errors, warnings
+
+
+def build_export_receipt(book_name, docx_path, md_text=None, errors=None,
+                         warnings=None, extra=None):
+    """导出口径回执（P1-2）：docx / md 哈希 + 闸门结果 + 明细。"""
+    p = Path(docx_path)
+    docx_bytes = p.read_bytes() if p.is_file() else b""
+    rec = {
+        "version": 1,
+        "at": time.strftime("%Y-%m-%d %H:%M:%S"),
+        "book": str(book_name or ""),
+        "docx": {"name": p.name, "bytes": len(docx_bytes),
+                 "sha256": hashlib.sha256(docx_bytes).hexdigest() if docx_bytes else ""},
+        "md": {"sha256": hashlib.sha256((md_text or "").encode("utf-8")).hexdigest()
+               if md_text is not None else ""},
+        "gate": {"ok": not list(errors or []),
+                 "errors": list(errors or []),
+                 "warnings": list(warnings or [])},
+        "pdf_pages": None,
+        "pdf_pages_note": "本轮导出未统计 PDF 页数（Word 路径不生成 PDF）",
+    }
+    if extra:
+        rec.update(extra)
+    return rec
+
+
+def write_export_receipt(root, receipt):
+    """把回执写到 `output/<书名>_导出回执.json`，并在 data/state/ 留最近一份。"""
+    from utils.file_io import write_text
+    import json
+    root = Path(root)
+    book = str(receipt.get("book") or "未命名").strip() or "未命名"
+    out_dir = root / "output"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    p = out_dir / ("%s_导出回执.json" % book)
+    text = json.dumps(receipt, ensure_ascii=False, indent=2) + "\n"
+    write_text(p, text)
+    try:
+        state = root / "data" / "state"
+        state.mkdir(parents=True, exist_ok=True)
+        write_text(state / "export_receipt.json", text)
+    except Exception:                                        # noqa: BLE001
+        pass
+    return p

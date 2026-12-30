@@ -327,75 +327,14 @@ API：`GET /canon/ledger?chapter=N`（只读）；`POST /canon/ledger`、`POST /
 检查，不改正文；锚点回退 / Word 导入 / 界面录入已接上（见后续刀）。详情见
 `docs/agents/anchor-guard.md`（本机）。
 
-## 逐句 provenance（P0-3 第二刀，2026-12-30）
+## P0-3 后续刀 + P1-2 导出闸门（2026-12-30）
 
-`scripts/utils/provenance.py` 管 `data/canon/provenance.json`：逐句来源账，key 是归一后句子
-（`utils/text_norm` + 去空白去尾标点）的 sha256；来源五类：作者原稿 / 作者改动 /
-作者确认(锁定) / 墨坊生成 / AI 改写（未记录的旧句按当前层推断：raw=墨坊生成，
-checked/refined=AI 改写）。**锁定句优先**：每次汇总从第 N 章裁定卡现算 `locked_quotes`
-（与 `anchor_guard` 同一把尺），命中即“作者确认(锁定)”，不靠账本记。
-写入挂钩只在作者动作后：`POST /chapters/save` 与手改段落记“作者改动”（只给新/改句，
-未动句保持原标签）；`POST /chapters/paragraph/apply` 记“AI 改写”。读口：
-`GET /canon/provenance?chapter=N`（只读，Agent 可读）与
-`python scripts/nfctl.py provenance [--chapter N] [--json]`；坏 JSON / 缺正文明确
-ok=False + error（退 1），不冒充全部未记录。账本备份落 `data/canon/history/`（留 10 份），
-不改正文、不调模型。判据 `tests/unit/test_provenance.py`。
-
-## 外部 Word 修改导入（P0-3 第五刀，2026-12-30）
-
-`scripts/import_docx.py` 在原有五段流程（读取→切分→预检→落位→对账）上补三件：
-① **占用检测**（`_busy_reasons`：检查 Word 占用文件 `~$...` 两种命名，并尝试可读写打开；
-占用 → `status=file_busy`、0 写入）；② **句级 diff**（`_sentence_changes` / `_chapter_change`：
-changed / added / removed 带前后句；`preview` 也返回 `changes_preview`，不落盘）；
-③ 落位成功写 `data/canon/imports/<imp-id>.json`（docx sha256、snapshot_id、逐章旧层/旧
-sha/新 sha/逐句变更、counts），并给新/改句写 `utils.provenance`（老章改句=作者改动，
-新章=作者原稿）。输入 docx 仍只读（前后 sha256 一致）、覆盖前 before-import 快照与
-`--preview/--yes/--overwrite` 确认红线不变。句切分跳过章标题行（不把“第1章 X”当句子）。
-判据 `tests/unit/test_import_docx_diff.py`（既有的 `tests/unit/test_import_docx.py` 不降级）。
-
-## 锚点动作 + 回退（P0-3 第三刀，2026-12-30）
-
-`scripts/utils/anchor_actions.py` 管 `data/canon/actions/`（动作回执 `<id>.json` + 改动前
-该层全文 `<id>.before.md`）。改正文必须走 `apply(anchor)`：输入 `chapter` + `quote` +
-`para_hash` + `new_text` + `reason`（`layer` 可选，默认 refined > checked > raw）。`quote`
-在该层必须只出现一次；`para_hash` 是包含 quote 的段落归一后 sha256（`paragraph_hash`
-同一实现）。写盘前：命中裁定卡 `locked_quotes`（与 `anchor_guard` 同一把尺）且无授权 →
-拒绝并写 `denied_locked` 回执；替换后除目标 quote 外逐字符不变；`anchor_guard.check_chapter`
-before/after 对比新增回归锚 issue → 拒绝并写回执。写盘用原子写 + 回读校验，回执记
-before/after sha。回退：`revert(action_id)` / `revert_batch(action_ids)` /
-`revert_round(round_id)`，要求当前正文 hash == 该动作 after_sha（后面还有动作就拒绝），
-回退后文件 sha256 == before 备份。成功后调 `provenance.record_change` 记“作者改动”。
-API：`POST /canon/anchor/apply`、`POST /canon/anchor/revert`（GUI 双因子 + 禁名单），
-只读 `GET /canon/anchor/actions?chapter=N`。命中锁定句时 `apply` 还接受 `auth_id`
-（下一节授权账），无效/缺授权仍 `denied_locked`；界面是后续刀。判据
-`tests/unit/test_anchor_actions.py`。
-
-## 锁定句授权留档（P0-3 第四刀，2026-12-30）
-
-`scripts/utils/lock_auth.py` 管 `data/canon/lock_authorizations.json`（每条：
-`chapter` / `locked_quote` / `replacement`（可空）/ `evidence` / `arbiter` /
-`authorized_by` / `reason` / `status` / `used_by_action`）。`authorize()` 校验
-`locked_quote` 必须是第 N 章裁定卡现算 `locked_quotes` 里的一句（归一后匹配），
-`evidence` / `arbiter` / `authorized_by` 缺一拒收不写盘。`anchor_actions.apply(...,
-auth_id=)` 命中锁定句时经 `lock_auth.check_authorization` 校验：必须
-`status=authorized`、同章、同锁定句、三要素完整，且若授权绑定了 replacement 则新文本一致；
-成功后授权标记 `used` + `used_by_action=<动作 id>`，同一授权不能再用于别处。
-`anchor_actions.revert` 成功回退该动作时把授权恢复为 `authorized`。API：
-`POST /canon/lock/authorize`（GUI 双因子 + 禁名单）、只读
-`GET /canon/lock/authorizations?chapter=N`。坏 JSON 显式报错；授权账备份落
-`data/canon/history/`（留 10 份）。判据 `tests/unit/test_lock_auth.py`。
-
-## 回归锚界面录入（P0-3 第六刀，2026-12-30）
-
-`utils/anchor_guard.py` 新增 `normalize_anchors` / `save_anchors`（校验 text/kind/scope/
-chapter，中文别名归一，缺项拒收不写盘；覆盖前备份 `data/canon/anchors.json` 到
-`data/canon/history/` 留 10 份）。API：`GET /canon/anchors`（只读，返回 anchors + active +
-`check_book` 结果）、`POST /canon/anchors`（GUI 双因子 + 禁名单；坏条目 400 不写盘）。
-界面挂在写作讨论页“写前裁定”弹层（`console/src/PreWritePanel.vue`）的“回归锚”分区：
-状态 pill（未启用 / 已启用·通过 / 已启用·未通过）、空态文案、逐行编辑原文/不许出现或
-必须出现/全书或指定章/章号/备注、增删与保存回执；只复用 `Ui*` 与既有 `pw-*` 皮肤。
-手册 `console/src/help/10-discuss.md` 同步。改前/改后截图 `docs/screens/anchors-ui/`；
-判据 `tests/unit/test_anchor_store.py`、`tests/e2e/e2e_prewrite_panel.py`。
+- **provenance**：`utils/provenance.py` 管 `data/canon/provenance.json`（归一后句子 sha256 → 作者原稿/作者改动/作者确认(锁定)/墨坊生成/AI 改写；锁定句现算优先）；`chapters.save` / 段落候选 apply 挂钩；读口 `GET /canon/provenance` + `nfctl provenance`；判据 `test_provenance.py`。
+- **锚点动作/回退**：`utils/anchor_actions.py`（quote+para_hash+reason 原子替换；锁定句/新增回归锚拒绝并写回执；`revert`/`revert_batch`/`revert_round` 要求 hash 对备份）；API `/canon/anchor/apply|revert` + 只读 `/canon/anchor/actions`；判据 `test_anchor_actions.py`。
+- **锁定句授权**：`utils/lock_auth.py` 管 `data/canon/lock_authorizations.json`（evidence + arbiter + authorized_by 缺一拒收；`apply(auth_id=)` 校验并标记 used，`revert` 恢复）；API `/canon/lock/authorize` + 只读 `/canon/lock/authorizations`；判据 `test_lock_auth.py`。
+- **外部 Word 导入**：`import_docx.py` 补占用检测（`~$…`/不可读写 → file_busy 零写入）、句级 diff（`changes_preview` 不落盘）、变更账 `data/canon/imports/<id>.json` 与来源标签（老章=作者改动，新章=作者原稿）；判据 `test_import_docx_diff.py`。
+- **回归锚界面录入**：`anchor_guard.save_anchors`（校验/备份旧版）；`GET/POST /canon/anchors`（写口 GUI 双因子 + 禁名单）；`PreWritePanel.vue` 的“回归锚”分区（状态 pill/空态/行编辑/保存回执）；手册 `10-discuss.md`；判据 `test_anchor_store.py` + `e2e_prewrite_panel.py`。
+- **导出闸门（P1-2）**：`export_check` 按 `docx_punct` strict 判脏（`latin_cjk_runs` 数字/字母拆回 TNR、混排 run、残留）；markdown 星号/章末标记错误，空标题/软换行/空段警告，数字与引文不一致错误；导出回执 `output/<书名>_导出回执.json` + `data/state/export_receipt.json`（docx/md sha256 + gate 结果）；判据 `test_export_p1_2.py`。
 
 ## 写作讨论问答（Q&A，2026-12-30 · 问卷 1230 已拍板）
 

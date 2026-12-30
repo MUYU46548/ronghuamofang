@@ -50,6 +50,9 @@ from utils.text_norm import CJK, normalize_chinese_punctuation_with_counts
 PUNCT_NEEDS_CJK = "\u2014\u2013\u2015\u201c\u201d\u2018\u2019\u2026\u00b7\u2020\u2021\u203b"
 #: 实在读不到样式声明时的兜底（模板正文是宋体）
 DEFAULT_CJK_FONT = "宋体"
+#: 数字 / 拉丁字母的兜底西文字体（OB35 末校实测：数字被显式设成宋体要改回 TNR）
+DEFAULT_LATIN_FONT = "Times New Roman"
+_LATIN_RE = re.compile(r"[A-Za-z0-9]")
 #: 汉字-汉字之间的单个 ASCII 连字符：可能是编号（`乙字七十三-零九`），
 #: 但 text_norm 的破折号规则会把它改成 `——`。只告警，不改规则（规则是唯一实现）。
 _SUSPECT_HYPHEN = re.compile("[%s]-[%s]" % (CJK, CJK))
@@ -87,6 +90,8 @@ class Report:
         self.counts = {}          # text_norm 的各类替换计数
         self.runs_fonted = 0      # 补了中文字体的 run 数
         self.runs_split = 0       # 被拆开的混排 run 数
+        self.runs_latin_split = 0 # 数字/字母被从中文字体 run 拆回西文字体的段数
+        self.latin_cjk_runs = 0   # 数字/字母 run 的有效 ascii 字体仍是中文
         self.unsafe_runs = 0      # “会看错”的标点 run 数（无 hint 且有效 ascii 非中文字体）
         self.warnings = []
         self.samples = []         # [(段号, 原文, 新文)]，给人眼复核用
@@ -101,7 +106,8 @@ class Report:
 
     def check_dirty(self, strict=False):
         """体检判脏：默认只看“会看错”与残留；--strict 再把混排可拆算脏。"""
-        if self.changed_paragraphs or self.unsafe_runs or self.residual:
+        if (self.changed_paragraphs or self.unsafe_runs or self.residual
+                or self.latin_cjk_runs):
             return True
         return bool(strict and self.runs_split)
 
@@ -130,6 +136,11 @@ class Report:
         # 交接报告第七节验收摘要要求出现的字样。
         lines.append("字体：%d 个 run 指定中文字体（补中文字体 %d 处），%d 个混排 run 拆开"
                      % (self.runs_fonted, self.runs_fonted, self.runs_split))
+        if self.latin_cjk_runs:
+            lines.append("数字/字母字体：%d 个 run 的 ascii 字体是中文（应改为西文字体 %s）"
+                         % (self.latin_cjk_runs, DEFAULT_LATIN_FONT))
+        if self.runs_latin_split:
+            lines.append("数字/字母拆回西文字体：%d 段" % self.runs_latin_split)
         if self.unsafe_runs:
             lines.append("会看错：%d 个标点 run 无 hint 且有效 ascii 非中文字体"
                          % self.unsafe_runs)
@@ -304,15 +315,11 @@ def set_run_cjk_font(run_el, font):
 _set_cjk_font = set_run_cjk_font
 
 
-def _punct_run_safe(run, p_el, ascii_map, default_sid, doc_default_ascii):
-    """含歧义标点的 run 是否“会看错”：hint=eastAsia 或有效 ascii 是中文字体。
-
-    “有效”= run 自己的 rFonts → 字符样式 → 段落样式 → 默认段落样式 → docDefaults。
-    """
+def effective_ascii_font(run, p_el, ascii_map, default_sid, doc_default_ascii):
+    """run 的有效 ascii 字体名：run 自己的 rFonts → 字符样式 → 段落样式 →
+    默认段落样式 → docDefaults。"""
     rpr = run.find(qn("w:rPr"))
     rf = rpr.find(qn("w:rFonts")) if rpr is not None else None
-    if rf is not None and rf.get(qn("w:hint")) == "eastAsia":
-        return True
     asc = None
     if rf is not None:
         asc = rf.get(qn("w:ascii")) or rf.get(qn("w:hAnsi"))
@@ -326,7 +333,136 @@ def _punct_run_safe(run, p_el, ascii_map, default_sid, doc_default_ascii):
         asc = (ascii_map or {}).get(default_sid)
     if not asc:
         asc = doc_default_ascii
-    return is_cjk_font(asc)
+    return asc
+
+
+def _punct_run_safe(run, p_el, ascii_map, default_sid, doc_default_ascii):
+    """含歧义标点的 run 是否“会看错”：hint=eastAsia 或有效 ascii 是中文字体。
+
+    “有效”= run 自己的 rFonts → 字符样式 → 段落样式 → 默认段落样式 → docDefaults。
+    """
+    rpr = run.find(qn("w:rPr"))
+    rf = rpr.find(qn("w:rFonts")) if rpr is not None else None
+    if rf is not None and rf.get(qn("w:hint")) == "eastAsia":
+        return True
+    return is_cjk_font(effective_ascii_font(
+        run, p_el, ascii_map, default_sid, doc_default_ascii))
+
+
+def write_latin_rfonts(rpr, font):
+    """把数字/字母 run 的 ascii / hAnsi 写回西文字体，去掉 eastAsia hint。
+
+    只动 ascii/hAnsi/hint —— eastAsia 槽位留给中文（同一 run 的汉字部分）。
+    返回是否真的改动（幂等判断靠它）。
+    """
+    if not font:
+        return False
+    rf = rpr.find(qn("w:rFonts"))
+    changed = False
+    if rf is None:
+        rf = OxmlElement("w:rFonts")
+        rpr.insert(0, rf)
+        changed = True
+    for attr in ("ascii", "hAnsi"):
+        if rf.get(qn("w:" + attr)) != font:
+            rf.set(qn("w:" + attr), font)
+            changed = True
+    if rf.get(qn("w:hint")) == "eastAsia":
+        del rf.attrib[qn("w:hint")]
+        changed = True
+    return changed
+
+
+def _segmentize_latin(text):
+    """按“数字/拉丁字母 vs 其他”切成 [(文本, 是否数字/字母), ...]。"""
+    segs, cur = [], ""
+    flag = bool(_LATIN_RE.match(text[0])) if text else False
+    for ch in text:
+        f = bool(_LATIN_RE.match(ch))
+        if f == flag:
+            cur += ch
+        else:
+            if cur:
+                segs.append((cur, flag))
+            cur, flag = ch, f
+    if cur:
+        segs.append((cur, flag))
+    return segs
+
+
+def _split_run_latin(run_el, segments, latin_font, report):
+    """把混着数字/字母与汉字的 run 拆开：数字/字母段走西文字体。"""
+    from copy import deepcopy
+    parent = run_el.getparent()
+    idx = parent.index(run_el)
+    made = []
+    for k, (text, is_latin) in enumerate(segments):
+        new = deepcopy(run_el)
+        for child in list(new):
+            if child.tag == qn("w:rPr"):
+                continue
+            if child.tag == qn("w:lastRenderedPageBreak") and k == 0:
+                continue
+            new.remove(child)
+        t = OxmlElement("w:t")
+        t.text = text
+        t.set(_XML_SPACE, "preserve")
+        new.append(t)
+        if is_latin:
+            rpr = new.find(qn("w:rPr"))
+            if rpr is None:
+                rpr = OxmlElement("w:rPr")
+                new.insert(0, rpr)
+            write_latin_rfonts(rpr, latin_font)
+        made.append(new)
+    for k, el in enumerate(made):
+        parent.insert(idx + k, el)
+    parent.remove(run_el)
+    report.runs_latin_split += 1
+    report.changed = True
+
+
+def fix_runs_latin_font(p_el, latin_font, ascii_map, default_sid,
+                        doc_default_ascii, report, do_fix=True):
+    """检测/修复数字/字母被中文字体吃掉的问题（OB35 末校 3 段 4 处）。"""
+    safe_tags = {qn("w:rPr"), qn("w:t"), qn("w:lastRenderedPageBreak")}
+    for run in list(p_el.iter(qn("w:r"))):
+        # 含域代码（fldChar/instrText）的 run 不能拆 —— 拆了会把目录域拆没。
+        if any(child.tag not in safe_tags for child in run):
+            continue
+        ts = run.findall(qn("w:t"))
+        if not ts:
+            continue
+        txt = "".join(t.text or "" for t in ts)
+        if not _LATIN_RE.search(txt):
+            continue
+        asc = effective_ascii_font(run, p_el, ascii_map, default_sid,
+                                   doc_default_ascii)
+        if not is_cjk_font(asc):
+            continue
+        report.latin_cjk_runs += 1
+        if not do_fix:
+            continue
+        if len(ts) == 1:
+            segs = _segmentize_latin(txt)
+            if len(segs) == 1 and segs[0][1]:
+                rpr = run.find(qn("w:rPr"))
+                if rpr is None:
+                    rpr = OxmlElement("w:rPr")
+                    run.insert(0, rpr)
+                if write_latin_rfonts(rpr, latin_font):
+                    report.changed = True
+                continue
+            if len(segs) > 1:
+                _split_run_latin(run, segs, latin_font, report)
+                continue
+        # 多个 w:t / 兜底：不拆结构，至少把 ascii 写回西文字体
+        rpr = run.find(qn("w:rPr"))
+        if rpr is None:
+            rpr = OxmlElement("w:rPr")
+            run.insert(0, rpr)
+        if write_latin_rfonts(rpr, latin_font):
+            report.changed = True
 
 
 def _segmentize(text):
@@ -541,6 +677,13 @@ def normalize_document(doc, font=None, report=None, fix_font=True):
             fix_runs_font(p_el, doc, font_map, fallback, report, override=font,
                           ascii_map=ascii_map, default_sid=default_sid,
                           doc_default_ascii=doc_ascii_default)
+        para_sid = _sid(p_el, "w:pPr", "w:pStyle")
+        latin = (ascii_map.get(para_sid) or ascii_map.get(default_sid)
+                 or doc_ascii_default or DEFAULT_LATIN_FONT)
+        if is_cjk_font(latin):
+            latin = DEFAULT_LATIN_FONT
+        fix_runs_latin_font(p_el, latin, ascii_map, default_sid,
+                            doc_ascii_default, report, do_fix=fix_font)
 
     # 残留体检（清洗后仍不该出现的字符）
     rest = "\n".join(p.text for p in doc.paragraphs)

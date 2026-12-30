@@ -675,6 +675,7 @@ def run_stage(cfg, proj, progress, db, cost, client=None, task_dir=None, run_id=
 
     # ---- 逐章核对（F22，2026-11-03）：导出件与源"差异 = 0"要有报告 ----
     # 结构数对（章标题数、占位符）不等于正文对：缺段 / 串章 / 截断都能结构过关。
+    _src_rep = None
     try:
         from utils.export_check import check_export_matches_source
         _ch_src = {}
@@ -689,6 +690,7 @@ def run_stage(cfg, proj, progress, db, cost, client=None, task_dir=None, run_id=
                 if _k not in _ch_src:       # refined 优先，逐层回退
                     _ch_src[_k] = read_text(_p)
         _rep = check_export_matches_source(book_docx, _ch_src)
+        _src_rep = _rep
         try:
             import json as _json
             _rp = Path("data/state/export_check.json")
@@ -707,6 +709,23 @@ def run_stage(cfg, proj, progress, db, cost, client=None, task_dir=None, run_id=
                                export_mismatch=[it["n"] for it in _rep["mismatched"]][:20])
     except Exception as _e:                                  # noqa: BLE001
         print(f"[stage7] 逐章核对跳过（{type(_e).__name__}: {_e}）")
+
+    # ---- 导出回执（P1-2，2026-12-30）：docx/md 哈希 + 闸门结果 + 明细 ----
+    try:
+        from utils.export_check import build_export_receipt, write_export_receipt
+        _rc = build_export_receipt(
+            book_name, book_docx, md_text=md_text, errors=[],
+            warnings=list(md_warns + tmpl_warns + out_warns),
+            extra={"chapters": n, "source_match": _src_rep})
+        _rcp = write_export_receipt(".", _rc)
+        try:
+            progress.set_stage(7, "running", export_receipt={
+                "path": str(_rcp), "sha256": _rc["docx"]["sha256"]})
+        except Exception:                                    # noqa: BLE001
+            pass
+        print(f"[stage7] 导出回执：{_rcp}（sha256 {_rc['docx']['sha256'][:16]}…）")
+    except Exception as _e:                                  # noqa: BLE001
+        print(f"[stage7] 导出回执写入失败（不影响成品）：{_e}")
 
     progress.mark_stage_done(7)
     print(f"[stage7] 完成：{n} 章 → {book_docx}")

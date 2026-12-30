@@ -199,14 +199,16 @@ def handle_export_word(h, body):
         from utils.config_io import load_config_yaml
         from utils.project_config import get_project_config
         from utils.export_check import (check_merged_md, check_template,
-                                        check_docx_output)
+                                        check_docx_output,
+                                        build_export_receipt,
+                                        write_export_receipt)
 
         proj = get_project_config() or {}
         book = proj.get("book", {})
         book_name = (body.get("book_name") or book.get("name") or "").strip() or "未命名"
         author = book.get("author", "") or ""
-        page_break = bool(((load_config_yaml(str(api.ROOT / "config" / "system.yaml"))
-                            or {}).get("chapter") or {}).get("page_break", True))
+        sys_cfg = load_config_yaml(str(api.ROOT / "config" / "system.yaml")) or {}
+        page_break = bool((sys_cfg.get("chapter") or {}).get("page_break", True))
         # 与 stage7.run_stage 共用同一个解析（含“未配置→出厂保底模板”与
         # “配置了但文件缺失→报错停下”两条口径，不能在两个入口各写一份）
         template_path, tmpl_src = s7.resolve_template(book, root=api.ROOT)
@@ -265,6 +267,10 @@ def handle_export_word(h, body):
 
         # dotx→docx 转换缓存目录钉到项目根（stage7 里是 CWD 相对路径，API 进程 CWD 不一定是项目根）
         s7.TEMPLATE_CACHE = api.ROOT / "data" / "tmp" / "template_cache"
+        from utils import punct_fix as _pf
+        pf_opts = _pf.load_config(sys_cfg)
+        if pf_opts["enabled"] and pf_opts.get("extra_literal"):
+            md_text, _lit = _pf.apply_literal(md_text, pf_opts["extra_literal"])
         docx_path = out_dir / f"{book_name}_完整版.docx"
         watermark_text = (book.get("watermark_text") or "").strip()
         s7.md_to_docx(md_text, docx_path, book_title=book_name,
@@ -272,6 +278,20 @@ def handle_export_word(h, body):
                       page_break=page_break, watermark_text=watermark_text)
         if not docx_path.exists() or docx_path.stat().st_size == 0:
             return 500, {"ok": False, "error": "docx 未生成或为空"}
+        # 成品标点字体修复（与 stage7 同一实现；不另写规则）
+        if pf_opts["enabled"]:
+            _res = _pf.fix_docx(docx_path, pf_opts)
+            if not _res["ok"]:
+                print("[export/word] 标点修复未执行：%s" % _res["error"])
+            else:
+                _blocked, _why = _pf.should_block(_res["report"], pf_opts)
+                if _blocked:
+                    try:
+                        docx_path.unlink()
+                    except Exception:                        # noqa: BLE001
+                        pass
+                    return 400, {"ok": False,
+                                 "error": f"成品标点未通过（{_why}）—— 残次成品已删除"}
 
         # ---- 导出后校验（成品层）：不过就删文件 ----
         out_errs, out_warns = check_docx_output(docx_path, md_text=md_text)
@@ -286,8 +306,15 @@ def handle_export_word(h, body):
             return 400, {"ok": False,
                          "error": f"成品校验未通过（{len(out_errs)} 项）—— 残次品已删除：{_named}",
                          "details": out_errs}
+        _rc = build_export_receipt(
+            book_name, docx_path, md_text=md_text, errors=[],
+            warnings=list(md_warns + tmpl_warns + out_warns),
+            extra={"chapters": n})
+        _rcp = write_export_receipt(api.ROOT, _rc)
         return 200, {"ok": True, "message": f"已导出 {n} 章 → {docx_path}",
-                     "path": str(docx_path), "chapters": n}
+                     "path": str(docx_path), "chapters": n,
+                     "receipt": str(_rcp),
+                     "sha256": _rc["docx"]["sha256"]}
     except FileNotFoundError as e:                          # 章节目录不存在/为空 = 业务结果
         return 400, {"ok": False, "error": str(e)}
     except Exception as e:                                  # noqa: BLE001
