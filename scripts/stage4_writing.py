@@ -65,6 +65,25 @@ def _forbidden_block():
         return ""
 
 
+def _author_voice_block():
+    """作者声纹（P1-1）：从本书作者已确认文本现算并注入；无样本返回空串。
+
+    放在 `writing_rules` 里而不是新占位符：不改 `prompts/**` 前缀缓存。
+    每次构造任务都重新收（作者改过的句子下一次自然回流），失败只打印不炸本章。
+    """
+    try:
+        from utils import author_voice as _av
+        text = _av.block(".")
+        if text:
+            print("[stage4] 注入作者声纹（%d 字，含凡例 %d 段）"
+                  % (len(text), text.count("凡例 ")))
+        return text or ""
+    except Exception as e:                                     # noqa: BLE001
+        print("[stage4] WARN 作者声纹注入失败（本章少带这块）：%s: %s"
+              % (type(e).__name__, str(e)[:120]))
+        return ""
+
+
 def _facts_block():
     """作者手写的事实依据（`materials/facts/`）。没有 → 空串。
 
@@ -1124,7 +1143,8 @@ def build_chapter_task(cfg, proj, n, outline_path, setting_path, rolling_path, p
                           + _facts_block()
                           + _writing_skills_block("write")
                           + _dialogue_ratio_block(cfg)
-                          + _forbidden_block()),
+                          + _forbidden_block()
+                          + _author_voice_block()),
         "kb_context": kb_context,
         "citations_block": citations_block,
         "chapter_samples": chapter_samples_block,
@@ -2556,7 +2576,23 @@ def run_stage(cfg, proj, progress, db, cost, client=None, task_dir=None, run_id=
         # ⚠️ True 不能在这里 return（2026-11-04 修）：_partial_or_done 只在
         # partial 分支里写 progress，True 分支什么都不写 —— 提前 return 会让
         # 阶段状态永远停在 running（界面上像卡死），而正文其实已经写完。
-    progress.set_stage(4, "done")
+    _voice_meta = None
+    try:
+        from utils import author_voice as _av
+        _rep = _av.report_book(".")
+        if _rep.get("active"):
+            _vp = _av.write_drift_report(".", _rep)
+            _voice_meta = {"path": str(_vp), "over_count": _rep.get("over_count")}
+            print("[stage4] 作者声纹漂移报告：%s（超基线章 %d）"
+                  % (_vp, _rep.get("over_count") or 0))
+        else:
+            print("[stage4] 作者声纹漂移报告未写：%s"
+                  % (_rep.get("reason") or _rep.get("error") or "未生效"))
+    except Exception as e:                                     # noqa: BLE001
+        print("[stage4] WARN 作者声纹漂移报告失败（不影响正文）：%s: %s"
+              % (type(e).__name__, str(e)[:120]))
+    progress.set_stage(4, "done", **({"author_voice_drift": _voice_meta}
+                                     if _voice_meta else {}))
     return True, f"stage4 完成（{total} 章）"
 
 

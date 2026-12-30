@@ -2316,6 +2316,15 @@ def main(argv=None):
                                  "读不出时退 1，不冒充全部未记录")
     p_prov.add_argument("--chapter", type=int, default=None,
                         help="只查第 N 章（不给=全书）")
+    p_av = sub.add_parser("author-voice", parents=[common],
+                          help="作者声纹（P1-1）：--build 从作者已确认文本重建；"
+                               "--check 看逐章基线漂移；默认只看当前画像")
+    p_av.add_argument("--build", action="store_true",
+                      help="重建 data/style/author_voice.json")
+    p_av.add_argument("--check", action="store_true",
+                      help="生成后漂移报告（只报不改正文）")
+    p_av.add_argument("--chapter", type=int, default=None,
+                      help="只检查第 N 章（不给=全书）")
     p_rel = sub.add_parser("release-check", parents=[common],
                            help="发版前必跑：质量门 + 全量测试 + MCP 真机握手 + e2e 视觉验收 + 产物核验")
     p_rel.add_argument("--skip-e2e", action="store_true",
@@ -2700,6 +2709,71 @@ def main(argv=None):
             print(json.dumps(data, ensure_ascii=False, indent=2))
         else:
             print(_prov.render(data))
+        return 0 if data.get("ok") else 1
+
+    if args.cmd == "author-voice":
+        # 作者声纹（P1-1，2026-12-30）：读口 / 重建 / 漂移；零 token，不改正文。
+        from utils import author_voice as _av
+        _prof = _av.load(str(root))
+        if args.build:
+            _prof = _av.build_and_save(str(root))
+        if args.check:
+            if args.chapter:
+                from utils import anchor_guard as _ag
+                _text, _layer = _ag.chapter_text(root, args.chapter)
+                data = _av.analyze_drift(str(root), _text, chapter=args.chapter,
+                                         profile=_prof)
+                data["layer"] = _layer
+            else:
+                data = _av.report_book(str(root))
+        elif args.build or args.chapter:
+            data = _av.analyze_drift(str(root), "", chapter=args.chapter,
+                                     profile=_prof) if args.chapter else _prof
+        else:
+            data = _prof
+        if as_json:
+            print(json.dumps(data, ensure_ascii=False, indent=2))
+        elif args.check:
+            if not data.get("active"):
+                print("作者声纹漂移：未生效 —— " + str(
+                    data.get("reason") or data.get("error") or "无作者已确认文本"))
+            elif args.chapter:
+                print("作者声纹漂移：第 %s 章（%s）" % (data.get("chapter"),
+                                                     data.get("layer") or "?"))
+                for d in data.get("drift") or []:
+                    print("  %s %s：基线 %.3f → 本文 %.3f（%+.0f%%）%s"
+                          % ("超" if d.get("over") else "  ", d.get("label"),
+                             d.get("baseline") or 0, d.get("actual") or 0,
+                             float(d.get("rel") or 0) * 100,
+                             " ←" if d.get("over") else ""))
+                if data.get("template_6grams"):
+                    print("  6-gram 复读：" + "、".join(
+                        "%s×%d" % (x["gram"], x["count"])
+                        for x in data["template_6grams"][:5]))
+                if data.get("cautious_over"):
+                    print("  慎用词超基线：" + "、".join(
+                        "%s×%d" % (x["word"], x["count"])
+                        for x in data["cautious_over"][:5]))
+                if (data.get("ai_voice") or {}).get("suspect"):
+                    print("  AI 腔基线：疑似 —— " + str(
+                        (data["ai_voice"] or {}).get("verdict") or ""))
+            else:
+                print("作者声纹漂移：超基线章 %d / 共 %d 章"
+                      % (data.get("over_count") or 0, len(data.get("chapters") or [])))
+                for ch in data.get("chapters") or []:
+                    flags = []
+                    if ch.get("over"):
+                        flags.append("维度:" + ",".join(ch["over"]))
+                    if ch.get("template_6grams"):
+                        flags.append("6gram×%d" % len(ch["template_6grams"]))
+                    if ch.get("cautious_over"):
+                        flags.append("慎用词×%d" % len(ch["cautious_over"]))
+                    if ch.get("ai_voice_suspect"):
+                        flags.append("ai_voice疑似")
+                    print("  第 %s 章 %s" % (ch.get("chapter"),
+                                          "；".join(flags) or "无超基线项"))
+        else:
+            print(_av.render(_prof))
         return 0 if data.get("ok") else 1
 
     if args.cmd == "reconcile":

@@ -336,6 +336,20 @@ API：`GET /canon/ledger?chapter=N`（只读）；`POST /canon/ledger`、`POST /
 - **回归锚界面录入**：`anchor_guard.save_anchors`（校验/备份旧版）；`GET/POST /canon/anchors`（写口 GUI 双因子 + 禁名单）；`PreWritePanel.vue` 的“回归锚”分区（状态 pill/空态/行编辑/保存回执）；手册 `10-discuss.md`；判据 `test_anchor_store.py` + `e2e_prewrite_panel.py`。
 - **导出闸门（P1-2）**：`export_check` 按 `docx_punct` strict 判脏（`latin_cjk_runs` 数字/字母拆回 TNR、混排 run、残留）；markdown 星号/章末标记错误，空标题/软换行/空段警告，数字与引文不一致错误；导出回执 `output/<书名>_导出回执.json` + `data/state/export_receipt.json`（docx/md sha256 + gate 结果）；判据 `test_export_p1_2.py`。
 
+## 作者声纹画像（P1-1，2026-12-30）
+
+`scripts/utils/author_voice.py` 管 `data/style/author_voice.json`（随书归档：`switch_book.ITEMS` 含 `style`）。
+从 `utils.provenance` 中**作者已确认**的句子（作者原稿 / 作者改动 / 锁定）现算声纹：句长 / 段长 /
+对白占比 / 单句成段 / 段首主语重复 / 对白标签率、高频 3/6-gram、慎用词每千字、静态 AI 腔基线；
+抽 2–3 段原文凡例，positive 作者句 / negative 被换掉的机器句（负样本只提醒不作范文）。
+无作者文本 → `active=false` + 原因，不编造。`block(root)` 在 `stage4_writing.build_chapter_task`
+拼进 `writing_rules`（不改 `prompts/**` 前缀）；`analyze_drift` 只报 `baseline/actual/rel/over`、
+6-gram 复读（>3 次且非作者常用）与慎用词超基线；`report_book` / `write_drift_report` 在 stage4
+结束写 `data/style/voice_drift.json`（progress 记 `author_voice_drift`）。`utils/ai_voice.scan_text(text, profile=None)`
+新增可选基线模式：超出作者每千字 1.5 倍且多 ≥1 次才算一类，同一作者文本自比不触发；不给 profile
+旧行为不变。CLI `nfctl author-voice [--build] [--check] [--chapter N] [--json]`；判据
+`tests/unit/test_author_voice.py`；手册 `console/src/help/08-writing-rules.md`。
+
 ## 写作讨论问答（Q&A，2026-12-30 · 问卷 1230 已拍板）
 
 `scripts/utils/qa.py` 管数据层：书内 `data/qa/`（`decks/<id>.json` 题面 +

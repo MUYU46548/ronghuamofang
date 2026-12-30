@@ -54,9 +54,12 @@ FEATURES = [
 
 # 段末金句：短句 + 抽象名词。单独一条规则（需要看段落边界，不是整篇正则）。
 APHORISM = re.compile(r"(人生|命运|生活|成长|勇气|孤独|时间|意义|真相|自由|爱|"
-                      r"世界|选择|告别|开始|结束)")
+                       r"世界|选择|告别|开始|结束)")
 SENT_SPLIT = re.compile(r"[。！？!?…]+")
 MAX_APHORISM_LEN = 24
+#: 作者声纹基线会盯的慎用词（与 author_voice 同一份清单）
+WATCH_WORDS = ("然后", "是因为", "某种", "不是", "而是", "沉默", "仿佛",
+               "似乎", "微微", "淡淡", "缓缓", "突然", "终于")
 
 # —— 篇章层：密度型指标（2026-11-28，用作者真实改稿实测校准）——
 #
@@ -267,8 +270,122 @@ def scan_unreadable(text):
             for code, items in found.items() if items]
 
 
-def scan_text(text):
-    """扫一段正文。返回命中清单与“疑似”结论（只有报告，不含改写建议的正文）。"""
+def _profile_active(profile):
+    return bool(isinstance(profile, dict) and profile.get("active")
+                and profile.get("ok", True) and profile.get("metrics"))
+
+
+def _cjk_text(text):
+    return re.sub(r"[^\u4e00-\u9fff]", "", text or "")
+
+
+def _profile_hits(text, profile, base_hits, chars):
+    """按本书作者基线判超出：只报“比作者平时还多”的部分。
+
+    ## 为什么不是拿固定阈值判作者
+
+    作者自己就常用“微微”“淡淡”，静态阈值会把作者原稿也判成 AI 腔。
+    基线给的是**每千字频率**，所以同一段作者原文自比不会超线；
+    生成的文本超基线 1.5 倍且至少多 1 次才算一类命中。
+    """
+    m = profile.get("metrics") or {}
+    per = m.get("static_features_per_k") or {}
+    hits = []
+    for h in base_hits:
+        b = float(per.get(h["code"]) or 0)
+        exp = b * chars / 1000.0
+        c = int(h.get("count") or 0)
+        if c > exp * 1.5 and c - exp >= 1:
+            hits.append(dict(h, baseline_per_k=round(b, 2),
+                             expected=round(exp, 2), over=True))
+    # 慎用词超过基线
+    cb = m.get("cautious_per_k") or {}
+    caut = []
+    for w in WATCH_WORDS:
+        b = float(cb.get(w) or 0)
+        a = text.count(w) / max(chars, 1) * 1000.0
+        if a > 0 and a > max(b * 2, b + 1.0):
+            caut.append({
+                "word": w, "count": text.count(w),
+                "baseline_per_k": round(b, 2), "actual_per_k": round(a, 2),
+            })
+    if caut:
+        hits.append({
+            "code": "cautious_word", "label": "慎用词超出作者基线",
+            "count": len(caut),
+            "samples": ["%s×%d（基线 %.1f/千字，本文 %.1f/千字）"
+                        % (x["word"], x["count"], x["baseline_per_k"],
+                           x["actual_per_k"]) for x in caut[:5]],
+            "hint": "这些词作者平时用得少，不是禁用；超基线只提示回看，不自动替换",
+            "over": True, "detail": caut,
+        })
+    # 6-gram 复读：>3 次且不是作者自己反复用的那几条
+    cjk = _cjk_text(text)
+    counts = {}
+    for i in range(max(0, len(cjk) - 5)):
+        g = cjk[i:i + 6]
+        counts[g] = counts.get(g, 0) + 1
+    allowed = {x["gram"] for x in (m.get("top_6grams") or [])}
+    tmpl = [(g, c) for g, c in counts.items() if c > 3 and g not in allowed]
+    tmpl.sort(key=lambda x: -x[1])
+    if tmpl:
+        hits.append({
+            "code": "repeat_6gram", "label": "六字复读",
+            "count": len(tmpl),
+            "samples": ["%s×%d" % (g, c) for g, c in tmpl[:5]],
+            "hint": "同一 6-gram 在一篇里出现 >3 次（作者自己常用词已在基线里放过）；"
+                    "读一遍看是不是模板句重复",
+            "over": True,
+        })
+    # 段首主语重复率超过作者基线
+    paras = _paragraphs(text)
+    openings = [_cjk_text(p)[:2] for p in paras if len(_cjk_text(p)) >= 2]
+    rate = (sum(1 for i in range(1, len(openings))
+                if openings[i] == openings[i - 1]) / max(len(openings) - 1, 1)
+            if len(openings) > 1 else 0.0)
+    brate = float(m.get("para_opening_repeat_rate") or 0)
+    if len(openings) > 1 and rate >= 0.3 and rate > max(brate + 0.15, brate * 1.5):
+        from collections import Counter
+        top = Counter(openings).most_common(5)
+        hits.append({
+            "code": "same_subject_opening", "label": "段首主语重复",
+            "count": len(openings),
+            "samples": ["%s×%d" % (t, c) for t, c in top],
+            "hint": "相邻段首反复用同一主语开头（本文 %.0f%%，作者基线 %.0f%%）；"
+                    "不判定对错，只提示换个起笔" % (rate * 100, brate * 100),
+            "over": True, "rate": round(rate, 2), "baseline_rate": brate,
+        })
+    # 密度：按作者基线，无基线时沿用固定阈值
+    density = scan_density(text)
+    if density.get("applicable") and "_colon_per_kchar" in per:
+        bc = float(per.get("_colon_per_kchar") or 0)
+        bd = float(per.get("_digits_per_300") or 0)
+        flags = []
+        if bc > 0 or density["colon_per_kchar"] > 1.0:
+            if density["colon_per_kchar"] > max(bc * 2, bc + 1.0):
+                flags.append({
+                    "code": "high_colon", "label": "冒号密度超出作者基线",
+                    "detail": "每千字 %.1f 个冒号（作者基线 %.1f）—— "
+                              "作者平时不用冒号解释，超额只提示回看"
+                              % (density["colon_per_kchar"], bc),
+                })
+        if density["digits_per_300"] > max(bd * 2, bd + 2.0):
+            flags.append({
+                "code": "high_digits", "label": "数字密度超出作者基线",
+                "detail": "每 300 字 %.1f 处阿拉伯数字（作者基线 %.1f）"
+                          % (density["digits_per_300"], bd),
+            })
+        density = dict(density, flags=flags,
+                       baseline={"colon_per_kchar": bc, "digits_per_300": bd})
+    return hits, density
+
+
+def scan_text(text, profile=None):
+    """扫一段正文。返回命中清单与“疑似”结论（只有报告，不含改写建议的正文）。
+
+    `profile`：`utils.author_voice` 的作者声纹画像。给了且 `active` → 按**本书作者
+    基线**判超额（同一段作者原文自比不会超线）；不给 → 旧静态行为完全不变。
+    """
     text = text or ""
     hits = []
     for f in FEATURES:
@@ -290,13 +407,21 @@ def scan_text(text):
         hits.append({"code": "aphorism_ending", "label": "段末金句",
                      "count": len(aph), "samples": aph[:5],
                      "hint": "每段都收在一个道理上；让画面自己停住，不必总结"})
+    profile_mode = _profile_active(profile)
+    if profile_mode:
+        chars = len(_cjk_text(text))
+        prof_hits, prof_density = _profile_hits(text, profile, hits, chars)
+        hits = prof_hits
+        density_override = prof_density
+    else:
+        density_override = None
     kinds = len([h for h in hits if h["count"]])
     unreadable = scan_unreadable(text)
     # 篇章层密度（2026-11-28）：与上面五类**分开报**，不进 suspect 判定线。
     # 原因：那是"整篇的说话习惯"，不是"某句话像 AI"，混进同一个数字会让人
     # 不知道该改文风还是改句子（与 unreadable 分开算同一条纪律）。
-    density = scan_density(text)
-    return {
+    density = density_override if density_override is not None else scan_density(text)
+    out = {
         "ok": True,
         # chars 只数汉字 —— 与 density / human_edit_rate 同一口径。
         # 原来用 len(text)（含标点空白），同一份稿子两个工具会报出不同字数。
@@ -312,6 +437,16 @@ def scan_text(text):
                     if kinds >= THRESHOLDS["suspect_feature_count"]
                     else "未达到“疑似”线（命中 %d 类）" % kinds),
     }
+    if profile_mode:
+        out["profile_mode"] = True
+        out["profile_built_at"] = profile.get("built_at")
+        out["profile_signature"] = profile.get("signature")
+        if kinds >= THRESHOLDS["suspect_feature_count"]:
+            out["verdict"] = ("超出本书作者基线：命中 %d 类超额特征"
+                              "（这是证据，不是结论）" % kinds)
+        else:
+            out["verdict"] = "按本书作者基线：未超线（命中 %d 类）" % kinds
+    return out
 
 
 def scan_file(path):
