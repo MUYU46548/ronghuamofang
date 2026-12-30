@@ -555,6 +555,25 @@ def run_stage(cfg, proj, progress, db, cost, client=None, task_dir=None, run_id=
     expect = int((proj or {}).get("book", {}).get("chapters", 0) or 0) or None
     md_text = read_text(book_md)
     md_errs, md_warns = check_merged_md(md_text, expect_chapters=expect)
+    # ---- 回归锚 / 作者原句锁定（P0-3 第一刀，2026-12-30）：只读，不过关不出文件 ----
+    # 与 quality_checklist、/export/word 共用 utils.anchor_guard 这一把尺。
+    try:
+        from utils import anchor_guard as _anchor
+        _ar = _anchor.check_book(Path("."))
+        if _ar.get("active"):
+            if _ar.get("ok"):
+                print("[stage7] " + _anchor.summary(_ar))
+            else:
+                _its = _ar.get("issues") or []
+                for _it in _its[:8]:
+                    md_errs.append("回归锚/原句锁定：" + str(_it.get("detail") or ""))
+                if len(_its) > 8:
+                    md_errs.append("回归锚/原句锁定：另有 %d 项（见 nfctl anchors）" % (len(_its) - 8))
+        else:
+            print("[stage7] " + _anchor.summary(_ar))
+    except Exception as _e:                                    # noqa: BLE001
+        md_errs.append("回归锚/原句锁定检查没跑起来（%s: %s）—— 不当作通过"
+                       % (type(_e).__name__, str(_e)[:120]))
     tmpl_errs, tmpl_warns = ([], [])
     if template_path is not None:
         tmpl_errs, tmpl_warns = check_template(template_path)

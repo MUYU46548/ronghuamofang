@@ -305,6 +305,37 @@ def main():
         else:
             print(f"\n第{ch}章: [PASS]")
 
+    # ---- 回归锚 / 作者原句锁定（P0-3 第一刀，2026-12-30）：只读，不过关退 1 ----
+    # 与 stage7 / /export/word 共用 utils.anchor_guard；未配置 = 未生效（不是通过）。
+    try:
+        from utils import anchor_guard as _anchor
+        if args.chapter:
+            _ar = _anchor.check_chapter(ROOT, args.chapter)
+        else:
+            _ar = _anchor.check_book(ROOT)
+        if not _ar.get("active"):
+            print("\n[quality] " + _anchor.summary(_ar))
+            _ar_issues = []
+        elif _ar.get("ok"):
+            print("\n[quality] " + _anchor.summary(_ar))
+            _ar_issues = []
+        else:
+            _ar_issues = list(_ar.get("issues") or [])
+            all_pass = False
+            print("\n[quality] 回归锚 / 作者原句锁定未通过（%d 项）：" % len(_ar_issues))
+            for it in _ar_issues:
+                print("  - %s" % (it.get("detail") or ""))
+                issue_map.append({
+                    "chapter": it.get("chapter") if it.get("chapter") is not None else "book",
+                    "issues": ["回归锚/原句锁定：" + str(it.get("detail") or "")],
+                })
+    except Exception as e:                                      # noqa: BLE001
+        all_pass = False
+        print("\n[quality] 回归锚 / 作者原句锁定检查没跑起来（%s: %s）—— 不当作通过"
+              % (type(e).__name__, str(e)[:120]))
+        issue_map.append({"chapter": "book",
+                          "issues": ["回归锚/原句锁定检查没跑起来"]})
+
     # 逐章问题落盘（2026-11-19）：给 `utils/ask.collect_quality_questions` 读，
     # 让"清单没过"在界面"要你定的事"里变成可作答的问题（重写/按现状收/先放着）。
     # 只写 data/review/ 下的报告文件，不改判定、不碰稿子；写不进去也不影响验收结论。

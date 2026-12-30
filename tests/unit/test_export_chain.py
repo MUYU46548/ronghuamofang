@@ -25,6 +25,7 @@
 用法：python tests/unit/test_export_chain.py
 """
 import io
+import json
 import os
 import random
 import re
@@ -328,11 +329,68 @@ def case_factory_fallback():
           (str(p_bad), src_bad))
 
 
+def case_anchor_guard_blocks_export():
+    print("\n【7】回归锚 / 作者原句锁定（P0-3 第一刀）：导出前硬拦（stage7 + GUI 导出路）")
+    import nf_api as api_mod
+    import nf_api_domains.post_misc as post_misc
+    from utils import project_config as pc
+    tmp = build_workspace(total=2)
+    origin = os.getcwd()
+    orig_py = pc.PROJECT_YAML
+    try:
+        (tmp / "data" / "canon").mkdir(parents=True, exist_ok=True)
+        # 1) 回归锚复现：全书不许出现“旧词”，第 2 章又带回来了
+        (tmp / "data" / "canon" / "anchors.json").write_text(
+            json.dumps({"anchors": [{"text": "旧词", "kind": "must_not_exist",
+                                     "scope": "book"}]}, ensure_ascii=False),
+            encoding="utf-8")
+        (tmp / "data/chapters/raw/02.md").write_text(
+            "## 第2章 测试章\n\n旧词又回来了，" + _gen_body(2400, 9) + "\n",
+            encoding="utf-8")
+        ok, msg, _ = run_stage7(tmp)
+        docx = tmp / "output" / "导出链测试书_完整版.docx"
+        check("stage7：回归锚复现 → 判失败且点名回归锚",
+              ok is False and "回归锚" in msg, msg)
+        check("stage7：回归锚复现 → 不出文件", not docx.exists())
+        # 2) 作者原句锁定：裁定卡锁了“作者才写得出的原句”，正文里没有
+        (tmp / "data" / "canon" / "anchors.json").unlink()
+        (tmp / "data" / "canon" / "cards").mkdir(parents=True, exist_ok=True)
+        (tmp / "data" / "canon" / "cards" / "01.json").write_text(
+            json.dumps({"chapter": 1, "time_anchor": "2025-11",
+                        "locked_quotes": ["作者才写得出的原句"]}, ensure_ascii=False),
+            encoding="utf-8")
+        ok2, msg2, _ = run_stage7(tmp)
+        check("stage7：锁定原句缺失 → 判失败且点名原句",
+              ok2 is False and "原句" in msg2, msg2)
+        check("stage7：锁定原句缺失 → 不出文件", not docx.exists())
+        # 3) GUI 导出路（/export/word）被同一把尺拦
+        pc.PROJECT_YAML = tmp / "config" / "project.yaml"
+        api_mod._set_root(tmp)
+        os.chdir(tmp)
+        status, payload = post_misc.handle_export_word(None, {})
+        check("GUI 导出路：锁定原句缺失 → 400 且点名",
+              status == 400 and "原句" in str(payload.get("error", "")),
+              (status, str(payload.get("error", ""))[:120]))
+        # 4) 补上原句 → 恢复导出（不误伤正常稿）
+        (tmp / "data/chapters/raw/01.md").write_text(
+            "## 第1章 测试章\n\n作者才写得出的原句在这里，" + _gen_body(2400, 8) + "\n",
+            encoding="utf-8")
+        status2, payload2 = post_misc.handle_export_word(None, {})
+        check("GUI 导出路：补上原句 → 200 正常导出",
+              status2 == 200 and docx.exists(), (status2, str(payload2)[:120]))
+    finally:
+        pc.PROJECT_YAML = orig_py
+        api_mod._set_root(ROOT)
+        os.chdir(origin)
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def main():
     t0 = time.time()
     for fn in (case_units, case_three_good_exports,
                case_bad_data_blocked, case_post_check_deletes,
-               case_api_path_guarded, case_factory_fallback):
+               case_api_path_guarded, case_factory_fallback,
+               case_anchor_guard_blocks_export):
         fn()
     print("\n==== 结果: PASS %d / FAIL %d （%.1fs）===="
           % (len(PASS), len(FAIL), time.time() - t0))

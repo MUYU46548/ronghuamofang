@@ -2273,6 +2273,11 @@ def main(argv=None):
     p_punct.add_argument("--no-font", action="store_true", help="只洗形态，不碰字体")
     p_punct.add_argument("--show-changes", action="store_true",
                          help="打印改写样例（最多 12 段）")
+    p_anchor = sub.add_parser("anchors", parents=[common],
+                              help="回归锚 / 作者原句锁定（P0-3 第一刀）：只读；"
+                                   "有 issue 退出码 1，未配置明说未生效")
+    p_anchor.add_argument("--chapter", type=int, default=None,
+                          help="只查第 N 章（不给=全书）")
     p_rel = sub.add_parser("release-check", parents=[common],
                            help="发版前必跑：质量门 + 全量测试 + MCP 真机握手 + e2e 视觉验收 + 产物核验")
     p_rel.add_argument("--skip-e2e", action="store_true",
@@ -2629,6 +2634,24 @@ def main(argv=None):
         if args.show_changes:
             _argv.append("--show-changes")
         return _docx_punct_main(_argv)
+
+    if args.cmd == "anchors":
+        # 回归锚 / 作者原句锁定（P0-3 第一刀，2026-12-30）：与导出前闸 / 收尾闸
+        # 共用 utils.anchor_guard 这一把尺；只读，不写盘。
+        from utils import anchor_guard as _anchor
+        data = (_anchor.check_chapter(root, args.chapter)
+                if args.chapter else _anchor.check_book(root))
+        if as_json:
+            print(json.dumps(data, ensure_ascii=False, indent=2))
+        else:
+            print(_anchor.summary(data))
+            for it in data.get("issues") or []:
+                print("  ✗ [%s] %s" % (it.get("code") or "", it.get("detail") or ""))
+            for w in data.get("warnings") or []:
+                print("  ⚠ " + str(w))
+        if not data.get("active"):
+            return 0          # 未生效：不算红，但上面已明说“不是通过”
+        return 0 if data.get("ok") else 1
 
     if args.cmd == "reconcile":
         from utils.index_reconcile import reconcile

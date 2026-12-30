@@ -305,6 +305,19 @@ rejected）与 `data/canon/cards/NN.json`（每章裁定卡：`time_anchor` 必�
 不同值（`facts` 与本章 `key_values` 对账）、枪长 >2.6m、步幅 >2m → `_fail` 拒发该章
 （不调模型）。只读：不改正文、不从正文抽事实、无界面录入；详情见 `docs/agents/fact-ledger.md`（本机）。
 
+## 回归锚 + 作者原句锁定（P0-3 第一刀，2026-12-30）
+
+`scripts/utils/anchor_guard.py` 管两份工作区数据：`data/canon/anchors.json`（`anchors[]`：
+`{text, kind: must_exist|must_not_exist, scope: book|chapter, chapter?, note?}`，也认顶层
+`must_exist` / `must_not_exist` 列表）与 `data/canon/cards/NN.json` 已有的 `locked_quotes`
+（作者原句锁定，`inherit: true` 继承原句、**时间锚不继承**）。**两份都没有 = 未生效**（打印
+“未生效（不是通过）”，不拦旧工作区）；启用后：锚复现（`must_not_exist` 出现）或丢失
+（`must_exist` 找不到）、锁定原句被改 → issue（坏 JSON / 缺正文也报，不当作通过）。
+接入：`stage7.run_stage` 与 `/export/word` 导出前硬拦；`quality_checklist.py` 收尾闸退 1；
+只读 CLI `python scripts/nfctl.py anchors [--chapter N] [--json]`（issue 退 1）。只做确定性
+检查，不改正文；逐句 provenance / 锚点回退 / Word 导入 / 界面录入是后续刀。详情见
+`docs/agents/anchor-guard.md`（本机）。
+
 ## 成书提炼（把写完的书变成正典，2026-10-27 集成自 SP-1024）
 
 素材卡 → 设定集走阶段 1；**已经写完的一本书 → 正典四表**走成书提炼。
