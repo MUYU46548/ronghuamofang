@@ -413,6 +413,11 @@ function getWorkspaceSource() {
 //   · scripts/utils/fact_ledger.py / anchor_guard.py / qa.py：写前裁定卡、回归锚、问答
 //   · scripts/nf_api_domains/canon_ledger.py + PreWritePanel.vue / WritebackPanel.vue
 //   · console/src/help/18-writeback.md 等内置手册同步
+// 2026-12-30（0.13.0）→ 110：payload 实质变更（OB35 后续缺口 P0-3 / P1-1 / P1-2 / P1-3 / P2-1 / P2-2）：
+//   · scripts/utils：provenance / anchor_actions / lock_auth / author_voice / rewrite_audit（句级）/
+//     canonical_doc / action_receipt / structure_warning / reader_stop / docx_punct 严格字体
+//   · scripts：stage4 注入声纹与改稿回读、structure_warning 章前闸；stage7/post_misc 导出严格闸门 + 回执
+//   · console/src：PreWritePanel 回归锚、RewriteAuditPanel 句级账、派生回执/结构预警文案与内置手册同步
 // 2026-12-30（0.12.1）→ 109：payload 实质变更（发布卫生修复）：
 //   · scripts/nfctl.py：打包核验新增 payload_config_leaks —— gitignored 的本机配置
 //     （*.local.yaml / project.yaml / license_ack.json / history/）混进安装包一律 FAIL
@@ -423,7 +428,7 @@ function getWorkspaceSource() {
 //   · scripts/utils/app_probe.py（新）：按环境根动态探测 DSH 落点
 //   · scripts/utils/dsh_client.py：resolve_dsh_bin 不再只查 LOCALAPPDATA
 //   · scripts/nf_api_domains/dsh_diag.py：_dsh_asar_candidates 走 app_probe
-const SEED_VERSION = 109;
+const SEED_VERSION = 110;
 // 历史：0.11.0 → 106（设定库绑定 + 从库同步，2026-12-06）：payload 实质变更 ——
                            //   · scripts/obsidian_integrate.py：merge_vault_into_setting（多库源 / 绝对路径备份 /
                            //     不写空 setting.json）+ merge_setting_from_vault(vault_data=)
