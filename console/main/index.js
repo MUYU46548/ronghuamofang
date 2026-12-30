@@ -407,11 +407,17 @@ function getWorkspaceSource() {
 //     现给测试子进程本轮专用 TMPDIR/TEMP/TMP，跑完整棵删除（69 个文件一行未改）；
 //     ② `nfctl test --pattern` 不再崩 —— render_test_results 假定 errors 元素都是 dict，
 //     窄跑路径会塞字符串，实测 AttributeError 让"只跑某个用例"完全不可用。
+// 2026-12-30（0.12.0）→ 108：payload 实质变更：
+//   · scripts/utils/setting_writeback.py：成品回写模板忠实性（frontmatter 块列表固定行 +
+//     YAML 合法性硬检 + 引用块防嵌套）
+//   · scripts/utils/fact_ledger.py / anchor_guard.py / qa.py：写前裁定卡、回归锚、问答
+//   · scripts/nf_api_domains/canon_ledger.py + PreWritePanel.vue / WritebackPanel.vue
+//   · console/src/help/18-writeback.md 等内置手册同步
 // 2026-12-23（卡 9997f63c）→ 107：payload 实质变更：
 //   · scripts/utils/app_probe.py（新）：按环境根动态探测 DSH 落点
 //   · scripts/utils/dsh_client.py：resolve_dsh_bin 不再只查 LOCALAPPDATA
 //   · scripts/nf_api_domains/dsh_diag.py：_dsh_asar_candidates 走 app_probe
-const SEED_VERSION = 107;
+const SEED_VERSION = 108;
 // 历史：0.11.0 → 106（设定库绑定 + 从库同步，2026-12-06）：payload 实质变更 ——
                            //   · scripts/obsidian_integrate.py：merge_vault_into_setting（多库源 / 绝对路径备份 /
                            //     不写空 setting.json）+ merge_setting_from_vault(vault_data=)
