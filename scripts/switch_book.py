@@ -53,7 +53,11 @@ ITEMS = ["progress.json", "setting", "outline", "chapters", "summaries",
          "critique", "rejects", "discuss",
          # 写作讨论问答（2026-12-30，问卷 1230 D2=A）：书内答卷随书走；
          # 跨书总则 data/preferences/ **不在** ITEMS 里（换书不搬，跨书常驻）。
-         "qa"]
+         "qa",
+         # 写前问询台规格书（2026-12-30，卡 a488391e）：`briefing.py:42` 自述
+         # “书内数据，随书归档”，但 ITEMS 漏了它 —— 换书后旧书的规格书留在
+         # 工作区，会串到新书。补进 ITEMS，随书走。
+         "spec"]
 
 # 书档级内容（在项目根下，不在 data/ 里）：换书就该跟着走。
 # 2026-10-01 之前只归档 data/ 的 8 项 → **换书会丢配置与素材卡**

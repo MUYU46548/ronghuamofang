@@ -76,6 +76,12 @@ def build_root(prefix="nf_sb_"):
     (root / "output" / "测试书_完整版.docx").write_text("fake docx", encoding="utf-8")
     (root / "data" / "setting").mkdir(parents=True)
     (root / "data" / "setting" / "setting.json").write_text("{}", encoding="utf-8")
+    # 写前问询台规格书（2026-12-30，卡 a488391e）：`briefing.py` 自述它是书内数据，
+    # 换书就该跟着走；漏了它，换书后旧书的规格书留在工作区会串到新书。
+    (root / "data" / "spec").mkdir(parents=True)
+    (root / "data" / "spec" / "spec.json").write_text(
+        json.dumps({"brain": {"premise": "测试书的规格书"}}, ensure_ascii=False),
+        encoding="utf-8")
     (root / "data" / "progress.json").write_text(
         json.dumps({"project": "测试书"}, ensure_ascii=False), encoding="utf-8")
     return root
@@ -184,6 +190,8 @@ def main():
               and (dest / "output" / "测试书_完整版.docx").exists())
         check("书档内出现 data 产物（setting/ 与 progress.json）",
               (dest / "setting").is_dir() and (dest / "progress.json").exists())
+        check("书档内出现 data/spec（写前问询台规格书随书走）",
+              (dest / "spec" / "spec.json").exists())
         meta = {}
         try:
             meta = json.loads((dest / "_meta.json").read_text(encoding="utf-8"))
@@ -216,6 +224,8 @@ def main():
               not (root / "output").exists())
         check("工作区 data/ 产物已清空（progress.json 不在）",
               not (root / "data" / "progress.json").exists())
+        check("工作区不再有 data/spec（旧书规格书不残留）",
+              not (root / "data" / "spec" / "spec.json").exists())
 
         # ---------------- 3. 恢复 ----------------
         print("\n【3】恢复：书档级内容回到工作区")
@@ -228,6 +238,10 @@ def main():
         check("materials/ 已恢复（素材文件在位）",
               (root / "materials" / "raw" / "素材.md").exists())
         check("data/progress.json 已恢复", (root / "data" / "progress.json").exists())
+        check("data/spec/spec.json 已恢复（规格书跟书回来）",
+              (root / "data" / "spec" / "spec.json").exists()
+              and "测试书的规格书" in (root / "data" / "spec" / "spec.json").read_text(
+                  encoding="utf-8"))
         check("output/ 已恢复（成品回到工作区）",
               (root / "output" / "测试书_完整版.docx").exists())
         check("恢复后 config/system.yaml 未被弄丢",
