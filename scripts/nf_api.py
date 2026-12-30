@@ -3372,6 +3372,9 @@ class Handler(BaseHTTPRequestHandler):
         elif p == "/canon/lock/authorizations":
             # 锁定句授权账（P0-3 第四刀）：只读；?chapter=N
             self._send(*_dom(dom_canon_ledger.handle_canon_lock_authorizations(self)))
+        elif p == "/canon/anchors":
+            # 回归锚清单（P0-3 第六刀界面录入）：只读
+            self._send(*_dom(dom_canon_ledger.handle_canon_anchors(self)))
         elif p == "/vault/plan":
             # 存量库盘点（只读）：资料 / 元文件 / 重复 / 同名冲突。不写任何文件。
             self._send(*_dom(dom_vault_tools.handle_vault_plan(self)))
@@ -4671,6 +4674,9 @@ class Handler(BaseHTTPRequestHandler):
             elif p == "/canon/lock/authorize":
                 # 锁定句授权登记（P0-3 第四刀）：证据+裁判源+作者点头（GUI 双因子 + 禁名单）
                 self._send(*_dom(dom_canon_ledger.handle_canon_lock_authorize(self, body)))
+            elif p == "/canon/anchors":
+                # 回归锚界面录入（P0-3 第六刀）：作者动作（GUI 双因子 + 禁名单）
+                self._send(*_dom(dom_canon_ledger.handle_canon_anchors_save(self, body)))
             elif p == "/vault/candidates":
                 # 存量资料 → 候选词条（2026-12-05）。**只列不写**，Agent 也可调。
                 self._send(*_dom(dom_vault_tools.handle_vault_candidates(self, body)))

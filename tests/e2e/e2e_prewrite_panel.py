@@ -98,6 +98,11 @@ def build_root():
         "chapter:\n  target_words: [4000, 7200]\n", encoding="utf-8")
     (root / "config" / "system.local.yaml").write_text("vault_path: ''\n", encoding="utf-8")
     (root / "data" / "state").mkdir(parents=True)
+    (root / "data" / "chapters" / "refined").mkdir(parents=True)
+    (root / "data" / "chapters" / "refined" / "01.md").write_text(
+        "## 第1章\n\n踩镲声在走廊里响起。\n", encoding="utf-8")
+    (root / "data" / "chapters" / "refined" / "02.md").write_text(
+        "## 第2章\n\n2026年5月，车窗外的雨还没停。\n", encoding="utf-8")
     (root / "materials" / "raw").mkdir(parents=True)
     dc = root / "data" / "discuss" / "book"
     dc.mkdir(parents=True)
@@ -229,6 +234,56 @@ def main():
             check("空书有裁定卡空提示",
                   page.locator("[data-f='pw-card-empty']").count() == 1)
             shoot(page, "dialog_empty")
+
+            # ---------- ②b 回归锚界面录入 ----------
+            page.locator("[data-f='pw-anchors']").scroll_into_view_if_needed()
+            page.wait_for_timeout(250)
+            check("回归锚分区存在（未启用状态，不冒充通过）",
+                  page.locator("[data-f='pw-anchors']").count() == 1
+                  and "未启用" in page.locator("[data-f='pw-anchor-status']").inner_text()
+                  and page.locator("[data-f='pw-anchor-empty']").count() == 1,
+                  page.locator("[data-f='pw-anchor-status']").inner_text())
+            check("回归锚空态有文案（还没有条目）",
+                  page.locator("[data-f='pw-anchor-empty']").count() == 1
+                  and "还没有回归锚条目"
+                  in page.locator("[data-f='pw-anchor-empty']").inner_text())
+            page.locator("[data-f='pw-add-anchor']").click()
+            ar0 = page.locator("[data-f='pw-anchor-row']").nth(0)
+            ar0.locator("[data-f='pw-anchor-text']").fill("后颈的监控术式")
+            ar0.locator("[data-f='pw-anchor-kind']").select_option("must_not_exist")
+            ar0.locator("[data-f='pw-anchor-scope']").select_option("book")
+            ar0.locator("[data-f='pw-anchor-note']").fill("统一前颈")
+            page.locator("[data-f='pw-add-anchor']").click()
+            ar1 = page.locator("[data-f='pw-anchor-row']").nth(1)
+            ar1.locator("[data-f='pw-anchor-text']").fill("2026年5月")
+            ar1.locator("[data-f='pw-anchor-kind']").select_option("must_exist")
+            ar1.locator("[data-f='pw-anchor-scope']").select_option("chapter")
+            check("选指定章后出现章号输入",
+                  ar1.locator("[data-f='pw-anchor-chapter']").count() == 1)
+            ar1.locator("[data-f='pw-anchor-chapter']").fill("2")
+            ar1.locator("[data-f='pw-anchor-note']").fill("第二章时间锚")
+            page.locator("[data-f='pw-save-anchors']").click()
+            page.wait_for_timeout(1200)
+            amsg = page.locator("[data-f='pw-ok']").inner_text() if page.locator("[data-f='pw-ok']").count() else ""
+            check("保存回归锚成功（有回执）", "已保存" in amsg, amsg[:160])
+            anch_p = tmp / "data" / "canon" / "anchors.json"
+            check("anchors.json 真落盘", anch_p.is_file(), str(anch_p))
+            adata = json.loads(anch_p.read_text(encoding="utf-8")) if anch_p.is_file() else {}
+            aa = adata.get("anchors") or []
+            check("落盘 2 条且 kind/scope/chapter 规范",
+                  len(aa) == 2
+                  and aa[0].get("text") == "后颈的监控术式"
+                  and aa[0].get("kind") == "must_not_exist" and aa[0].get("scope") == "book"
+                  and aa[1].get("text") == "2026年5月"
+                  and aa[1].get("kind") == "must_exist"
+                  and aa[1].get("scope") == "chapter" and aa[1].get("chapter") == 2, aa)
+            check("保存后状态变“已启用 · 通过”",
+                  "已启用 · 通过" in page.locator("[data-f='pw-anchor-status']").inner_text()
+                  and page.locator("[data-f='pw-anchor-pass']").count() == 1,
+                  page.locator("[data-f='pw-anchor-status']").inner_text())
+            page.locator("[data-f='pw-anchors']").scroll_into_view_if_needed()
+            page.wait_for_timeout(250)
+            shoot(page, "dialog_anchors_saved")
 
             # ---------- ③ 缺时间锚不能保存 ----------
             page.locator("[data-f='pw-save-card']").click()

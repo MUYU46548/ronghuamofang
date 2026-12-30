@@ -48,10 +48,11 @@
 `anchors.json` 不存在 **且** 没有任何裁定卡带 `locked_quotes` → `active=False, ok=True`。
 调用方必须照 `summary()` 的话说“未生效（不是通过）”，不许当通过。
 
-## 只读
+## 只读检查 + 一个录入写口
 
-本模块不改任何正文、不写任何文件、不调模型、不新增依赖。这是 P0-3 的第一刀：
-只做**确定性检查**；逐句 provenance、锚点动作/回退、外部 Word 修改导入、界面录入留待后续刀。
+检查路径不改任何正文、不写任何文件、不调模型、不新增依赖。`save_anchors()` 是界面录入
+的写口（只在 `POST /canon/anchors` GUI 双因子 + 禁名单后调用），只写
+`data/canon/anchors.json`（覆盖前备份到 `data/canon/history/`）。
 
 判据见 `tests/unit/test_anchor_guard.py`。
 """
@@ -59,12 +60,16 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
+import time
 from pathlib import Path
 
 from utils.file_io import read_text
 from utils import fact_ledger
 
 ANCHORS_REL = Path("data") / "canon" / "anchors.json"
+HISTORY_REL = Path("data") / "canon" / "history"
+MAX_HISTORY = 10
 CHAPTER_LAYERS = ("refined", "checked", "raw")
 
 KIND_MUST_EXIST = "must_exist"
@@ -84,6 +89,7 @@ _KIND_ALIASES = {
 _SCOPE_ALIASES = {
     "book": "book", "整书": "book", "整本书": "book", "全书": "book",
     "chapter": "chapter", "章": "chapter", "本章": "chapter", "章节": "chapter",
+    "指定章": "chapter", "指定章节": "chapter",
 }
 
 
@@ -129,6 +135,96 @@ def _has_locked_quotes(root):
         if isinstance(data, dict) and data.get("locked_quotes"):
             return True
     return False
+
+
+def normalize_anchors(raw):
+    """把界面提交的锚条目规整为 `anchors[]`；返回 `(items, errors)`（不写盘）。"""
+    if isinstance(raw, dict):
+        raw = raw.get("anchors")
+    if not isinstance(raw, list):
+        return [], ["anchors 必须是列表"]
+    items, errors, seen = [], [], set()
+    for i, it in enumerate(raw):
+        where = "anchors[%d]" % i
+        if not isinstance(it, dict):
+            errors.append("%s 不是对象" % where)
+            continue
+        text = str(it.get("text") or it.get("quote") or "").strip()
+        if not text:
+            errors.append("%s 缺 text（要守的原句不能空）" % where)
+            continue
+        kind_raw = str(it.get("kind") or it.get("type") or "").strip()
+        kind = _KIND_ALIASES.get(kind_raw) or _KIND_ALIASES.get(kind_raw.lower())
+        if not kind:
+            errors.append("%s kind 不认识：%r（只认 must_exist / must_not_exist）"
+                          % (where, kind_raw))
+            continue
+        scope_raw = str(it.get("scope") or "").strip()
+        chapter_raw = it.get("chapter")
+        if scope_raw:
+            scope = _SCOPE_ALIASES.get(scope_raw) or _SCOPE_ALIASES.get(scope_raw.lower())
+            if not scope:
+                errors.append("%s scope 不认识：%r（只认 book / chapter）"
+                              % (where, scope_raw))
+                continue
+        else:
+            scope = "chapter" if chapter_raw not in (None, "") else "book"
+        chapter = None
+        if scope == "chapter":
+            try:
+                chapter = int(chapter_raw)
+                if chapter < 1:
+                    raise ValueError
+            except (TypeError, ValueError):
+                errors.append("%s scope=chapter 需要正整数 chapter（得到 %r）"
+                              % (where, chapter_raw))
+                continue
+        aid = str(it.get("id") or "").strip()
+        if not aid or aid in seen:
+            n = 1
+            while ("A%d" % n) in seen:
+                n += 1
+            aid = "A%d" % n
+        seen.add(aid)
+        items.append({"id": aid, "text": text, "kind": kind, "scope": scope,
+                      "chapter": chapter,
+                      "note": str(it.get("note") or "").strip()})
+    return items, errors
+
+
+def _backup_anchors(root, p):
+    p = Path(p)
+    if not p.is_file():
+        return
+    d = Path(root) / HISTORY_REL
+    d.mkdir(parents=True, exist_ok=True)
+    dest = d / ("%s_%s%s" % (p.stem, time.strftime("%Y%m%d_%H%M%S"), p.suffix))
+    n = 1
+    while dest.exists():
+        dest = d / ("%s_%s_%d%s"
+                    % (p.stem, time.strftime("%Y%m%d_%H%M%S"), n, p.suffix))
+        n += 1
+    shutil.copy2(p, dest)
+    mine = sorted(d.glob("%s_*%s" % (p.stem, p.suffix)))
+    for old in mine[:-MAX_HISTORY]:
+        try:
+            old.unlink()
+        except OSError:
+            pass
+
+
+def save_anchors(root, anchors):
+    """界面录入写口：校验 → 备份旧 anchors.json → 写新清单。返回 `(ok, msg, items)`。"""
+    items, errors = normalize_anchors(anchors)
+    if errors:
+        return False, "回归锚里有坏条目：" + "；".join(errors[:5]), []
+    p = anchors_path(root)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    _backup_anchors(root, p)
+    data = {"version": 1, "anchors": items}
+    from utils.file_io import write_text
+    write_text(p, json.dumps(data, ensure_ascii=False, indent=2) + "\n")
+    return True, "已保存 %d 条回归锚（旧版已备份）" % len(items), items
 
 
 def active(root="."):

@@ -42,6 +42,10 @@ const inherited = ref([]);
 const cardWarnings = ref([]);
 const check = ref({ active: false, ok: true, issues: [], warnings: [] });
 const cardForm = ref(emptyCard());
+const anchors = ref([]);
+const anchorsCheck = ref({ active: false, ok: true, issues: [], warnings: [] });
+const anchorsWarnings = ref([]);
+const anchorsErr = ref("");
 
 const inheritHint = computed(() => (inherited.value.length
   ? "继承上一章：" + inherited.value.join("、")
@@ -132,11 +136,76 @@ function fill(d) {
   check.value = d.check || { active: false, ok: true, issues: [], warnings: [] };
 }
 
+function normAnchor(a) {
+  a = a && typeof a === "object" ? a : {};
+  return {
+    id: String(a.id || ""),
+    text: String(a.text || a.quote || ""),
+    kind: String(a.kind || "must_not_exist"),
+    scope: String(a.scope || "book"),
+    chapter: a.chapter == null ? "" : String(a.chapter),
+    note: String(a.note || ""),
+  };
+}
+function fillAnchors(d) {
+  anchorsCheck.value = (d && d.check) || { active: false, ok: true, issues: [], warnings: [] };
+  anchorsWarnings.value = (d && d.warnings) || [];
+  anchors.value = ((d && d.anchors) || []).filter((a) => a && typeof a === "object").map(normAnchor);
+}
+async function loadAnchors() {
+  anchorsErr.value = "";
+  try {
+    const r = await props.api("/canon/anchors", "GET");
+    const d = (r && r.data) || {};
+    if (!r || r.status !== 200 || d.ok === false) {
+      throw new Error(d.error || ("HTTP " + ((r && r.status) || "?")));
+    }
+    fillAnchors(d);
+  } catch (e) {
+    anchorsErr.value = "读不到回归锚：" + String(e.message || e).slice(0, 160);
+  }
+}
+function addAnchor() {
+  anchors.value.push({ id: "", text: "", kind: "must_not_exist",
+    scope: "book", chapter: "", note: "" });
+}
+async function saveAnchors() {
+  if (saving.value) return;
+  saving.value = true;
+  err.value = "";
+  note.value = "";
+  anchorsErr.value = "";
+  try {
+    const payload = anchors.value.map((a) => ({
+      id: String(a.id || "").trim(),
+      text: String(a.text || "").trim(),
+      kind: String(a.kind || "must_not_exist"),
+      scope: String(a.scope || "book"),
+      chapter: a.scope === "chapter"
+        ? (String(a.chapter || "").trim() === "" ? null : Number(a.chapter))
+        : null,
+      note: String(a.note || "").trim(),
+    }));
+    const r = await props.api("/canon/anchors", "POST", { anchors: payload });
+    const d = (r && r.data) || {};
+    if (!r || r.status !== 200 || d.ok === false) {
+      throw new Error(d.error || ("HTTP " + ((r && r.status) || "?")));
+    }
+    fillAnchors(d);
+    note.value = d.message || "已保存回归锚";
+  } catch (e) {
+    anchorsErr.value = "没保存回归锚：" + String(e.message || e).slice(0, 160);
+  } finally {
+    saving.value = false;
+  }
+}
+
 async function load(quiet = false) {
   if (loading.value) return;
   loading.value = true;
   err.value = "";
   if (!quiet) note.value = "";
+  const anchorsPromise = loadAnchors();
   try {
     const n = Math.max(1, Number(chapter.value) || 1);
     chapter.value = n;
@@ -149,6 +218,7 @@ async function load(quiet = false) {
   } catch (e) {
     err.value = "读不到写前记录：" + String(e.message || e).slice(0, 160);
   } finally {
+    await anchorsPromise;
     loading.value = false;
   }
 }
@@ -284,6 +354,60 @@ defineExpose({ load });
           </ul>
           <ul v-if="cardWarnings && cardWarnings.length" class="pw-check-list">
             <li v-for="(w, i) in cardWarnings" :key="'cw' + i" class="meta">裁定卡：{{ w }}</li>
+          </ul>
+        </div>
+
+        <div class="pw-sec" data-f="pw-anchors">
+          <div class="row-wrap pw-sec-head">
+            <b>回归锚</b>
+            <span class="pw-pill" data-f="pw-anchor-status"
+                  :class="{ ok: anchorsCheck.active && anchorsCheck.ok, warn: anchorsCheck.active && !anchorsCheck.ok }">
+              {{ !anchorsCheck.active ? "未启用" : (anchorsCheck.ok ? "已启用 · 通过" : "已启用 · 未通过") }}
+            </span>
+            <span class="meta">整本书或指定章：已修掉、不许再出现的句子选“不许出现”，必须保留的选“必须出现”。</span>
+            <span style="flex: 1"></span>
+            <UiButton :disabled="saving" data-f="pw-add-anchor" @click="addAnchor">＋ 回归锚</UiButton>
+            <UiButton variant="primary" :disabled="saving" data-f="pw-save-anchors"
+                      @click="saveAnchors">保存回归锚</UiButton>
+          </div>
+          <div v-if="anchorsErr" class="pw-err" data-f="pw-anchor-err">⚠ {{ anchorsErr }}</div>
+          <ul v-if="anchorsCheck.active && anchorsCheck.ok" class="pw-check-list">
+            <li class="pw-good" data-f="pw-anchor-pass">通过：回归锚与作者原句锁定都满足（锚 {{ anchorsCheck.anchors || 0 }} 条）。</li>
+          </ul>
+          <ul v-else-if="anchorsCheck.active" class="pw-check-list" data-f="pw-anchor-issues">
+            <li v-for="(it, i) in (anchorsCheck.issues || [])" :key="'ai' + i" class="pw-bad">
+              ⚠ {{ it.detail || it.code || "回归锚未通过项" }}
+            </li>
+          </ul>
+          <ul v-if="anchorsCheck.warnings && anchorsCheck.warnings.length" class="pw-check-list">
+            <li v-for="(w, i) in anchorsCheck.warnings" :key="'aw' + i" class="meta">回归锚提示：{{ w }}</li>
+          </ul>
+          <div v-if="!anchors.length" class="meta pw-empty-line" data-f="pw-anchor-empty">
+            还没有回归锚条目 —— 点“＋ 回归锚”写第一条。没保存前不算启用，不会当作通过。
+          </div>
+          <div v-for="(a, i) in anchors" :key="'a' + i"
+               class="row-wrap items-center" data-f="pw-anchor-row">
+            <input class="pw-input pw-w-l" v-model="a.text" data-f="pw-anchor-text"
+                   placeholder="要守的原句（整句）" />
+            <select class="pw-select pw-w-s" v-model="a.kind" data-f="pw-anchor-kind"
+                    title="这条锚是必须出现还是不许出现">
+              <option value="must_not_exist">不许出现</option>
+              <option value="must_exist">必须出现</option>
+            </select>
+            <select class="pw-select pw-w-s" v-model="a.scope" data-f="pw-anchor-scope"
+                    title="作用域：全书或指定章">
+              <option value="book">全书</option>
+              <option value="chapter">指定章</option>
+            </select>
+            <input v-if="a.scope === 'chapter'" class="pw-input pw-w-xs" type="number"
+                   min="1" v-model="a.chapter" data-f="pw-anchor-chapter" placeholder="章号" />
+            <input class="pw-input pw-w-m" v-model="a.note" data-f="pw-anchor-note"
+                   placeholder="备注（可选）" />
+            <UiButton variant="danger-ghost" :disabled="saving"
+                      @click="anchors.splice(i, 1)">删</UiButton>
+          </div>
+          <ul v-if="anchorsWarnings && anchorsWarnings.length" class="pw-check-list">
+            <li v-for="(w, i) in anchorsWarnings" :key="'awn' + i" class="meta">回归锚读入：{{ w }}</li>
           </ul>
         </div>
 

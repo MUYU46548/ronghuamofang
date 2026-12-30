@@ -9,11 +9,13 @@
 | GET  | `/canon/provenance?chapter=N` | 读第 N 章逐句来源标签（P0-3 第二刀） | ✅ 只读 |
 | GET  | `/canon/anchor/actions?chapter=N` | 列锚点动作回执（P0-3 第三刀） | ✅ 只读 |
 | GET  | `/canon/lock/authorizations?chapter=N` | 列锁定句授权账（P0-3 第四刀） | ✅ 只读 |
+| GET  | `/canon/anchors` | 读回归锚清单（P0-3 第六刀界面录入） | ✅ 只读 |
 | POST | `/canon/card`   | **保存第 N 章裁定卡**（time_anchor 必填；旧版备份） | ❌ 403（GUI 双因子） |
 | POST | `/canon/ledger` | **保存事实台账**（facts / cognition；旧版备份） | ❌ 403（GUI 双因子） |
 | POST | `/canon/anchor/apply` | **按锚点原子替换一处引文**（quote+para_hash+reason） | ❌ 403（GUI 双因子） |
 | POST | `/canon/anchor/revert` | **回退锚点动作**（单条 / 批次 / 轮次） | ❌ 403（GUI 双因子） |
 | POST | `/canon/lock/authorize` | **登记锁定句授权**（证据 + 裁判源 + 作者点头） | ❌ 403（GUI 双因子） |
+| POST | `/canon/anchors` | **保存回归锚清单**（整书/章 must_exist/must_not_exist） | ❌ 403（GUI 双因子） |
 
 ## 边界
 
@@ -208,6 +210,40 @@ def handle_canon_lock_authorizations(h):
                                      "error": err}
     except Exception as e:                                     # noqa: BLE001
         return 500, {"ok": False, "error": "%s: %s" % (type(e).__name__, str(e)[:200])}
+
+
+def handle_canon_anchors(h):
+    """`GET /canon/anchors` —— 读回归锚清单（只读）。"""
+    try:
+        from utils import anchor_guard as ag
+        data = ag.load_anchors(str(api.ROOT))
+        data["active"] = bool(ag.active(str(api.ROOT)))
+        data["check"] = ag.check_book(str(api.ROOT))
+        return 200, data
+    except Exception as e:                                     # noqa: BLE001
+        return 500, {"ok": False, "anchors": [], "error": "%s: %s"
+                     % (type(e).__name__, str(e)[:200])}
+
+
+def handle_canon_anchors_save(h, body):
+    """`POST /canon/anchors {anchors:[...]}` —— 保存回归锚（作者动作，GUI 双因子 + 禁名单）。"""
+    denied = _gui_only(h, "保存回归锚")
+    if denied:
+        return denied
+    from utils import anchor_guard as ag
+    body = body if isinstance(body, dict) else {}
+    raw = body.get("anchors")
+    if raw is None:
+        return _bad("anchors 必须是列表（要清空请传 []）")
+    ok, msg, items = ag.save_anchors(str(api.ROOT), raw)
+    if not ok:
+        return _bad(msg)
+    data = ag.load_anchors(str(api.ROOT))
+    data["active"] = bool(ag.active(str(api.ROOT)))
+    data["check"] = ag.check_book(str(api.ROOT))
+    data["message"] = msg
+    data["saved"] = len(items)
+    return 200, data
 
 
 def handle_canon_ledger_save(h, body):

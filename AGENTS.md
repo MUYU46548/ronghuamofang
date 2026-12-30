@@ -324,7 +324,7 @@ API：`GET /canon/ledger?chapter=N`（只读）；`POST /canon/ledger`、`POST /
 （`must_exist` 找不到）、锁定原句被改 → issue（坏 JSON / 缺正文也报，不当作通过）。
 接入：`stage7.run_stage` 与 `/export/word` 导出前硬拦；`quality_checklist.py` 收尾闸退 1；
 只读 CLI `python scripts/nfctl.py anchors [--chapter N] [--json]`（issue 退 1）。只做确定性
-检查，不改正文；锚点回退 / Word 导入 / 界面录入是后续刀。详情见
+检查，不改正文；锚点回退 / Word 导入 / 界面录入已接上（见后续刀）。详情见
 `docs/agents/anchor-guard.md`（本机）。
 
 ## 逐句 provenance（P0-3 第二刀，2026-12-30）
@@ -384,6 +384,18 @@ auth_id=)` 命中锁定句时经 `lock_auth.check_authorization` 校验：必须
 `POST /canon/lock/authorize`（GUI 双因子 + 禁名单）、只读
 `GET /canon/lock/authorizations?chapter=N`。坏 JSON 显式报错；授权账备份落
 `data/canon/history/`（留 10 份）。判据 `tests/unit/test_lock_auth.py`。
+
+## 回归锚界面录入（P0-3 第六刀，2026-12-30）
+
+`utils/anchor_guard.py` 新增 `normalize_anchors` / `save_anchors`（校验 text/kind/scope/
+chapter，中文别名归一，缺项拒收不写盘；覆盖前备份 `data/canon/anchors.json` 到
+`data/canon/history/` 留 10 份）。API：`GET /canon/anchors`（只读，返回 anchors + active +
+`check_book` 结果）、`POST /canon/anchors`（GUI 双因子 + 禁名单；坏条目 400 不写盘）。
+界面挂在写作讨论页“写前裁定”弹层（`console/src/PreWritePanel.vue`）的“回归锚”分区：
+状态 pill（未启用 / 已启用·通过 / 已启用·未通过）、空态文案、逐行编辑原文/不许出现或
+必须出现/全书或指定章/章号/备注、增删与保存回执；只复用 `Ui*` 与既有 `pw-*` 皮肤。
+手册 `console/src/help/10-discuss.md` 同步。改前/改后截图 `docs/screens/anchors-ui/`；
+判据 `tests/unit/test_anchor_store.py`、`tests/e2e/e2e_prewrite_panel.py`。
 
 ## 写作讨论问答（Q&A，2026-12-30 · 问卷 1230 已拍板）
 

@@ -124,6 +124,9 @@ FORBIDDEN_IN_AGENT_MODE = frozenset({
     # 锁定句授权登记（2026-12-30，P0-3 第四刀）：作者点头才生效 —— Agent 不能替
     # 作者给自己的改稿授权。只读 GET /canon/lock/authorizations 不在此列。
     "/canon/lock/authorize",
+    # 回归锚清单保存（2026-12-30，P0-3 第六刀）：界面录入是作者动作 ——
+    # Agent 可以读 GET /canon/anchors，但不能替作者保存锚清单。
+    "/canon/anchors",
     # 服务商增删改（2026-11-04，作者第 8 条）：改的是**计费通道与密钥来源**。
     # 外部 Agent 静默把 base_url 指向别处，作者付的钱去哪都不知道 —— 与
     # /config/token_limit 同族（都是\"别让 Agent 动自己的花销\"）。
