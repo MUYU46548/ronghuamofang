@@ -311,9 +311,26 @@ def handle_export_word(h, body):
             warnings=list(md_warns + tmpl_warns + out_warns),
             extra={"chapters": n})
         _rcp = write_export_receipt(api.ROOT, _rc)
+        _action_rcp = None
+        try:
+            from utils import action_receipt as _ar
+            from utils import canonical_doc as _cd
+            _cp, _cm = _cd.write_manifest(api.ROOT)
+            _ar_r = _ar.record_export(
+                api.ROOT, book_name, docx_path, md_text=md_text,
+                gate={"ok": True, "errors": [],
+                      "warnings": list(md_warns + tmpl_warns + out_warns)},
+                operator="GUI 导出", meta={"chapters": n, "export_receipt": str(_rcp),
+                                         "canonical": str(_cp),
+                                         "book_sha256": _cm.get("book_sha256")})
+            _action_rcp = _ar_r.get("path")
+        except Exception as _ae:                             # noqa: BLE001
+            print("[export/word] 动作回执未写（导出仍成功）：%s: %s"
+                  % (type(_ae).__name__, str(_ae)[:140]))
         return 200, {"ok": True, "message": f"已导出 {n} 章 → {docx_path}",
                      "path": str(docx_path), "chapters": n,
                      "receipt": str(_rcp),
+                     "action_receipt": _action_rcp,
                      "sha256": _rc["docx"]["sha256"]}
     except FileNotFoundError as e:                          # 章节目录不存在/为空 = 业务结果
         return 400, {"ok": False, "error": str(e)}

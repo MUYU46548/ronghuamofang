@@ -338,35 +338,38 @@ API：`GET /canon/ledger?chapter=N`（只读）；`POST /canon/ledger`、`POST /
 
 ## 作者声纹画像（P1-1，2026-12-30）
 
-`scripts/utils/author_voice.py` 管 `data/style/author_voice.json`（随书归档：`switch_book.ITEMS` 含 `style`）。
-从 `utils.provenance` 中**作者已确认**的句子（作者原稿 / 作者改动 / 锁定）现算声纹：句长 / 段长 /
-对白占比 / 单句成段 / 段首主语重复 / 对白标签率、高频 3/6-gram、慎用词每千字、静态 AI 腔基线；
-抽 2–3 段原文凡例，positive 作者句 / negative 被换掉的机器句（负样本只提醒不作范文）。
-无作者文本 → `active=false` + 原因，不编造。`block(root)` 在 `stage4_writing.build_chapter_task`
-拼进 `writing_rules`（不改 `prompts/**` 前缀）；`analyze_drift` 只报 `baseline/actual/rel/over`、
-6-gram 复读（>3 次且非作者常用）与慎用词超基线；`report_book` / `write_drift_report` 在 stage4
-结束写 `data/style/voice_drift.json`（progress 记 `author_voice_drift`）。`utils/ai_voice.scan_text(text, profile=None)`
-新增可选基线模式：超出作者每千字 1.5 倍且多 ≥1 次才算一类，同一作者文本自比不触发；不给 profile
-旧行为不变。CLI `nfctl author-voice [--build] [--check] [--chapter N] [--json]`；判据
-`tests/unit/test_author_voice.py`；手册 `console/src/help/08-writing-rules.md`。
+`scripts/utils/author_voice.py` 从 `utils.provenance` 的作者已确认句/锁定句现算声纹（句长/段长/
+对白/单句成段/段首/对白标签/3、6-gram/慎用词/静态 AI 腔基线），存 `data/style/author_voice.json`
+（`switch_book.ITEMS` 含 `style`）；2–3 段凡例，negative 只提醒不作范文；无作者文本 `active=false`
+不编造。`block` 拼进 stage4 `writing_rules`；`analyze_drift` 只报不替换，stage4 结束写
+`data/style/voice_drift.json`；`ai_voice.scan_text(text, profile=None)` 按作者基线超额（无 profile
+旧行为）；CLI `nfctl author-voice [--build|--check]`；判据 `tests/unit/test_author_voice.py`；
+手册 `console/src/help/08-writing-rules.md`。
 
 ## 句子级改稿审计（P1-3，2026-12-30）
 
-`scripts/utils/rewrite_audit.py` 在段落级对账上新增句级对齐（`_align_sentences`：
-逐字保留 / 改写 / 新增 / 删除 / 合并 / 拆分 / 移动；句级相似用 4-gram 倒排候选 + SequenceMatcher，
-原文不一致不算逐字）。`audit()` 仍保留旧键（`changes` / `attributions` / `criteria`），
-新增 `sentence_audit`（counts + 逐句 `changes`。`metrics` 补段长中位/P90、单句成段、
-对白字符/段占比、6-gram 复读、重复句）、`chapter_stats`、`attributions_sentence`。
-`read_source` 支持 `.docx`（只读原件，推理走 `import_docx.extract_text`）；`audit_series(dir)`
-逐轮对比并识别“下一轮几乎整轮回退”（相似度 ≥0.99，`reverts`）。回执：
-`receipt_from_text` 写 `data/review/rewrite_receipts/` + `data/review/rewrite_latest.json`
-（`how_much / what / rework / next_rules / anchor_candidates / negative_sentences`），
-已挂钩 `POST /chapters/save`（响应带 `rewrite_receipt`）与 `import_docx`（`rewrite_receipts`）；
-`learning_digest` / `prompt_block` / `negative_for_voice` 给 stage4 `writing_rules`、
-`author_voice` 负样本、回归锚候选消费（只提示，不改正文/不自动写规则）。
-CLI `nfctl rewrite-audit --before ... --after ... [--series DIR] [--write-receipt]`；
-判据 `tests/unit/test_p1_3_rewrite_audit.py`（旧 `tests/unit/test_rewrite_audit.py` 保持通过）；
-面板 `console/src/RewriteAuditPanel.vue` 显示句级账与句级归因；手册 `console/src/help/02-judge.md`。
+`scripts/utils/rewrite_audit.py` 增句级对齐（逐字/改写/新增/删除/合并/拆分/移动；
+4-gram+SequenceMatcher）、`sentence_audit`/`metrics` 全量/`chapter_stats`/`attributions_sentence`
+（旧段落键保留）；`read_source` 读 `.docx`；`audit_series` 逐轮+回退（相似度 ≥0.99）；回执
+`receipt_from_text` 落工作区 review 目录并挂 `/chapters/save` 与 `import_docx`；
+`learning_digest`/`prompt_block`/`negative_for_voice` 供 stage4、声纹、回归锚候选消费；
+CLI/API 支持 `--series`/`?series=`；面板显示句级账；判据 `tests/unit/test_p1_3_rewrite_audit.py`、
+`tests/unit/test_rewrite_audit.py`、`tests/http/test_rewrite_receipt_http.py`；
+手册 `console/src/help/02-judge.md`。
+
+## 单一真源/动作回执 + 结构预警（P2-1+P2-2，2026-12-30）
+
+`utils/canonical_doc.py` 只写元数据 `data/canon/canonical.json`（refined>checked>raw、book_sha256、
+不复制正文；verify 报 fresh/stale；保存/导入/导出后自动重建）。`utils/action_receipt.py` 写
+`data/state/action_receipts/` + `latest`（时间/操作者/hash/Δ/闸门/canonical）；挂
+`/chapters/save`、`import_docx`、stage7、`/export/word`。`utils/structure_warning.py` 管
+`data/state/structure_warnings.json`：细纲偏差 >15%、章目标闭环（复用 `chapter_function`）、
+单轮增删 >20%/新增≥3段/补丁配额（≥3段或≥800字）；stage4 章前未确认即拒发，
+`nfctl structure-warnings [--confirm ID]`。`utils/reader_stop.py` 按段落停点分排序，每条带
+diff4/needs_confirm/risk_record；`nfctl reader-stop`。CLI 另有 `nfctl canonical [--build|--verify]`、
+`nfctl action-receipts [--limit]`。判据 `tests/unit/test_p2_1_action_receipts.py`、
+`tests/unit/test_p2_2_structure_warning.py`、`tests/http/test_rewrite_receipt_http.py`；
+详情 `docs/agents/p2-1-p2-2.md`。
 
 ## 写作讨论问答（Q&A，2026-12-30 · 问卷 1230 已拍板）
 

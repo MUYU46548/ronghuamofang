@@ -2125,6 +2125,29 @@ def run_stage(cfg, proj, progress, db, cost, client=None, task_dir=None, run_id=
             continue
         prev_path = raw_dir / f"{n - 1:02d}.md"
         prev_tail = extract_prev_tail(prev_path, 4) if prev_path.exists() else []
+        # P2-2 章前结构预警闸：上一轮大改/补丁配额未确认 → 拒发该章下一次写作，
+        # 作者确认后才放行（不静默继续，也不把未确认说成通过）。
+        try:
+            from utils import structure_warning as _sw
+            _sw_items = _sw.block_for_chapter(".", n)
+        except Exception as _swe:                            # noqa: BLE001
+            _sw_items = []
+            print("[stage4] WARN 结构预警检查失败（按无预警继续）：%s: %s"
+                  % (type(_swe).__name__, str(_swe)[:120]))
+        if _sw_items:
+            _extra = ["[stage4] 第%d章有结构预警待作者确认（拒发写作任务，未调模型）：" % n]
+            for _w in _sw_items:
+                for _d in _w.get("warnings") or []:
+                    _extra.append("          - %s" % (_d.get("detail") or ""))
+                _extra.append("          · 确认：python scripts/nfctl.py structure-warnings --confirm %s"
+                              % _w.get("id"))
+            _why = "结构预警待作者确认: " + "；".join(
+                str((_w.get("warnings") or [{}])[0].get("detail") or "")
+                for _w in _sw_items[:3])
+            if _fail(n, _why, _extra):
+                aborted = "consecutive_failures"
+                break
+            continue
         if _fl_active:
             _fg = _fl4.check(".", n)
             if not _fg.get("ok"):

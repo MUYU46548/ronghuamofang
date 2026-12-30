@@ -2330,6 +2330,24 @@ def main(argv=None):
                       help="生成后漂移报告（只报不改正文）")
     p_av.add_argument("--chapter", type=int, default=None,
                       help="只检查第 N 章（不给=全书）")
+    p_ar2 = sub.add_parser("action-receipts", parents=[common],
+                           help="P2-1 统一动作回执：最近的动作/操作者/hash/Δ/闸门")
+    p_ar2.add_argument("--limit", type=int, default=20, help="显示最近 N 条")
+    p_canon = sub.add_parser("canonical", parents=[common],
+                             help="P2-1 canonical 清单：--build 重建 / --verify 核对是否 stale")
+    p_canon.add_argument("--build", action="store_true", help="按当前正文重建清单")
+    p_canon.add_argument("--verify", action="store_true", help="核对清单与盘上正文是否一致")
+    p_sw = sub.add_parser("structure-warnings", parents=[common],
+                          help="P2-2 结构预警：字数偏离/目标闭环/单轮大改/补丁配额；"
+                               "--confirm ID 由作者确认后放行该章下一次写作")
+    p_sw.add_argument("--chapter", type=int, default=None, help="只看第 N 章")
+    p_sw.add_argument("--confirm", default=None, help="确认某条预警（写 confirmed 留痕）")
+    p_sw.add_argument("--by", default="作者", help="确认人（默认 作者）")
+    p_sw.add_argument("--note", default="", help="确认备注")
+    p_rs = sub.add_parser("reader-stop", parents=[common],
+                          help="P2-2 读者卡点推演：按段落停点分数排序（需作者确认，不改正文）")
+    p_rs.add_argument("--chapter", type=int, default=None, help="只推演第 N 章")
+    p_rs.add_argument("--top", type=int, default=8, help="每章最多列几条")
     p_rel = sub.add_parser("release-check", parents=[common],
                            help="发版前必跑：质量门 + 全量测试 + MCP 真机握手 + e2e 视觉验收 + 产物核验")
     p_rel.add_argument("--skip-e2e", action="store_true",
@@ -2806,6 +2824,75 @@ def main(argv=None):
                                           "；".join(flags) or "无超基线项"))
         else:
             print(_av.render(_prof))
+        return 0 if data.get("ok") else 1
+
+    if args.cmd == "action-receipts":
+        from utils import action_receipt as _ar
+        data = _ar.list_receipts(str(root), limit=args.limit)
+        if as_json:
+            print(json.dumps(data, ensure_ascii=False, indent=2))
+        else:
+            print(_ar.render(data.get("receipts") or []))
+        return 0 if data.get("ok") else 1
+
+    if args.cmd == "canonical":
+        from utils import canonical_doc as _cd
+        if args.build:
+            _p, _m = _cd.write_manifest(str(root))
+            data = {"ok": True, "path": str(_p), "manifest": _m}
+        elif args.verify:
+            data = _cd.verify(str(root))
+        else:
+            _l = _cd.load_manifest(str(root))
+            data = {"ok": _l.get("ok"), "exists": _l.get("exists"),
+                    "error": _l.get("error"), "manifest": _l.get("manifest")}
+            if not _l.get("exists"):
+                data["note"] = "清单尚未构建（--build）"
+        if as_json:
+            print(json.dumps(data, ensure_ascii=False, indent=2))
+        elif args.verify:
+            print("canonical 核对：%s（改 %d / 缺 %d / 多 %d）"
+                  % (data.get("state") or data.get("error"),
+                     len(data.get("changed") or []), len(data.get("missing") or []),
+                     len(data.get("extra") or [])))
+        elif args.build:
+            print(_cd.render(data.get("manifest") or {}))
+        else:
+            if data.get("manifest"):
+                print(_cd.render(data["manifest"]))
+            else:
+                print("canonical：%s" % (data.get("note") or data.get("error") or "不存在"))
+        return 0 if data.get("ok") and data.get("state") != "stale" else 1
+
+    if args.cmd == "structure-warnings":
+        from utils import structure_warning as _sw
+        if args.confirm:
+            _ok, _res = _sw.confirm(str(root), args.confirm, by=args.by, note=args.note)
+            data = {"ok": _ok, "result": _res if isinstance(_res, dict) else _res}
+            if as_json:
+                print(json.dumps(data, ensure_ascii=False, indent=2))
+            else:
+                print("结构预警确认：%s%s" % (
+                    "已确认" if _ok else "失败",
+                    "" if _ok else " —— " + str(_res)))
+            return 0 if _ok else 1
+        data = _sw.report(str(root), chapter=args.chapter)
+        if as_json:
+            print(json.dumps(data, ensure_ascii=False, indent=2))
+        else:
+            print(_sw.render(data))
+        return 0 if data.get("ok") else 1
+
+    if args.cmd == "reader-stop":
+        from utils import reader_stop as _rs
+        if args.chapter:
+            data = _rs.predict_book(str(root), chapters=[args.chapter], top=args.top)
+        else:
+            data = _rs.predict_book(str(root), top=args.top)
+        if as_json:
+            print(json.dumps(data, ensure_ascii=False, indent=2))
+        else:
+            print(_rs.render(data))
         return 0 if data.get("ok") else 1
 
     if args.cmd == "reconcile":

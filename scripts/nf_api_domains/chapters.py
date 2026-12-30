@@ -493,6 +493,41 @@ def handle_chapters_save(h, body):
         elif words > tw[1]:
             warn = "字数 %d 超过上限 %d 字" % (words, tw[1])
 
+        # P2-1：统一动作回执（时间/hash/Δ/闸门/操作者）+ canonical 清单更新
+        action_receipt = None
+        canonical = None
+        try:
+            from utils import canonical_doc as _cd
+            _cp, _cm = _cd.write_manifest(api.ROOT)
+            canonical = {"path": str(_cp), "book_sha256": _cm.get("book_sha256")}
+        except Exception as _ce:                             # noqa: BLE001
+            print("[canonical] WARN 清单未更新（保存已成功）：%s: %s"
+                  % (type(_ce).__name__, str(_ce)[:140]))
+        try:
+            from utils import action_receipt as _ar
+            _arr = _ar.record_file_change(
+                api.ROOT, action="chapter_save",
+                target="data/chapters/%s/%02d.md" % (layer, n),
+                before_text=old_content, after_text=content,
+                gate={"ok": True, "errors": [], "warnings": [warn] if warn else []},
+                operator="作者", meta={"chapter": n, "layer": layer,
+                                      "rewrite_receipt": rewrite_receipt})
+            action_receipt = _arr.get("path")
+        except Exception as _ae:                             # noqa: BLE001
+            print("[action-receipt] WARN 手改动作回执未生成（保存已成功）：%s: %s"
+                  % (type(_ae).__name__, str(_ae)[:140]))
+
+        # P2-2：单轮大改/补丁配额结构预警（未确认会挡该章下一次写作）
+        structure_warning = None
+        try:
+            from utils import structure_warning as _sw
+            structure_warning = _sw.record_round(
+                api.ROOT, n, old_content, content,
+                source="作者手改正文", meta={"layer": layer})
+        except Exception as _se:                             # noqa: BLE001
+            print("[structure-warning] WARN 结构预警未生成（保存已成功）：%s: %s"
+                  % (type(_se).__name__, str(_se)[:140]))
+
         return 200, {
             "ok": True,
             "n": n,
@@ -507,6 +542,9 @@ def handle_chapters_save(h, body):
             "target_words": tw,
             "warning": warn,
             "rewrite_receipt": rewrite_receipt,
+            "action_receipt": action_receipt,
+            "canonical": canonical,
+            "structure_warning": structure_warning,
             "message": "已保存第 %d 章 %s 稿（%d 字）%s"
                        % (n, layer, words, ("；" + warn) if warn else ""),
         }

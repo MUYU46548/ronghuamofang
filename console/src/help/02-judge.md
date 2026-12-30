@@ -211,6 +211,18 @@
   `python scripts/nfctl.py rewrite-audit --before 改前路径 --after 改后路径`
   （或 `--series 过程稿目录`）。
 
+### 结构预警与读者卡点
+
+- 写前/改稿后会看结构：字数相对细纲目标偏 >15%、章大纲点名的人物或场景没在正文出现
+  （本章目标未闭环）、伏笔超期；单轮改稿增删 >20%、新增 ≥3 段，或靠新增 ≥3 段 / ≥800 汉字
+  去“圆一个洞”（补丁配额）→ 记一条**结构预警**。
+- 没确认的结构预警会**挡住该章下一次写作**，不会静默继续。确认：
+  `python scripts/nfctl.py structure-warnings --confirm 预警号`；查看：
+  `python scripts/nfctl.py structure-warnings --chapter 章号`。
+- 想看“读者可能在哪一段停下来”：`python scripts/nfctl.py reader-stop --chapter 章号`。
+  它按段落停点分数排序（长段 / 连续无对白叙述 / 冒号或数字太密 / 反复的 6-gram 等），
+  每条带“剧情 / 角色 / 伏笔账 / 代价”四行差异；**只提示，需你确认，不改正文**。
+
 ### 还有一处便宜的检查：读不通的句子
 
 **审稿**页 →“读不通的句子（**不调模型**，只看句子结构）”→ 点“扫一遍”。

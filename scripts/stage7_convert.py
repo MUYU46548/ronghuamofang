@@ -711,6 +711,7 @@ def run_stage(cfg, proj, progress, db, cost, client=None, task_dir=None, run_id=
         print(f"[stage7] 逐章核对跳过（{type(_e).__name__}: {_e}）")
 
     # ---- 导出回执（P1-2，2026-12-30）：docx/md 哈希 + 闸门结果 + 明细 ----
+    _rcp = None
     try:
         from utils.export_check import build_export_receipt, write_export_receipt
         _rc = build_export_receipt(
@@ -726,6 +727,22 @@ def run_stage(cfg, proj, progress, db, cost, client=None, task_dir=None, run_id=
         print(f"[stage7] 导出回执：{_rcp}（sha256 {_rc['docx']['sha256'][:16]}…）")
     except Exception as _e:                                  # noqa: BLE001
         print(f"[stage7] 导出回执写入失败（不影响成品）：{_e}")
+
+    # ---- 统一动作回执 + canonical 清单（P2-1，2026-12-30）----
+    try:
+        from utils import action_receipt as _ar
+        from utils import canonical_doc as _cd
+        _cp, _cm = _cd.write_manifest(".")
+        _ar.record_export(
+            ".", book_name, book_docx, md_text=md_text,
+            gate={"ok": True, "errors": [],
+                  "warnings": list(md_warns + tmpl_warns + out_warns)},
+            operator="管线 stage7",
+            meta={"chapters": n, "export_receipt": str(_rcp) if _rcp else "",
+                  "canonical": str(_cp), "book_sha256": _cm.get("book_sha256")})
+        print(f"[stage7] 动作回执已写（canonical {_cm.get('book_sha256', '')[:16]}…）")
+    except Exception as _e:                                  # noqa: BLE001
+        print(f"[stage7] 动作回执未写（不影响成品）：{_e}")
 
     progress.mark_stage_done(7)
     print(f"[stage7] 完成：{n} 章 → {book_docx}")

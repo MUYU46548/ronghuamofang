@@ -408,6 +408,8 @@ def import_docx(src, tier="raw", root=".", yes=False, single=False,
     ).hexdigest()[:12]
     change_chapters = []
     rewrite_receipts = []
+    action_receipts = []
+    structure_warnings = []
     for i, ch in enumerate(chapters, 1):
         target = out_dir / ("%02d.md" % i)
         new_text = target.read_text(encoding="utf-8")
@@ -436,6 +438,31 @@ def import_docx(src, tier="raw", root=".", yes=False, single=False,
         except Exception as e:                            # noqa: BLE001
             res["warnings"].append("第 %d 章改稿回执未生成：%s: %s"
                                    % (i, type(e).__name__, str(e)[:100]))
+        try:
+            from utils import action_receipt as _ar
+            _ar_r = _ar.record_file_change(
+                root, action="import_docx",
+                target="data/chapters/%s/%02d.md" % (tier, i),
+                before_text=old_text, after_text=new_text,
+                gate={"ok": True, "errors": [], "warnings": []},
+                operator="外部 Word 导入",
+                meta={"chapter": i, "tier": tier, "docx": src.name,
+                      "snapshot_id": res.get("snapshot_id") or ""})
+            action_receipts.append({"chapter": i, "path": _ar_r.get("path")})
+        except Exception as e:                            # noqa: BLE001
+            res["warnings"].append("第 %d 章动作回执未生成：%s: %s"
+                                   % (i, type(e).__name__, str(e)[:100]))
+        try:
+            from utils import structure_warning as _sw
+            _sw_r = _sw.record_round(
+                root, i, old_text, new_text, source="外部 Word 导入",
+                meta={"tier": tier, "docx": src.name})
+            if _sw_r:
+                structure_warnings.append({"chapter": i, "id": _sw_r.get("id"),
+                                           "patch_quota": _sw_r.get("patch_quota")})
+        except Exception as e:                            # noqa: BLE001
+            res["warnings"].append("第 %d 章结构预警未生成：%s: %s"
+                                   % (i, type(e).__name__, str(e)[:100]))
     log_payload = {
         "id": import_id, "at": time.strftime("%Y-%m-%d %H:%M:%S"),
         "source": "外部 Word 修改导入", "docx_name": src.name,
@@ -456,6 +483,15 @@ def import_docx(src, tier="raw", root=".", yes=False, single=False,
                                    for c in change_chapters]}
     res["changes_file"] = log_path.name
     res["rewrite_receipts"] = rewrite_receipts
+    res["action_receipts"] = action_receipts
+    res["structure_warnings"] = structure_warnings
+    try:
+        from utils import canonical_doc as _cd
+        _cp, _cm = _cd.write_manifest(root)
+        res["canonical"] = {"path": str(_cp), "book_sha256": _cm.get("book_sha256")}
+    except Exception as e:                                # noqa: BLE001
+        res["warnings"].append("canonical 清单未更新：%s: %s"
+                               % (type(e).__name__, str(e)[:100]))
 
     # ---- 5. 对账 ----
     res["doctor"] = _doctor(root)

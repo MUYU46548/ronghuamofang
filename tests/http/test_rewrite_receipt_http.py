@@ -132,6 +132,19 @@ def main():
                   (st, str(d)[:160]))
             rp = str(d.get("rewrite_receipt") or "")
             check("响应带 rewrite_receipt 路径", bool(rp) and Path(rp).is_file(), rp)
+            arp = str(d.get("action_receipt") or "")
+            check("响应带 action_receipt 路径", bool(arp) and Path(arp).is_file(), arp)
+            if Path(arp).is_file():
+                aobj = json.loads(Path(arp).read_text(encoding="utf-8"))
+                check("动作回执含时间/操作者/Δ/闸门/canonical 引用",
+                      all(k in aobj for k in ("at", "operator", "delta", "gate"))
+                      and aobj.get("operator") == "作者"
+                      and (aobj.get("canonical") or {}).get("book_sha256"),
+                      sorted(aobj))
+            can = d.get("canonical") or {}
+            check("canonical 清单更新并落盘",
+                  bool(can.get("book_sha256"))
+                  and Path(can.get("path") or "").is_file(), can)
             latest = tmp / "data" / "review" / "rewrite_latest.json"
             check("rewrite_latest.json 自动生成", latest.is_file(), str(latest))
             if Path(rp).is_file():
@@ -144,6 +157,19 @@ def main():
                 check("被删句进入 negative_sentences（供声纹负样本）",
                       any("旧句乙" in s for s in obj.get("negative_sentences") or []),
                       obj.get("negative_sentences"))
+            # P2-2：再来一次大改保存 → 结构预警待确认
+            big = content + "\n\n" + "\n\n".join(
+                "补写的第%d段把码头上的灯、船、绳子和潮声都写了一遍，写得很长很长。" % i
+                for i in range(1, 5))
+            st2, d2 = req("POST", "/chapters/save",
+                          {"n": 1, "layer": "refined", "content": big}, gui=True)
+            swobj = d2.get("structure_warning") or {}
+            check("大改保存 → 响应带结构预警待确认",
+                  st2 == 200 and bool(swobj.get("id"))
+                  and swobj.get("needs_confirm") is True,
+                  (st2, swobj.get("id"), swobj.get("warnings")))
+            swf = tmp / "data" / "state" / "structure_warnings.json"
+            check("结构预警账落盘", swf.is_file(), swf)
 
             print("\n=== 2. GET /rewrite/audit：句级结果 ===")
             st, d = req("GET",

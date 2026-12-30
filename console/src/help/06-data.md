@@ -85,6 +85,17 @@
 - 通过后会在 `output/` 下留一份 `<书名>_导出回执.json`：记成品 docx 与合并稿的 sha256、
   闸门结果（通过 / 警告）和章节数；`data/state/export_receipt.json` 是最近一份。它只是记录，不会改你的稿件。
 
+## 动作回执与 canonical 清单
+
+- 每次**保存正文 / 导入 Word / 导出 Word** 成功后，工作区 `data/state/action_receipts/` 会留一条
+  动作回执：时间、谁做的、目标文件、前后 hash、汉字/段数变化、闸门状态；最近一条在 `latest.json`。
+  它和导出回执、改稿回执各自记录不同的事，不是第二份稿件。
+- `data/canon/canonical.json` 是当前正文的**单一真源清单**：每章现在用哪一层（润色稿 / 检查稿 / 原稿）
+  和 hash、全书 hash；它只记元数据，**不复制正文**。保存/导入/导出后会跟着更新；
+  `python scripts/nfctl.py canonical --verify` 可核对清单是否已经落后于盘上正文。
+- 导出回执同时记 docx / md 的 hash 和闸门结果；墨坊**不直接导出 PDF**，所以 PDF 页数留空并写明
+  “需要 PDF 在 Word 里另存”。
+
 ## 成品水印（版权声明）
 
 - 在“设置 → Word 模板”的“成品水印（版权声明）”里填一行文字（例如“样稿 · 水印”），
