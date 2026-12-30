@@ -324,8 +324,22 @@ API：`GET /canon/ledger?chapter=N`（只读）；`POST /canon/ledger`、`POST /
 （`must_exist` 找不到）、锁定原句被改 → issue（坏 JSON / 缺正文也报，不当作通过）。
 接入：`stage7.run_stage` 与 `/export/word` 导出前硬拦；`quality_checklist.py` 收尾闸退 1；
 只读 CLI `python scripts/nfctl.py anchors [--chapter N] [--json]`（issue 退 1）。只做确定性
-检查，不改正文；逐句 provenance / 锚点回退 / Word 导入 / 界面录入是后续刀。详情见
+检查，不改正文；锚点回退 / Word 导入 / 界面录入是后续刀。详情见
 `docs/agents/anchor-guard.md`（本机）。
+
+## 逐句 provenance（P0-3 第二刀，2026-12-30）
+
+`scripts/utils/provenance.py` 管 `data/canon/provenance.json`：逐句来源账，key 是归一后句子
+（`utils/text_norm` + 去空白去尾标点）的 sha256；来源五类：作者原稿 / 作者改动 /
+作者确认(锁定) / 墨坊生成 / AI 改写（未记录的旧句按当前层推断：raw=墨坊生成，
+checked/refined=AI 改写）。**锁定句优先**：每次汇总从第 N 章裁定卡现算 `locked_quotes`
+（与 `anchor_guard` 同一把尺），命中即“作者确认(锁定)”，不靠账本记。
+写入挂钩只在作者动作后：`POST /chapters/save` 与手改段落记“作者改动”（只给新/改句，
+未动句保持原标签）；`POST /chapters/paragraph/apply` 记“AI 改写”。读口：
+`GET /canon/provenance?chapter=N`（只读，Agent 可读）与
+`python scripts/nfctl.py provenance [--chapter N] [--json]`；坏 JSON / 缺正文明确
+ok=False + error（退 1），不冒充全部未记录。账本备份落 `data/canon/history/`（留 10 份），
+不改正文、不调模型。判据 `tests/unit/test_provenance.py`。
 
 ## 写作讨论问答（Q&A，2026-12-30 · 问卷 1230 已拍板）
 

@@ -3363,6 +3363,9 @@ class Handler(BaseHTTPRequestHandler):
         elif p == "/canon/ledger":
             # 写前裁定卡 + 事实台账：读（只读；?chapter=N）
             self._send(*_dom(dom_canon_ledger.handle_canon_ledger(self)))
+        elif p == "/canon/provenance":
+            # 逐句来源标签（P0-3 第二刀）：只读；?chapter=N
+            self._send(*_dom(dom_canon_ledger.handle_canon_provenance(self)))
         elif p == "/vault/plan":
             # 存量库盘点（只读）：资料 / 元文件 / 重复 / 同名冲突。不写任何文件。
             self._send(*_dom(dom_vault_tools.handle_vault_plan(self)))

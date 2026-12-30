@@ -371,7 +371,18 @@ def handle_paragraph_save(h, body):
         return 400, {"error": "chapter(>=1)、paragraph_index(>=0)、text 必填"}
     try:
         import refine_paragraph
+        from utils import provenance as _pv
+        prev_layers = _pv.snapshot_chapter_layers(api.ROOT, ch)
         ok, msg = refine_paragraph.save_paragraph_text(ch, pi, text, root=api.ROOT)
+        if ok:
+            try:
+                _pok, _pinfo = _pv.record_layer_changes(
+                    api.ROOT, ch, prev_layers, _pv.SOURCE_AUTHOR_EDIT)
+                if not _pok:
+                    print("[provenance] WARN 手改段落来源未记入：%s" % (_pinfo,))
+            except Exception as _pe:                         # noqa: BLE001
+                print("[provenance] WARN 手改段落来源记录失败：%s: %s"
+                      % (type(_pe).__name__, str(_pe)[:160]))
         return (200 if ok else 400), {"ok": ok, "message": msg,
                                       "chapter": ch, "paragraph_index": pi}
     except Exception as e:                                # noqa: BLE001
@@ -877,6 +888,8 @@ def handle_paragraph_apply(h, body):
         return bad
     try:
         import refine_paragraph as rp
+        from utils import provenance as _pv
+        prev_layers = _pv.snapshot_chapter_layers(api.ROOT, ch)
         cid = body.get("cid") or None
         force = body.get("force") is True
         # 冲突摊开、不覆盖（2026-11-15，Papilot ⑧）：候选生成之后这一段被改过时，
@@ -916,6 +929,15 @@ def handle_paragraph_apply(h, body):
             payload["recheck"] = recheck
         if settled:
             payload["settled"] = settled
+        if ok:
+            try:
+                _pok, _pinfo = _pv.record_layer_changes(
+                    api.ROOT, ch, prev_layers, _pv.SOURCE_AI_REWRITE)
+                if not _pok:
+                    print("[provenance] WARN 采用候选来源未记入：%s" % (_pinfo,))
+            except Exception as _pe:                         # noqa: BLE001
+                print("[provenance] WARN 采用候选来源记录失败：%s: %s"
+                      % (type(_pe).__name__, str(_pe)[:160]))
         return (200 if ok else 400), payload
     except Exception as e:                                   # noqa: BLE001
         return 500, {"ok": False, "error": type(e).__name__ + ": " + str(e)[:200]}

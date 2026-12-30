@@ -6,6 +6,7 @@
 | 方法 | 路径 | 干什么 | Agent 可调用 |
 |---|---|---|---|
 | GET  | `/canon/ledger?chapter=N` | 读事实台账 + 第 N 章裁定卡 + 写前体检结果 | ✅ 只读 |
+| GET  | `/canon/provenance?chapter=N` | 读第 N 章逐句来源标签（P0-3 第二刀） | ✅ 只读 |
 | POST | `/canon/card`   | **保存第 N 章裁定卡**（time_anchor 必填；旧版备份） | ❌ 403（GUI 双因子） |
 | POST | `/canon/ledger` | **保存事实台账**（facts / cognition；旧版备份） | ❌ 403（GUI 双因子） |
 
@@ -97,6 +98,17 @@ def handle_canon_ledger(h):
     try:
         chapter = _chapter_of(h)
         return 200, _snapshot(str(api.ROOT), chapter)
+    except Exception as e:                                     # noqa: BLE001
+        return 500, {"ok": False, "error": "%s: %s" % (type(e).__name__, str(e)[:200])}
+
+
+def handle_canon_provenance(h):
+    """`GET /canon/provenance?chapter=N` —— 逐句来源标签（只读，不写盘）。"""
+    try:
+        chapter = _chapter_of(h)
+        from utils import provenance as pv
+        data = pv.summarize(str(api.ROOT), chapter)
+        return 200, data
     except Exception as e:                                     # noqa: BLE001
         return 500, {"ok": False, "error": "%s: %s" % (type(e).__name__, str(e)[:200])}
 

@@ -2311,6 +2311,11 @@ def main(argv=None):
                                    "有 issue 退出码 1，未配置明说未生效")
     p_anchor.add_argument("--chapter", type=int, default=None,
                           help="只查第 N 章（不给=全书）")
+    p_prov = sub.add_parser("provenance", parents=[common],
+                            help="逐句来源标签（P0-3 第二刀）：只读；"
+                                 "读不出时退 1，不冒充全部未记录")
+    p_prov.add_argument("--chapter", type=int, default=None,
+                        help="只查第 N 章（不给=全书）")
     p_rel = sub.add_parser("release-check", parents=[common],
                            help="发版前必跑：质量门 + 全量测试 + MCP 真机握手 + e2e 视觉验收 + 产物核验")
     p_rel.add_argument("--skip-e2e", action="store_true",
@@ -2684,6 +2689,17 @@ def main(argv=None):
                 print("  ⚠ " + str(w))
         if not data.get("active"):
             return 0          # 未生效：不算红，但上面已明说“不是通过”
+        return 0 if data.get("ok") else 1
+
+    if args.cmd == "provenance":
+        # 逐句来源标签（P0-3 第二刀，2026-12-30）：只读，不写盘、不调模型。
+        from utils import provenance as _prov
+        data = (_prov.summarize(str(root), args.chapter)
+                if args.chapter else _prov.summarize_book(str(root)))
+        if as_json:
+            print(json.dumps(data, ensure_ascii=False, indent=2))
+        else:
+            print(_prov.render(data))
         return 0 if data.get("ok") else 1
 
     if args.cmd == "reconcile":

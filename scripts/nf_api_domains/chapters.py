@@ -441,6 +441,7 @@ def handle_chapters_save(h, body):
         content, _title_fixed = normalize_chapter_title(content)
         content, counts = normalize_chinese_punctuation_with_counts(content)
 
+        old_content = p.read_text(encoding="utf-8") if p.is_file() else ""
         backup = _backup(n, p)
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(content, encoding="utf-8")
@@ -456,6 +457,18 @@ def handle_chapters_save(h, body):
                                     "data/chapters/%s/%02d.md" % (layer, n))
         except Exception:                                    # noqa: BLE001
             pass
+        # 逐句来源（P0-3 第二刀）：作者手改后，新/改句标“作者改动”；
+        # 没动过的旧句保持原标签（旧工作区没有账的按当前层补默认来源）。
+        try:
+            from utils import provenance as _pv
+            _pok, _pinfo = _pv.record_change(
+                api.ROOT, n, old_content, content, _pv.SOURCE_AUTHOR_EDIT,
+                old_default=_pv.default_for_layer(layer))
+            if not _pok:
+                print("[provenance] WARN 作者手改来源未记入：%s" % (_pinfo,))
+        except Exception as _pe:                             # noqa: BLE001
+            print("[provenance] WARN 作者手改来源记录失败：%s: %s"
+                  % (type(_pe).__name__, str(_pe)[:160]))
 
         tw = _target_words()
         words = _count_words(content)
