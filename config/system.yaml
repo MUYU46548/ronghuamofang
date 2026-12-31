@@ -21,12 +21,18 @@ dsh:
   #              `profile "desktop" is managed exclusively by the Electron application`，
   #              连 `--dump-config` 都拒。墨坊走命令行，所以填这个等于跑不起来
   #              （07 之前一直是它 —— 这正是 chapter_log 长期 0 行的原因）。
-  #   headless = **现在用这个**：provider 与默认模型已从桌面端搬到
-  #              `~/.dsh/profiles/headless/cordis.patch.yml`（commandcode / 基元律动 /
-  #              opencode-go 三家），key 来自 `~/.dsh/.env`。**不要**打开
-  #              authorization / deepseek-account 两个插件 —— 它们会把调用接到官方账户
-  #              并按量计费（2026-11-20 实测 27 次 ¥0.13）。
+  #   headless = **现在用这个**：provider 定义来自
+  #              `~/.dsh/profiles/headless/cordis.patch.yml`，key 来自 `~/.dsh/.env`。
+  #              **不要**打开 authorization / deepseek-account 两个插件 —— 它们会把调用
+  #              接到官方账户并按量计费（2026-11-20 实测 27 次 ¥0.13）。
+  #              默认模型不信任 headless 里那份旧副本（11-25 从桌面抄的；桌面后来换
+  #              模型它就过期，2026-12-31 opencode-go 401）→ 见下面的 follow 键。
   profile: headless
+  # 跟随 DSH 桌面当前默认模型（2026-12-31）：true = 每次调用前读 DSH 桌面 profile 的
+  # `agent-default-model` 与所选 provider 定义，生成临时 `--patch` 覆盖层交给 headless；
+  # 只读，不改 DSH profile、不写死 provider。读不到桌面 profile 时告警并退回 headless
+  # 自己的配置。缺键的老工作区也按 true 走。
+  follow_dsh_default_model: true
   # 启动器路径。留空 = 自动定位（NF_DSH_BIN → Windows 安装位置 → PATH）。
   # 找不到时**明确失败**（exit 127 + 可行动报错），不会静默当成跑过。
   bin: ""
@@ -456,4 +462,3 @@ logging:
 #     font: ""
 #     on_unbalanced: warn      # warn = 只警告；fail = 当失败（删成品）
 #     extra_literal: []        # 追加字面替换：[{from: 甲, to: 乙}]
-

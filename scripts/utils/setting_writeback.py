@@ -1472,9 +1472,10 @@ def _run_task(root: Any, client: Any, task_dir: Path, name: str, prompt: str,
     result = client.run_task(task_file) or {}
     _record_usage(batch, result)
     if result.get("exit_code"):
+        detail = str(result.get("error") or result.get("stderr_tail")
+                     or result.get("stdout_tail") or "").strip()
         raise WritebackError("模型调用失败（exit=%s）：%s"
-                             % (result.get("exit_code"),
-                                str(result.get("error") or result.get("stdout_tail") or "")[:200]))
+                             % (result.get("exit_code"), detail[:300]))
     if not out_path.is_file():
         raise WritebackError("模型没有把结果写到指定文件：%s（%s）"
                              % (out_path.name,

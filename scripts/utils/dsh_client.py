@@ -307,7 +307,8 @@ class DshClient:
                  approval_policy=None, session_continuation=False,
                  request_max_tokens=None, add_dirs=None, profile=None,
                  transport_retries=2, transport_backoff_sec=5, base_args=None,
-                 writing_boundary=True, text_writing=False):
+                 writing_boundary=True, text_writing=False,
+                 follow_dsh_default_model=False):
         self.dsh_bin = resolve_dsh_bin(dsh_bin)
         # 允许配置覆盖：`{profile}` 会被替换成实际 profile 名。
         args = [str(a) for a in (base_args or self.DEFAULT_BASE_ARGS)]
@@ -323,10 +324,14 @@ class DshClient:
         # make_client 按 config 的 dsh.text_writing 显式打开。
         self.text_writing = bool(text_writing)
         self._text_patch_path = None
-        # 模型由 DSH 自己的 profile 决定：墨坊**只发任务书**，不传模型名
-        # （2026-11-20 作者定案：连名字都不该传。--model 在 headless 下本就不存在，
-        #  也刻意不用 --patch 去覆盖 agent-default-model —— 那是 DSH 的配置主权）。
+        # 模型：DSH 命令行没有 --model，只能看 profile；但 headless 是独立 profile，
+        # 11-25 抄进它的 provider/默认模型会随桌面改模型而失效（2026-12-31 opencode-go 401）。
+        # follow_dsh_default_model=True 时只读不写：每次调用从 DSH 桌面 profile 的
+        # agent-default-model + 所选 provider 定义生成 --patch 覆盖层交给 headless
+        # （utils/dsh_model_overlay.py）；不改 DSH profile，不写死 provider。
         self.model = model
+        self.follow_dsh_default_model = bool(follow_dsh_default_model)
+        self._model_overlay_path = None
         # None → 不传 --permission-mode，用 profile 自带的 sandbox 模式
         # （headless patch 的默认是 workspace-write，工作区 = 进程 cwd）
         self.permission_mode = str(permission_mode or "").strip() or None
@@ -412,7 +417,7 @@ class DshClient:
 
     # ------------------------------------------------------------ 命令构造
 
-    def _build_cmd(self, session_id=None, patch=None):
+    def _build_cmd(self, session_id=None, patch=None, extra_patches=None):
         """`<dsh> <base_args> [选项] -`（任务走 stdin）。
 
         `base_args` 默认就是 `--profile <profile> --json`，与旧行为逐字一致；
@@ -426,6 +431,11 @@ class DshClient:
         if patch:
             # launcher 级选项必须排在 app 参数之前（2026-11-27 实测可组合）。
             cmd += ["--patch", str(patch)]
+        for extra in (extra_patches or []):
+            if extra:
+                # --patch 可重复（CLI --help：repeatable）；模型镜像与写作工具边界分开传，
+                # 不把两种职责揉进同一份文件（2026-12-31）。
+                cmd += ["--patch", str(extra)]
         cmd += base
         if self.approval_policy:
             cmd += ["--approval-policy", self.approval_policy]
@@ -524,6 +534,26 @@ class DshClient:
             return None
         self._writing_patch_path = str(p)
         return self._writing_patch_path
+
+    def _model_overlay(self):
+        """DSH 桌面当前默认模型的 --patch 文件（只读生成；不写 DSH profile）。
+
+        2026-12-31：headless profile 里的旧副本会随桌面换模型过期（opencode-go 401）。
+        开启 follow_dsh_default_model 时，从桌面 profile 的 agent-default-model
+        + 所选 provider 定义生成覆盖层；读不到只告警一次，退回 headless 自己的配置。
+        """
+        if not self.follow_dsh_default_model:
+            return None
+        if self._model_overlay_path is not None:
+            return self._model_overlay_path or None
+        try:
+            from utils.dsh_model_overlay import write_model_overlay
+            self._model_overlay_path = str(write_model_overlay())
+        except Exception as e:                          # noqa: BLE001
+            self._model_overlay_path = ""
+            print("[dsh_client] WARN 读不到 DSH 桌面当前默认模型（%s）→ "
+                  "本次沿用 headless profile 自己的模型配置" % str(e)[:220])
+        return self._model_overlay_path or None
 
     def _text_patch(self):
         """纯文本写作的覆盖层：**连 tool-fs 也禁**，模型只能回复正文。"""
@@ -995,7 +1025,8 @@ class DshClient:
                    and self._is_writing_task(task_path))
         use_patch = patch if patch is not None else (
             self._writing_patch() if writing else None)
-        cmd = self._build_cmd(session_id, patch=use_patch)
+        cmd = self._build_cmd(session_id, patch=use_patch,
+                              extra_patches=[self._model_overlay()])
         text = prompt if prompt is not None else self._task_prompt(task_path, inline=writing)
         wd = workdir or self._infer_workdir(task_path)
         # 输入量异常预警（2026-11-29，作者拍板 A+A）：**在 spawn 之前**比一比——“发完再拦”
@@ -1142,7 +1173,8 @@ class DshClient:
         """
         import queue as _queue
 
-        cmd = self._build_cmd(session_id, patch=patch)
+        cmd = self._build_cmd(session_id, patch=patch,
+                              extra_patches=[self._model_overlay()])
         text = prompt if prompt is not None else task_text
         wd = workdir or self._infer_workdir(task_path)
         # 与 _run_once 同一条判据、同一个模块（utils/input_guard）；**spawn 之前**量。

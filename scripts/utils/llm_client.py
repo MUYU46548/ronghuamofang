@@ -630,6 +630,11 @@ def make_client(cfg, model_key="default", verbose=True):
             # 对齐 ainovel-cli 的 draft_chapter / Sudowrite Draft。默认开；
             # 关掉回到“agent 循环 + 工具写盘”（慢，但可作回退）。
             text_writing=bool(dcfg.get("text_writing", True)),
+            # 2026-12-31（真机 401 事故）：不再信 headless profile 里那份旧副本；
+            # 每次调用读 DSH 桌面 profile 当前默认模型 + 所选 provider 定义，
+            # 生成 --patch 覆盖层交给 headless（只读，不改 DSH profile）。
+            # 缺键的老工作区也默认开（否则仍会被旧通道 401 挡住）。
+            follow_dsh_default_model=bool(dcfg.get("follow_dsh_default_model", True)),
         )
 
     # 2026-11-25（F8 第三步）：direct / hermes 两条分支已摘除。

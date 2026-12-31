@@ -38,6 +38,13 @@ NovelForge（对外品牌名：**绒花墨坊** / `ronghuamofang`）是基于AI�
   三把 key 写进 `~/.dsh/.env`（值来自 `~/.dsh/.credentials.yaml` 的 `refs:`）。
   **不要打开 `authorization` / `deepseek-account`** —— 那两条会接官方账户并按量计费
   （2026-11-20 实测 27 次 ¥0.13）。
+  ⚠ **2026-12-31 起：模型/渠道不再信任 headless 里的旧副本**。桌面从 opencode-go 换到
+  commandcode 后，headless 的副本没跟着变 → 401 Invalid credential。现在默认
+  `dsh.follow_dsh_default_model: true`：DshClient 每次调用读 **desktop profile 的
+  `agent-default-model` + 所选 provider 定义**，生成临时 `--patch`（`scripts/utils/dsh_model_overlay.py`）
+  交给 headless；不改 DSH profile、不写死 provider；读不到桌面 profile 才告警并退回
+  headless 自己的配置。方寸能用 DSH 默认模型是因为它是 DSH 进程内插件
+  （`agentDefaultModel.currentSelection()`）；命令行只能读同一份持久化配置。
 
 所有调用点经 `make_client(cfg, role)` 取客户端，零调用点硬编码引擎；`engine: self` 下 `make_client` **直接抛错** —— 防"配了 self、后台却偷偷按量跑模型"这类静默失真。
 
@@ -45,7 +52,7 @@ NovelForge（对外品牌名：**绒花墨坊** / `ronghuamofang`）是基于AI�
 
 历史事故（留作背景，别再重复发明）：glm-5.x / kimi 等模型默认进 thinking 时正文全写进 `reasoning_content`、`content` 为空，思考 token 还吃掉 `max_tokens` 预算 → 产出空白。
 
-现在的边界：**思考模式由 DSH profile 的 `agent-default-model` 决定，墨坊不参与**。`config/system.yaml` 里 `providers.<id>.disable_thinking_*` 这些键**已无代码消费**（保留是为避免破坏性改动，不代表还能生效）。
+现在的边界：**模型与思考模式由 DSH 桌面 profile 的 `agent-default-model` 决定**（墨坊运行时镜像它，不改它；见上）。`config/system.yaml` 里 `providers.<id>.disable_thinking_*` 这些键**已无代码消费**（保留是为避免破坏性改动，不代表还能生效）。
 
 **产出契约（2026-09-23 定，2026-11-25 收敛到 dsh）**：`finish_reason == "length"` 表示**输出被截断、正文不完整** —— 一律**不落盘**、`exit_code: 2`。`dsh` 侧由 `max-tokens` 事件映射成 `finish_reason="length"` + `exit_code=2`（判据在 `dsh_client.py`），调用方仍只以 `exit_code != 0` 判失败，这一点没变。
 
@@ -437,7 +444,8 @@ stage4 也补了同一道校验（此前是唯一既不设上限、也不校验�
 客户端在 `scripts/utils/dsh_client.py`（契约沿用已删除的 `HermesClient`：`run_task` / `run_task_stream` /
 `_post_chat` / `_post_chat_stream` / `write_task` / `writes_files=True` —— 所以 31 个调用点零改动）。
 
-- **白名单/模型**：dsh **没有** `--model` 旋钮（desktop / headless 都没有），模型由 profile 决定，
+- **白名单/模型**：dsh **没有** `--model` 旋钮（desktop / headless 都没有）；模型取
+  **DSH 桌面 profile 当前的 `agent-default-model`**，经 `--patch` 镜像给 headless（2026-12-31），
   `model.*` 不参与；结果里 `model` 记 `dsh-default`（不冒充具体模型名）。
 - **没有 max_tokens 旋钮**：所以 stage4 的"目标字数装不下输出上限"容量闸门在 dsh 下**跳过**
   （判据是客户端属性 `max_tokens_knob=False`，不写死引擎名）—— 否则 `budget.per_request_max_tokens`
@@ -635,8 +643,8 @@ Agent 模式可调用与禁止调用端点清单）。日常只需记住两个�
 - `data/`、`history/` 不进 Git（由 history/ 快照承担版本职责）；`prompts/`、`config/`、`scripts/` 进 Git
 - **用户私人数据不进 Git**：`materials/original_scraps/`（及 `_backup/`）永不随源码仓库走，后续由独立的
   导入/导出功能承担迁移；碎片→卡片落盘一律由 Python 执行（模型写入白名单只有 `data/**`），且覆盖前先备份
-- **模型凭据**：只有 `dsh` 一条路（DeepSeek Harness `headless` 档）。provider 从桌面端搬过来，key 在 `~/.dsh/.env`，**本项目不存 Key、不读项目 `.env`**。`config/system.yaml` 里的 `providers` / `model` / `RATES` 是**历史配置**，已无运行路径消费（保留是为了不破坏既有工作区；不要因为“看着没用”就删，但也不要以为改它能影响运行）。**模型与渠道由 DSH profile 决定** —— 要换模型去改 `$DSH_HOME/profiles/headless/cordis.patch.yml` 的 `agent-default-model`，不是改墨坊的配置。
-- **DSH（engine: dsh，唯一执行层）**：任务文件必须自包含（`dsh --profile headless` 无 `--model`，模型由 profile 决定）；进程 cwd = workspace 就是 sandbox 写范围，`_infer_workdir` 从任务书路径反推项目根，**不要给它传相对路径任务书**；没有实时审批通道（`approval_policy: never`），任务书里不要要求“等人确认”的动作，一律会被拒
+- **模型凭据**：只有 `dsh` 一条路（DeepSeek Harness `headless` 档执行）。key 在 `~/.dsh/.env`，**本项目不存 Key、不读项目 `.env`**。`config/system.yaml` 里的 `providers` / `model` / `RATES` 是**历史配置**，已无运行路径消费（保留是为了不破坏既有工作区；不要因为“看着没用”就删，但也不要以为改它能影响运行）。**模型与渠道以 DSH 桌面 profile 为准** —— 要换模型、换渠道在 DSH 里改（写桌面 `cordis.patch.yml`），墨坊每次调用跟着读；不要改 headless 里那份旧副本。
+- **DSH（engine: dsh，唯一执行层）**：任务文件必须自包含（`dsh --profile headless` 无 `--model`，模型取桌面 profile 当前默认值并经 `--patch` 镜像，见上）；进程 cwd = workspace 就是 sandbox 写范围，`_infer_workdir` 从任务书路径反推项目根，**不要给它传相对路径任务书**；没有实时审批通道（`approval_policy: never`），任务书里不要要求“等人确认”的动作，一律会被拒
 - **本地 API（nf_api.py）**：函数级复用 orchestrator/approve/reject/refine，不经过 Hermes 子进程；客户端注入走 `_client_for_env`（默认 make_client 真引擎，`NF_API_ALLOW_FAKE=1`/`--allow-fake` 时注入 FakeClient——**仅限测试**，自测脚本运行会清空 data/ 运行产物）；服务默认只绑 127.0.0.1
 - **GUI 交互纪律**：① 运行入口唯一（流水线页签顶部的“一键工作流”条，旧的 `.run-all-bar` 已删——
   新增运行按钮一律并入该条，不让两套入口并存）；② 破坏性操作走应用内确认框 + 勾选护栏，不用
