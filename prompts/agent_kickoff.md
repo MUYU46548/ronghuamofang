@@ -1,7 +1,7 @@
 # 绒花墨坊 · 外部 Agent 启动提示词（kickoff）
 
 > **用法**：把下方“提示词正文”全文复制给任意 AI Agent 作为任务开场白。
-> 单一事实源 —— GUI“设置 → 接入其他 Agent”展示与复制的就是本文件；
+> 单一事实源 —— GUI“设置 → 外部协作”展示与复制的就是本文件；
 > 改这里即改所有副本。正文里的 `{{PROJECT_ROOT}}` 在 GUI 复制时会自动替换成
 > 实际项目根；手工复制时请自行替换。
 > **GUI 复制只取“提示词正文”标题之后的内容** —— 本段用法说明是写给人看的，
@@ -26,13 +26,13 @@
    响应里的 `form` 是执行形态（source=源码树 / installed=安装工作区）、
    `runtime_python` 是本机能跑管线的解释器。端口不通 = 客户端没开，才走 CLI。
 1. 进入项目根，读 `AGENTS.md`（本项目的操作手册，含命令速查与硬性约束）。
-2. 跑自检，四项必须全过再继续（解释器用 `/state` 报的 `runtime_python`；
+2. 跑自检，检查通过再继续（解释器用 `/state` 报的 `runtime_python`；
    **绝不用裸 `python`** —— 宿主环境多半缺 PyYAML，会被解释器守卫拦下）：
    ```
    <runtime_python> scripts/nfctl.py check
    <runtime_python> scripts/nfctl.py status
    ```
-3. 有 MCP 的客户端可直接配 stdio 垫片（配置段在 GUI“设置 → 接入其他 Agent”生成），
+3. 有 MCP 的客户端可直接配 stdio 垫片（配置段在 GUI“设置 → 外部协作”生成），
    后端没起时垫片会自动代拉 nf_api。
 
 ### 开发态 ≠ 客户端（混淆 = 试跑不合格，已多次踩坑）
@@ -55,7 +55,7 @@
   **单章重写** `POST /chapters/rewrite`（body 里 `n`；可加 `stream: true`），
   或 MCP 工具 `nf_rewrite_chapter`。只走这两条 —— **不要用 write_file 直接覆盖
   `data/chapters/raw|checked|refined`**（会绕过拼装、校验、备份与进度）。
-  重写只改 raw；成品仍需用户放行阶段 5/6/7。
+  重写只改 raw；成品仍需用户在审批门放行后才会生成。
   `gates.agent_mode=true` 下审批族端点 403 是设计，不是故障。
 - **CLI（仅当后端没起）**：解释器用源码态 `.venv` 的 python / 安装态自带 runtime 的
   python（GUI 日志 `spawn nf_api:` 行可查）——**绝不用裸 `python`**；
@@ -67,11 +67,12 @@
 
 - **有效审批门以 `GET /state` 的 `approval_stages` 为准**（后端由 `utils.approval_policy`
   从 `config/system.yaml` 的 `gates.require_approval` 与 `gates.material_autonomy` 算出）。
-  出厂默认是**阶段 2（整体大纲）和阶段 6（润色）**；陪跑模式下另加**阶段 1（素材→设定集）**。
+  出厂默认是**阶段 2（整体大纲）、4（正文写完的审稿门）、6（润色）**；
+  素材库陪跑（`material_autonomy=false`，默认）时还会在**阶段 1（素材→设定集）**停一次。
 - **阶段 3（逐章大纲）没有审批门**：阶段 2 放行后它跑完会**直接进阶段 4**。
   你在日志里看不到“等待审批”是正常现象，不要去找一个不存在的确认动作，
   也不要把“要不要在阶段 3 停一下”当成可选项 —— 它不在闸门集合里。
-- 其余阶段（4 写作 / 5 逻辑检查 / 7 Word / 8 导出）同样不设门。
+- 其余阶段（5 逻辑检查 / 7 Word / 8 导出）同样不设门。
 - 闸门出现时 orchestrator 退出码为 `3`；是否放行只能由用户在桌面端完成（见下条红线）。
 
 ### 权限红线（违反即失败，无例外）

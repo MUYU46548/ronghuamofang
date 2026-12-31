@@ -505,7 +505,7 @@ stage4 也补了同一道校验（此前是唯一既不设上限、也不校验�
    判据：`tests/unit/test_read_modify_surface.py`。
    **垫片自启动（2026-10-06）**：`nf_mcp_stdio_bridge.py` 起来时若 8765 `/health` 不通
    会**代拉一次 nf_api**（连带起 8766），最多等 12s；逃生门 `NF_BRIDGE_NO_AUTOSTART=1`
-   （测试/握手自检必设）。配置段在 GUI“设置 → 接入其他 Agent”按运行态生成；
+   （测试/握手自检必设）。配置段在 GUI“设置 → 外部协作”按运行态生成；
    外部 Agent 启动提示词单一事实源 `prompts/agent_kickoff.md`（同页一键复制）。
    ⚠️ **8766 不是标准 MCP 传输**（是 TCP + 换行分帧的裸 JSON-RPC）——标准 MCP 客户端
    （Hermes / Claude Code / Cline）**必须经 stdio 垫片**接入：

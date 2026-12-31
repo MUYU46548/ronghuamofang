@@ -145,7 +145,7 @@ const STEPS = [
 
         <template v-else-if="info">
           <p class="about-lead">
-            输入混沌素材，输出结构化长篇小说（Markdown → Word）：七阶段流水线自主执行，
+            输入混沌素材，输出结构化长篇小说（Markdown → Word）：八阶段流水线自主执行，
             你只保留审批权（暂停 / 打回 / 重跑），每一笔都记账，花超了会自动停。
           </p>
 
@@ -219,7 +219,7 @@ const STEPS = [
           </div>
           <div class="meta" style="margin-top: 8px;">
             © 2026 暮雨（MUYU46548）。本程序以 MIT 许可发布；内置第三方组件：
-            Electron（MIT）、Vue 3（MIT）、python-docx（MIT）、lxml（BSD-3）、PyYAML（MIT），
+            Electron（MIT）、Vue 3（MIT）、python-docx（MIT）、lxml（BSD-3）、PyYAML（MIT）、pdfminer.six（MIT），
             完整清单见仓库 THIRD-PARTY.md。
           </div>
         </template>

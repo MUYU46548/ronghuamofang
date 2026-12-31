@@ -1,7 +1,9 @@
 # 第三方组件与许可（THIRD-PARTY NOTICES）
 
 绒花墨坊（Ronghua Mofang / NovelForge）本体以 **MIT** 许可发布（见 `LICENSE`）。
-程序在运行期使用/分发下列第三方组件，各自保留其原始许可与版权声明。
+程序在运行期使用/分发下列第三方组件，各自保留其原始许可与版权声明。版本以
+`requirements.txt`（Python 运行依赖）与 `console/package.json`（桌面控制台依赖）为准；
+下表写的是当前锁定的主要版本。
 
 ## 运行期依赖（Python）
 
@@ -14,7 +16,7 @@
 | pdfminer.six | 20260107 | **MIT** | 读 `.pdf` 参考稿正文（文风拆解用） | https://github.com/pdfminer/pdfminer.six |
 | charset-normalizer | 3.5.3 | MIT | pdfminer.six 的依赖 | https://github.com/jawah/charset_normalizer |
 
-完整锁定版本见 `requirements.txt`。
+完整锁定版本见 `requirements.txt`；传递依赖的实际版本以安装元数据为准。
 
 > **关于 .pdf 支持（2026-11-29 换库）**：此前用的是 PyMuPDF，它是 **AGPL-3.0**
 > （或买 Artifex 商业许可）。AGPL 的硬条款是“分发即传染”—— 只要把安装包交给
@@ -31,6 +33,8 @@
 
 ## 桌面控制台（Node / Electron）
 
+### 运行与打包
+
 | 组件 | 版本 | 许可 | 用途 |
 |------|------|------|------|
 | Electron | 28.3.3 | MIT | 桌面外壳（Chromium + Node） |
@@ -43,7 +47,29 @@
 | tailwind-merge | 2.x | MIT | 合并 Tailwind 类名（界面基座组件） |
 | Tailwind CSS | 3.x | MIT | 控制台样式基座 |
 
+### 构建与开发工具（不随安装包分发）
+
+| 组件 | 版本 | 许可 | 用途 |
+|------|------|------|------|
+| @vitejs/plugin-vue | 5.2.1 | MIT | Vue 单文件组件编译 |
+| postcss | 8.4.49 | MIT | CSS 处理 |
+| autoprefixer | 10.4.20 | MIT | 浏览器前缀 |
+| concurrently | 10.0.5 | MIT | 并行开发脚本 |
+| cross-env | 10.1.0 | MIT | 跨平台环境变量 |
+| wait-on | 9.1.0 | MIT | 等待端口就绪 |
+| ico | 0.3.3 | MIT | 图标相关脚本（包内 MIT-LICENSE） |
+| jimp | 1.6.1 | MIT | 图标图像处理 |
+| png-to-ico | 3.0.2 | MIT | PNG 转 ICO |
+
 完整锁定版本见 `console/package.json`。
+
+## 开发与测试工具（Python，不随安装包分发）
+
+| 组件 | 版本 | 许可 | 用途 |
+|------|------|------|------|
+| pyflakes | 3.4.0 | MIT | 静态检查 |
+| Playwright | 1.63.* | Apache-2.0 | 真机视觉验收 |
+| MCP Python SDK（`mcp`） | 2.2.0 | MIT | MCP 握手自检 |
 
 ## 研究参考（未包含代码，不构成依赖）
 

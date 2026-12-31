@@ -1,5 +1,8 @@
 // 免责声明 · 文案与版本管理（单一事实源）
 // ─────────────────────────────────────────────────────────────
+// 2026-12-31 校正（v2.2）：“外部 Agent 目前只支持 DeepSeek Harness”已过期 ——
+// 外部协作按通用本机接口 / MCP 接入（DeepSeek Harness、Claude Code、Cline 等均可），
+// 改掉旧说法；条款其余内容不变。
 // 2026-12-19 增补（v2.1）：补“知识库数据源由你选择、外部 Agent 授权后能读文件、
 // 密钥与隐私不要放进读取路径”三条边界（作者要求）。
 // 2026-12-03 重写（v2.0）：上一版写于 2026-10，当时还有“直连厂商 / 存 API Key /
@@ -21,11 +24,11 @@
 // orchestrator 这类内部代号；必须让没用过开发工具的人也能读懂自己同意了什么。
 // ─────────────────────────────────────────────────────────────
 
-export const DISCLAIMER_VERSION = 2.1;
+export const DISCLAIMER_VERSION = 2.2;
 // 内容指纹：对本文件全文（`export const DISCLAIMER_CONTENT_SHA` 行本身除外）
 // 的 sha256 前 12 位。它并入 ack 键 —— 正文只要被改动，全体用户下次启动
 // 必须重新确认；“条款更新要不要重新确认”因此是机制，不是记性。
-export const DISCLAIMER_CONTENT_SHA = "f481f51a82cc";
+export const DISCLAIMER_CONTENT_SHA = "4d4218a87fa2";
 export const DISCLAIMER_ACK_KEY = "mofang_disclaimer_ack_v" + DISCLAIMER_VERSION + "_" + DISCLAIMER_CONTENT_SHA;
 
 // —— A 版 · 首启强制弹窗（短版七段，必须滚到底 + 勾选）——
@@ -98,7 +101,7 @@ export const DISCLAIMER_FULL_SECTIONS = [
       "绒花墨坊不自带模型、不代理、不转售任何 AI 服务，也不保存 API Key、不内置账号体系。所有模型调用都经由你本机安装的 DeepSeek Harness 完成。",
       "模型名、可用性、额度与计费都由 DeepSeek Harness 及其连接的服务决定；墨坊不参与定价，也无法替你更换通道。Harness 未安装、未配置或不可用时，墨坊的 AI 功能就是不可用——这是设计，不是故障，也没有“直连模型”的备用通道。",
       "引擎为“自任务”时，墨坊只产出任务书、不调用任何模型（零 token），由你或外部执行方完成写作后再回填。",
-      "“外部驱动 / Agent 模式”允许外部 Agent（目前支持 DeepSeek Harness）调用墨坊的本机接口来推进流程。开启后运行由外部驱动；是否开启、何时关闭由你决定。签署本声明不代表授权任何外部方替你更换计费通道或修改引擎设置；一旦你开启它或明确授权某个外部 Agent，该 Agent 就能按你授予的权限读取墨坊的数据和你接入的文件（包括知识库中未被排除的笔记）。",
+      "“外部驱动 / Agent 模式”允许外部 Agent（例如 DeepSeek Harness、Claude Code、Cline 等，经本机接口接入）调用墨坊的本机接口来推进流程。开启后运行由外部驱动；是否开启、何时关闭由你决定。签署本声明不代表授权任何外部方替你更换计费通道或修改引擎设置；一旦你开启它或明确授权某个外部 Agent，该 Agent 就能按你授予的权限读取墨坊的数据和你接入的文件（包括知识库中未被排除的笔记）。",
     ],
   },
   {

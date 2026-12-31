@@ -3848,7 +3848,7 @@ const nextAction = computed(() => {
              hint: pend.status === "failed" ? "上次运行失败，可重试" : "从断点续跑" };
   }
   if (stages.length && stages.every((s) => s.status === "done")) {
-    return { kind: "publish", label: "生成 Word 成品", hint: "七阶段已完成" };
+    return { kind: "publish", label: "生成 Word 成品", hint: "八阶段已完成" };
   }
   return null;
 });
@@ -3864,7 +3864,7 @@ function isStageOpen(s) {
   if (k == null) return true;
   if (Object.prototype.hasOwnProperty.call(stageOpen.value, k)) return !!stageOpen.value[k];
   const nx = nextAction.value;
-  // 没有“下一步”可指（七阶段已跑完 / 还没载入）时全展开 —— 全折叠会让人找不到
+  // 没有“下一步”可指（八阶段已跑完 / 还没载入）时全展开 —— 全折叠会让人找不到
   // 打回、重跑这些唯一还能做的动作。
   if (!nx || nx.stage == null) return true;
   return nx.stage === k;
@@ -7235,7 +7235,7 @@ onUnmounted(() => {
           <div class="ps-item">
             <span class="ps-label">下一步</span>
             <span class="ps-value">{{ nextAction ? nextAction.label : '（已完成）' }}</span>
-            <span class="ps-sub">{{ nextAction ? nextAction.hint : '七阶段都跑完了，可以出成品' }}</span>
+    <span class="ps-sub">{{ nextAction ? nextAction.hint : '八阶段都跑完了，可以出成品' }}</span>
           </div>
         </div>
         <div class="ps-group ps-group-num">
@@ -7355,7 +7355,7 @@ onUnmounted(() => {
       <div class="flow-next">
         <div class="fq-next-main">
           <span class="meta">下一步</span>
-          <b>{{ nextAction ? nextAction.label : '（七阶段已完成，可生成成品或导出）' }}</b>
+      <b>{{ nextAction ? nextAction.label : '（八阶段已完成，可生成成品或导出）' }}</b>
           <span class="meta" v-if="nextAction && nextAction.hint">· {{ nextAction.hint }}</span>
         </div>
         <span class="spacer"></span>
@@ -7504,7 +7504,7 @@ onUnmounted(() => {
          不再发明像素值）。外层 span-12 表示它占满页面栅格整行。 -->
     <section v-if="tab === 'pipeline' && state" class="span-12 grid12" data-f3="pipeline">
       <div class="card span-7">
-        <h3>七阶段流水线</h3>
+        <h3>八阶段流水线</h3>
         <div class="progress"><div class="progress-in" :style="{ width: progressPct + '%' }"></div></div>
         <div v-for="s in stageList" :key="s.stage" class="stage-row">
           <div class="stage-info">
@@ -8662,7 +8662,7 @@ onUnmounted(() => {
               <span class="eng-name">DSH 后台执行（唯一支持，走订阅）</span>
               <span v-if="models.engine === 'dsh'" class="eng-badge">使用中</span>
             </div>
-            <div class="eng-desc">由 DeepSeek Harness 在后台逐个跑任务，走你的订阅额度；每步比直连慢，但不用开界面。
+            <div class="eng-desc">由 DeepSeek Harness 在后台逐个跑任务，走你的订阅额度；每步可能要等一会儿，但不用开界面。
               它只换“谁在跑”，读稿改稿仍在墨坊界面里做。</div>
             <div class="eng-tags"><span>走订阅</span><span>金额上限不生效</span><span>用你配的第三方渠道</span></div>
           </button>

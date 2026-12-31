@@ -28,7 +28,7 @@ const props = defineProps({
   selfEngine: { type: Boolean, default: false },
 });
 const SELF_HINT = "当前引擎是自任务（engine: self，只出任务书、不调模型），重写这一段要用模型。"
-  + "到“设置 → 引擎与模型”切到 direct / DSH 再用。";
+  + "到“设置 → 引擎与模型”切到 DSH 后台执行再用。";
 const selectedPara = ref(null);
 /* 自己改（2026-11-02，清单第 8 条）：与"提意见让模型重写"并列的第二条路。
    以前想改一个字也得提交重写 job 等结果 —— 人只能"再许愿一次"。 */
@@ -448,7 +448,7 @@ function jobClass(st) {
     <!-- self 模式前置说明（2026-11-11）：以前这个页签的按钮点了才报错，与章节编辑器不一致。 -->
     <div v-if="selfEngine" class="self-hint my-2 mb-3 rounded-lg border border-[color:var(--border)] bg-[color:var(--bg)] px-3 py-2 text-[13px] leading-[1.7] text-[color:var(--ink)]">
       ◻ <b>自任务模式：只出任务书，不调模型</b> —— 本页的“直接改正文 / 只看不改 / 批量直接改正文”
-      都要调模型，所以按钮不可用。要在这里改字，先到“设置 → 引擎与模型”选一个会真正改正文的运行方式；
+      都要调模型，所以按钮不可用。要在这里改字，先到“设置 → 引擎与模型”切到 DSH 后台执行；
       或改用“章节编辑器”里的段落批注（那边在自任务模式下会出任务书，写完你点采用才写进正文）。
     </div>
 
@@ -638,4 +638,3 @@ function jobClass(st) {
     <UiToast :message="toast" />
   </div>
 </template>
-
