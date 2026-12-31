@@ -183,6 +183,9 @@ def main():
     # 测试豁免，/state 报空 project_dir，于是“阶段列表折叠后锁还锁不锁”永远验不到。
     # 这里补上与 run_all.py 同款旁路；真要验闸看 e2e_packaged_license.py，不靠本脚本。
     os.environ.setdefault("NF_LICENSE_ACK", "1")
+    # 本脚本自起的后端带 NF_LICENSE_ACK=1（服务端看作已签），首启免责声明不会弹；
+    # 不声明这件事，ux.new_page 会按“首个上下文必弹”记一条假红（2026-12-31 复跑发现）。
+    os.environ.setdefault("NF_E2E_NO_FIRST_RUN", "1")
     try:
         from playwright.sync_api import sync_playwright            # noqa: F401
     except ImportError:
@@ -240,17 +243,23 @@ def main():
             page.locator(".tabs button:has-text('流水线')").click()
             page.wait_for_timeout(700)
             btn_next = page.locator(".flow-next button:text-is('⏎ 执行下一步')")
-            btn_all = page.locator(".flow-next button:text-is('全自动')")
-            btn_stream = page.locator(".flow-next button:text-is('流式全自动')")
+            # 2026-12-31：自动跑拆进下拉菜单（.fq-menu-item 里 b 是名字、span 是说明），
+            # 旧选择器 text-is('全自动') 已对不上（2026-12-03 改版后未维护）。
+            btn_all = page.locator(".flow-next .fq-menu-item:has(b:text-is('全自动'))")
+            btn_stream = page.locator(".flow-next .fq-menu-item:has(b:text-is('流式全自动'))")
             btn_word = page.locator(".flow-next button:text-is('📄 Word 成品')")
-            btn_quick = page.locator(".flow-quick button:has-text('运行所选工序')")
+            btn_quick = page.locator(".flow-quick button:has-text('运行所选')")
             check("\u300c执行下一步\u300d禁用（下一步=运行类）", btn_next.is_disabled())
             check("\u300c全自动\u300d禁用", btn_all.is_disabled())
             check("\u300c流式全自动\u300d禁用", btn_stream.is_disabled())
             check("\u300cWord 成品\u300d禁用", btn_word.is_disabled())
             check("\u300c运行所选工序\u300d禁用", btn_quick.is_disabled())
             check("锁定按钮带解释性 tooltip（不是无名禁用）",
-                  "外部协作" in (btn_all.get_attribute("title") or ""))
+                  "外部协作" in (btn_next.get_attribute("title") or ""))
+            banner = page.locator(".flow-strip .budget-banner")
+            check("流水线页有可见的锁定说明（不只 hover / 徽标）",
+                  banner.count() == 1 and "外部协作" in banner.inner_text(),
+                  banner.inner_text()[:120] if banner.count() else "无横幅")
             ux.shot(page, "LOCK1_flowbar_locked")
 
             # 阶段行“运行”也锁
@@ -320,7 +329,7 @@ def main():
                   gate_seen and not btn_next2.is_disabled())
             # 运行类仍然锁（对照：锁的是行为，不是全局禁用）
             check("同时运行类按钮仍锁", page.locator(
-                ".flow-next button:text-is('全自动')").is_disabled())
+                ".flow-next .fq-menu-item:has(b:text-is('全自动'))").is_disabled())
             ux.shot(page, "LOCK3_approve_not_locked")
 
             # ---------- 产品自带开关真能解锁（F1 收尾） ----------
@@ -349,7 +358,7 @@ def main():
             page.wait_for_timeout(900)
             check("关掉外部协作后 ⚡ 徽标消失", page.locator(".agent-mode-badge").count() == 0)
             check("解锁后\u300c全自动\u300d恢复可用",
-                  not page.locator(".flow-next button:text-is('全自动')").is_disabled())
+                  not page.locator(".flow-next .fq-menu-item:has(b:text-is('全自动'))").is_disabled())
             check("解锁后\u300c执行下一步\u300d恢复可用",
                   not page.locator(".flow-next button:text-is('⏎ 执行下一步')").is_disabled())
             check("外部协作开关没有弹原生 window.confirm", not native_dialogs, native_dialogs[:3])
