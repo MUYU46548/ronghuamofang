@@ -197,7 +197,13 @@
             {{ previewing ? "检查中…" : "重新检查路径" }}
           </UiButton>
           <span v-if="previewSummary" class="text-[length:12px] leading-[1.5]" :class="previewTone">{{ previewSummary }}</span>
-          <span class="text-[length:12px] leading-[1.5] text-[color:var(--ink-soft)]">会调用一次模型；完成后进入清单页，不写草稿</span>
+          <span
+            class="text-[length:12px] leading-[1.5]"
+            :class="busy === 'create' ? 'text-[color:var(--ink-warn)]' : 'text-[color:var(--ink-soft)]'"
+          >
+            <template v-if="busy === 'create'">正在生成清单：已等 {{ formatElapsed(elapsed) }}；模型要读完整本书并拟清单，通常要几分钟，别关窗口</template>
+            <template v-else>会调用一次模型；完成后进入清单页，不写草稿</template>
+          </span>
         </div>
       </div>
 
@@ -226,7 +232,7 @@
           <div class="flex flex-wrap items-center gap-[8px] border-b border-solid border-[var(--border)] px-[12px] py-[8px]">
             <h4 class="m-0 text-[length:15px] font-semibold leading-[1.4]">第 2 步 · 词条清单</h4>
             <span class="min-w-0 flex-1 text-[length:12px] leading-[1.5] text-[color:var(--ink-soft)]">
-              放行前不写任何草稿。逐条改名字、档位、模板列；点“放行并生成草稿”才会按所选模板写草稿。
+              放行前不写任何草稿。逐条改名字、档位、模板列；点“放行并生成草稿”后会给非“不建”的 {{ nonSkipCount }} 条逐条调模型写草稿（通常要几分钟）。
             </span>
             <span class="text-[length:12px] leading-[1.5] text-[color:var(--ink-soft)]">
               {{ dirtyCount ? dirtyCount + " 条未保存" : "清单已保存" }}
@@ -235,6 +241,25 @@
             <UiButton variant="primary" track="tool" :disabled="!!busy || !nonSkipCount" @click="releaseBatch">
               {{ busy === "release" ? "正在写草稿…" : "放行并生成草稿" }}
             </UiButton>
+          </div>
+
+          <div v-if="busy === 'release'" class="flex flex-col gap-[8px] border-b border-solid border-[var(--border)] px-[12px] py-[8px]">
+            <div class="flex flex-wrap items-center gap-[8px] text-[length:13px] leading-[1.5]">
+              <span class="font-semibold text-[color:var(--ink)]">正在生成草稿</span>
+              <span>已写 {{ releaseDone }} / {{ releaseTotal }} 份</span>
+              <span v-if="releaseProgress && releaseProgress.current" class="text-[color:var(--ink-soft)]">· 正在写：{{ releaseProgress.current }}</span>
+              <span class="text-[color:var(--ink-soft)]">· 已等 {{ formatElapsed(elapsed) }}（模型逐条写，可能要几分钟；别关窗口）</span>
+            </div>
+            <div
+              class="h-[4px] w-full overflow-hidden rounded-full bg-[var(--field-inset)]"
+              role="progressbar"
+              :aria-valuenow="releaseDone"
+              :aria-valuemin="0"
+              :aria-valuemax="releaseTotal"
+              aria-label="放行进度"
+            >
+              <div class="h-full rounded-full bg-[var(--accent)] transition-[width] duration-300" :style="{ width: releasePercent + '%' }"></div>
+            </div>
           </div>
 
           <UiEmptyState v-if="!batch.items.length" track="tool" class="m-[12px]">
@@ -719,6 +744,10 @@ const preview = ref(PREVIEW_EMPTY());
 const previewing = ref(false);
 const previewLoaded = ref(false);
 const previewError = ref("");
+const elapsed = ref(0);
+const releaseProgress = ref(null);
+let elapsedTimer = 0;
+let progressTimer = 0;
 
 const dirty = reactive({});
 const draftView = ref("preview");
@@ -806,6 +835,21 @@ const rightPageHtml = computed(() => (rightPage.value ? renderWritebackMarkdown(
 
 const dirtyCount = computed(() => Object.keys(dirty).length);
 const nonSkipCount = computed(() => (batch.value ? (batch.value.items || []).filter((x) => x.decision !== "skip").length : 0));
+const releaseTotal = computed(() => {
+  const v = releaseProgress.value;
+  const n = v ? Number(v.total) : 0;
+  return Number.isFinite(n) && n > 0 ? n : nonSkipCount.value;
+});
+const releaseDone = computed(() => {
+  const v = releaseProgress.value;
+  const n = v ? Number(v.done) : 0;
+  if (!Number.isFinite(n)) return 0;
+  return Math.min(Math.max(n, 0), releaseTotal.value);
+});
+const releasePercent = computed(() => {
+  const total = releaseTotal.value;
+  return total > 0 ? Math.round((releaseDone.value / total) * 100) : 0;
+});
 const counts = computed(() => {
   const out = { new: 0, supplement: 0, skip: 0 };
   for (const it of (batch.value && batch.value.items) || []) {
@@ -1120,15 +1164,46 @@ function relInsideVault(selected) {
   return { rel: picked.slice(vault.length + 1) };
 }
 
-function openPanel() {
+function formatElapsed(sec) {
+  const s = Math.max(0, Math.floor(Number(sec) || 0));
+  const m = Math.floor(s / 60);
+  return m ? m + ":" + String(s % 60).padStart(2, "0") : s + " 秒";
+}
+function stopElapsed() {
+  if (elapsedTimer) {
+    clearInterval(elapsedTimer);
+    elapsedTimer = 0;
+  }
+}
+function startElapsed() {
+  stopElapsed();
+  elapsed.value = 0;
+  elapsedTimer = setInterval(() => { elapsed.value += 1; }, 1000);
+}
+function stopProgressPoll() {
+  if (progressTimer) {
+    clearInterval(progressTimer);
+    progressTimer = 0;
+  }
+}
+function startProgressPoll(batchId) {
+  stopProgressPoll();
+  progressTimer = setInterval(async () => {
+    const r = await call("/writeback/state?batch=" + encodeURIComponent(batchId));
+    if (r.status === 200 && r.data && r.data.ok && r.data.batch) {
+      const p = r.data.batch.release_progress;
+      if (p && p.active !== false) releaseProgress.value = p;
+    }
+  }, 1500);
+}
+
+async function openPanel() {
   open.value = true;
   clearMsg();
+  // 每次打开都现读状态：批次可能是别的进程/上一轮建的，不能拿上次缓存冒充现状。
+  await loadState();
   if (batch.value) {
     mode.value = batch.value.released ? "review" : "list";
-  } else if (batches.value.length) {
-    loadBatchById(batches.value[0].batch_id).then(() => {
-      mode.value = batch.value && batch.value.released ? "review" : "list";
-    });
   } else {
     mode.value = "wizard";
     void loadWizardDefaults();
@@ -1172,6 +1247,7 @@ async function createBatch() {
   if (!form.template_dir.trim()) { err.value = "请填模板目录。"; return; }
   if (!form.vault.trim()) { err.value = "请填知识库根目录。"; return; }
   busy.value = "create";
+  startElapsed();
   const r = await call("/writeback/create", "POST", {
     docx_path: form.docx_path.trim(),
     template_dir: form.template_dir.trim(),
@@ -1179,6 +1255,7 @@ async function createBatch() {
     book_name: form.book_name.trim(),
     sandbox_subdir: form.sandbox_subdir.trim(),
   });
+  stopElapsed();
   busy.value = "";
   if (r.status !== 200 || !r.data || !r.data.ok) {
     err.value = "生成清单失败：" + ((r.data && r.data.error) || r.status);
@@ -1227,7 +1304,13 @@ async function releaseBatch() {
     if (!ok) return;
   }
   busy.value = "release";
+  startElapsed();
+  releaseProgress.value = { active: true, total: nonSkipCount.value, done: 0, current: "" };
+  startProgressPoll(batch.value.batch_id);
   const r = await call("/writeback/release", "POST", { batch_id: batch.value.batch_id });
+  stopProgressPoll();
+  stopElapsed();
+  releaseProgress.value = null;
   busy.value = "";
   if (r.status !== 200 || !r.data || !r.data.ok) {
     err.value = "放行失败：" + ((r.data && r.data.error) || r.status);
@@ -1458,6 +1541,8 @@ watch(
 );
 onBeforeUnmount(() => {
   if (previewTimer) clearTimeout(previewTimer);
+  stopElapsed();
+  stopProgressPoll();
 });
 
 onMounted(() => {

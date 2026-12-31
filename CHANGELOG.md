@@ -7,6 +7,30 @@ CHANGELOG”）。本文件从工程审查修复起正式启用。
 
 ---
 
+## [0.13.5] — 2026-12-31
+
+### 变更
+
+- **DSH 模型通道跟随 DSH 当前默认配置**：不再信 `headless` profile 里那份 11-25 抄来的旧
+  `agent-default-model`（桌面从 opencode-go 换到 commandcode 后它会 401）。每次调用前读
+  DSH 桌面 profile 当前的 `agent-default-model` + 所选 provider 定义，生成临时 `--patch`
+  覆盖层交给 headless；不改 DSH profile、不写死渠道。配置项 `dsh.follow_dsh_default_model`
+  默认 true（缺键老工作区也跟随）。模型调用失败时界面会带出真实原因（不再吞 401）。
+- **成品回写 · 放行不再挂空灯**：放行改为受控并发（默认 4 路，`NF_WRITEBACK_RELEASE_WORKERS`
+  可调），界面显示“已写 x / y 份 · 正在写：… · 已等 m:ss”和进度条；生成清单期间也显示已等时间。
+  打开成品回写时会现读批次状态（不再显示上次缓存的空向导）。
+- **成品回写 · 清单页说明**：明确“放行会给非‘不建’的 N 条逐条调模型写草稿（通常要几分钟）”。
+- **文档同步**：`console/src/help/05-engine.md`、`console/src/App.vue` 的模型说明改为
+  “每次调用读 DSH 桌面当前默认模型”；`AGENTS.md` / `config/system.yaml` 注释同步。
+
+### 升级说明
+
+- 安装包版本升到 **0.13.5**，`SEED_VERSION` 114 → **115**（payload 有实质变更：
+  `scripts/utils/dsh_model_overlay.py`（新）、`dsh_client.py`、`llm_client.py`、
+  `setting_writeback.py`；`data/` 与知识库不动）。
+- 未签名安装包在 Windows SmartScreen 可能提示“未知发布者”，选“仍要运行”。
+- 已安装 0.13.4 的临时热修内容全部并入本版；装 0.13.5 后不需要再手工拷脚本。
+
 ## [0.13.4] — 2026-12-31
 
 ### 变更

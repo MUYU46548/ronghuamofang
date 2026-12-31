@@ -24,7 +24,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "tests" / "fixtures"))
 
 from utils import setting_writeback as wb                    # noqa: E402
-from writeback_fixture import hash_tree, make_workspace  # noqa: E402
+from writeback_fixture import StubClient, hash_tree, make_workspace  # noqa: E402
 
 PASS, FAIL = [], []
 
@@ -184,11 +184,54 @@ def test_no_local_config():
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def test_release_progress():
+    print("=== 5. 放行进度：界面轮询读得到，结束/失败不残留 ===")
+    tmp = Path(tempfile.mkdtemp(prefix="nf_wb_progress_"))
+    try:
+        ws = make_workspace(tmp)
+        m = wb.create_batch(ws["root"], str(ws["docx"]), str(ws["templates"]),
+                            book_name="雾港纪年", vault=str(ws["vault"]),
+                            sandbox_subdir="", client=StubClient())
+        bdir = ws["root"] / "data" / "writeback" / m["batch_id"]
+        check("未放行时没有放行进度文件",
+              not (bdir / "release_progress.json").exists()
+              and wb.batch_view(ws["root"], m["batch_id"]).get("release_progress") == {})
+        pfile = bdir / "release_progress.json"
+        pfile.write_text('{"active": true, "done": 1, "total": 3, "current": "某某"}',
+                         encoding="utf-8")
+        view = wb.batch_view(ws["root"], m["batch_id"])
+        check("batch_view 把进行中的放行进度带给轮询界面",
+              view.get("release_progress", {}).get("done") == 1
+              and view.get("release_progress", {}).get("total") == 3
+              and view.get("release_progress", {}).get("current") == "某某")
+        m2 = wb.release_batch(ws["root"], m["batch_id"], client=StubClient())
+        check("放行成功后进度文件清掉（不留下假进行中）",
+              m2.get("released") is True and not pfile.exists()
+              and wb.batch_view(ws["root"], m["batch_id"]).get("release_progress") == {})
+        # 失败：看后面另起一批（已放行的批次不能再放行）
+        m3 = wb.create_batch(ws["root"], str(ws["docx"]), str(ws["templates"]),
+                             book_name="二批", vault=str(ws["vault"]),
+                             sandbox_subdir="", client=StubClient())
+        bdir3 = ws["root"] / "data" / "writeback" / m3["batch_id"]
+        pfile3 = bdir3 / "release_progress.json"
+        try:
+            wb.release_batch(ws["root"], m3["batch_id"], client=StubClient(fail=True))
+            check("失败放行必须抛错", False)
+        except Exception:
+            pass
+        check("放行失败后进度文件清掉、批次仍未放行",
+              not pfile3.exists()
+              and wb.batch_view(ws["root"], m3["batch_id"]).get("released") is False)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def main():
     test_full_preview()
     test_empty_params()
     test_blocks()
     test_no_local_config()
+    test_release_progress()
     print("\n结果：PASS %d / FAIL %d" % (len(PASS), len(FAIL)))
     if FAIL:
         print("失败项：" + "；".join(FAIL))

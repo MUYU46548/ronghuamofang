@@ -20,6 +20,7 @@ import hashlib
 import os
 import re
 import tempfile
+import threading
 from copy import deepcopy
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -114,7 +115,8 @@ def write_model_overlay(home: Any = None, temp_dir: Any = None) -> Path:
     tdir.mkdir(parents=True, exist_ok=True)
     p = tdir / ("nf_dsh_default_model_%s.yml" % digest)
     if not p.is_file() or p.read_text(encoding="utf-8", errors="replace") != text:
-        tmp = p.with_suffix(p.suffix + ".tmp")
+        # 并发放行时多个线程可能同时走到这里：临时文件按线程区分，再各自 os.replace。
+        tmp = p.with_name(p.name + ".%d.%d.tmp" % (os.getpid(), threading.get_ident()))
         tmp.write_text(text, encoding="utf-8")
         os.replace(tmp, p)
     return p

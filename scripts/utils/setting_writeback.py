@@ -52,8 +52,11 @@ from __future__ import annotations
 import difflib
 import hashlib
 import json
+import os
 import re
 import shutil
+import threading
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -80,6 +83,9 @@ STATUS_LABELS = {
 }
 ACTION_LABELS = {"new": "新建词条", "supplement": "补充已有词条", "skip": "不建"}
 DECISIONS = ("new", "supplement", "skip")
+
+# 进程内并发放行时共用 batch["model_usage"]；计数/进度都靠这把锁串行。
+_USAGE_LOCK = threading.Lock()
 
 BATCH_ID_RE = re.compile(r"^wb-\d{8}-\d{6}-[0-9a-f]{4}$")
 
@@ -1161,6 +1167,32 @@ def _save_manifest(root: Any, m: Dict[str, Any]) -> None:
                json.dumps(m, ensure_ascii=False, indent=2))
 
 
+RELEASE_PROGRESS_REL = "release_progress.json"
+
+
+def _release_progress_path(bdir: Path) -> Path:
+    return bdir / RELEASE_PROGRESS_REL
+
+
+def _write_release_progress(bdir: Path, data: Dict[str, Any]) -> None:
+    """放行过程进度（界面轮询用；失败不连累放行本身）。"""
+    try:
+        write_text(_release_progress_path(bdir), json.dumps(data, ensure_ascii=False))
+    except Exception:                                   # noqa: BLE001
+        pass
+
+
+def _read_release_progress(bdir: Path) -> Dict[str, Any]:
+    p = _release_progress_path(bdir)
+    if not p.is_file():
+        return {}
+    try:
+        data = json.loads(read_text(p))
+        return data if isinstance(data, dict) else {}
+    except Exception:                                   # noqa: BLE001
+        return {}
+
+
 def _new_batch_id() -> str:
     import uuid
     return "wb-" + datetime.now().strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:4]
@@ -1449,16 +1481,18 @@ def _ensure_client(root: Any, client: Any = None) -> Any:
 
 
 def _record_usage(m: Dict[str, Any], result: Dict[str, Any]) -> None:
-    u = m.setdefault("model_usage", {"calls": 0, "tokens_in": 0, "tokens_out": 0})
-    u["calls"] = int(u.get("calls") or 0) + 1
-    u["tokens_in"] = int(u.get("tokens_in") or 0) + int(result.get("tokens") or 0)
-    u["tokens_out"] = int(u.get("tokens_out") or 0) + int(result.get("tokens_out") or 0)
-    if result.get("estimated"):
-        u["estimated"] = True
-    if result.get("model"):
-        u["model"] = str(result.get("model"))
-    if result.get("provider"):
-        u["provider"] = str(result.get("provider"))
+    # 2026-12-31：放行可以并发跑多条；并行的 _run_task 共用 batch 账本，计数必须串行。
+    with _USAGE_LOCK:
+        u = m.setdefault("model_usage", {"calls": 0, "tokens_in": 0, "tokens_out": 0})
+        u["calls"] = int(u.get("calls") or 0) + 1
+        u["tokens_in"] = int(u.get("tokens_in") or 0) + int(result.get("tokens") or 0)
+        u["tokens_out"] = int(u.get("tokens_out") or 0) + int(result.get("tokens_out") or 0)
+        if result.get("estimated"):
+            u["estimated"] = True
+        if result.get("model"):
+            u["model"] = str(result.get("model"))
+        if result.get("provider"):
+            u["provider"] = str(result.get("provider"))
 
 
 def _run_task(root: Any, client: Any, task_dir: Path, name: str, prompt: str,
@@ -1858,50 +1892,96 @@ def release_batch(root: Any, batch_id: str, client: Any = None) -> Dict[str, Any
     cl = _ensure_client(root_p, client)
     tasks_dir = bdir / "tasks"
     tasks_dir.mkdir(parents=True, exist_ok=True)
-    drafts: List[Dict[str, Any]] = []
+    started_at = _now()
+    total = len(prepared)
     try:
-        for it, tpl, tsha, old_text in prepared:
-            out_path = tasks_dir / ("%s_fill_result.json" % it["id"])
-            existing_text = old_text if old_text else "（本次是新建词条，库里没有现成词条）"
-            if existing_text and len(existing_text) > 9000:
-                existing_text = existing_text[:9000] + "\n……（现库词条过长，已截断）"
-            prompt = _load_prompt(root_p, "writeback_fill.md", {
-                "book_name": m.get("book") or "",
-                "name": it.get("name") or "",
-                "category": it.get("category") or "其他",
-                "action_label": ACTION_LABELS.get(it.get("decision") or "", ""),
-                "template_name": it.get("template") or "",
-                "template_sha256": tsha,
-                "existing_entry": existing_text,
-                "excerpts": _excerpts_for_item(source, it),
-                "basis": _basis_for_model(it),
-                "slots": _slot_lines_for_model(tpl),
-                "path_output": str(out_path),
-            })
-            data = _run_task(root_p, cl, tasks_dir,
-                             "writeback_fill_%s_%s.md" % (batch_id, it["id"]),
-                             prompt, out_path, m)
-            if isinstance(data, dict):
-                values = data.get("slots") if isinstance(data.get("slots"), dict) else data
-            else:
-                raise WritebackError("“%s”的模型结果不是 {slots:{...}}" % it.get("name"))
-            values = {str(k): ("" if v is None else str(v)) for k, v in (values or {}).items()}
-            # 只认模板里真实存在的槽位 id，防止模型造字段
-            allowed_ids = {s["id"] for s in tpl["slots"]}
-            values = {k: v for k, v in values.items() if k in allowed_ids}
-            errs = validate_slot_values(tpl, values)
-            if errs:
-                raise WritebackError("“%s”的槽位值不合法：%s"
-                                     % (it.get("name"), "；".join(errs[:3])))
-            draft_text = render_with_values(tpl, values)
-            check = recheck(draft_text, tpl)
-            if not check["ok"]:
-                raise WritebackError("“%s”的结构回检没过：%s"
-                                     % (it.get("name"), "；".join(check["errors"][:3])))
-            drafts.append({
-                "item": it, "tpl": tpl, "tsha": tsha, "text": draft_text,
-                "values": values, "old_text": old_text, "check": check,
-            })
+        workers = int(os.environ.get("NF_WRITEBACK_RELEASE_WORKERS", "4") or 4)
+    except (TypeError, ValueError):
+        workers = 4
+    workers = max(1, min(workers, total))
+    lock = threading.Lock()
+    done_drafts: Dict[int, Dict[str, Any]] = {}
+    active: Dict[int, str] = {}
+
+    def _progress() -> None:
+        _write_release_progress(bdir, {
+            "active": True, "total": total, "done": len(done_drafts),
+            "current": "、".join(active[k] for k in sorted(active))[:200],
+            "workers": workers, "started_at": started_at,
+        })
+
+    def _fill_one(idx: int, item_tuple: Tuple[Dict[str, Any], Dict[str, Any], str, str]) -> Dict[str, Any]:
+        it, tpl, tsha, old_text = item_tuple
+        with lock:
+            active[idx] = it.get("name") or it.get("id") or ""
+            _progress()
+        out_path = tasks_dir / ("%s_fill_result.json" % it["id"])
+        existing_text = old_text if old_text else "（本次是新建词条，库里没有现成词条）"
+        if existing_text and len(existing_text) > 9000:
+            existing_text = existing_text[:9000] + "\n……（现库词条过长，已截断）"
+        prompt = _load_prompt(root_p, "writeback_fill.md", {
+            "book_name": m.get("book") or "",
+            "name": it.get("name") or "",
+            "category": it.get("category") or "其他",
+            "action_label": ACTION_LABELS.get(it.get("decision") or "", ""),
+            "template_name": it.get("template") or "",
+            "template_sha256": tsha,
+            "existing_entry": existing_text,
+            "excerpts": _excerpts_for_item(source, it),
+            "basis": _basis_for_model(it),
+            "slots": _slot_lines_for_model(tpl),
+            "path_output": str(out_path),
+        })
+        data = _run_task(root_p, cl, tasks_dir,
+                         "writeback_fill_%s_%s.md" % (batch_id, it["id"]),
+                         prompt, out_path, m)
+        if isinstance(data, dict):
+            values = data.get("slots") if isinstance(data.get("slots"), dict) else data
+        else:
+            raise WritebackError("“%s”的模型结果不是 {slots:{...}}" % it.get("name"))
+        values = {str(k): ("" if v is None else str(v)) for k, v in (values or {}).items()}
+        # 只认模板里真实存在的槽位 id，防止模型造字段
+        allowed_ids = {s["id"] for s in tpl["slots"]}
+        values = {k: v for k, v in values.items() if k in allowed_ids}
+        errs = validate_slot_values(tpl, values)
+        if errs:
+            raise WritebackError("“%s”的槽位值不合法：%s"
+                                 % (it.get("name"), "；".join(errs[:3])))
+        draft_text = render_with_values(tpl, values)
+        check = recheck(draft_text, tpl)
+        if not check["ok"]:
+            raise WritebackError("“%s”的结构回检没过：%s"
+                                 % (it.get("name"), "；".join(check["errors"][:3])))
+        return {
+            "item": it, "tpl": tpl, "tsha": tsha, "text": draft_text,
+            "values": values, "old_text": old_text, "check": check,
+        }
+
+    _write_release_progress(bdir, {
+        "active": True, "total": total, "done": 0,
+        "current": "", "workers": workers, "started_at": started_at,
+    })
+    try:
+        errors: List[BaseException] = []
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            futures = {pool.submit(_fill_one, i, tup): i for i, tup in enumerate(prepared)}
+            for fut in as_completed(futures):
+                idx = futures[fut]
+                try:
+                    d = fut.result()
+                except BaseException as e:              # noqa: BLE001
+                    with lock:
+                        active.pop(idx, None)
+                        _progress()
+                    errors.append(e)
+                    continue
+                with lock:
+                    done_drafts[idx] = d
+                    active.pop(idx, None)
+                    _progress()
+        if errors:
+            raise errors[0]
+        drafts = [done_drafts[i] for i in range(total)]
         # 全部成功才写草稿（原子性：前面任何一步失败 → 零草稿）
         draft_dir = bdir / "drafts"
         diff_dir = bdir / "diffs"
@@ -1933,6 +2013,7 @@ def release_batch(root: Any, batch_id: str, client: Any = None) -> Dict[str, Any
         m.setdefault("history", []).append({"at": _now(), "event": "released",
                                            "note": "%d 条草稿" % len(drafts)})
         _save_manifest(root_p, m)
+        _release_progress_path(bdir).unlink(missing_ok=True)
         return m
     except Exception:
         # 放行失败：清掉本轮可能写出的草稿 / 差异引用，清单保持“未放行”
@@ -1959,6 +2040,7 @@ def release_batch(root: Any, batch_id: str, client: Any = None) -> Dict[str, Any
             _save_manifest(root_p, m)
         except Exception:  # noqa: BLE001
             pass
+        _release_progress_path(bdir).unlink(missing_ok=True)
         raise
 
 
@@ -2086,6 +2168,7 @@ def batch_view(root: Any, batch_id: str) -> Dict[str, Any]:
     out["items"] = view_items
     out["revisions"] = list(m.get("revisions", []))
     out["template_names"] = list_template_files(m.get("template_dir") or "")
+    out["release_progress"] = _read_release_progress(bdir)
     return out
 
 
