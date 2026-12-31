@@ -9,8 +9,8 @@ Space 快捷键 / 命令面板），审批 / 打回 / 停止不受影响（那�
 1. agent_mode=true 时上述按钮逐个真的 `disabled`，agent 栏写明\u300c已锁定（防双跑）\u300d；
 2. **按钮之外的路径也锁得住**：Space 快捷键直接调函数 → 吃到锁定 toast（双保险）；
 3. 锁不影响审批族：存在待审批门时\u300c执行下一步\u300d（approve 类）保持可用；
-4. \u300c复制任务\u300d简报通道改道：HTTP 提为首选、CLI 行带 runtime_python、无裸 python、
-   无成对花括号（外部 Agent 的停下判据）；
+4. 正式 dsh 引擎下**不出现**\u300c复制任务\u300d（2026-11-26 提交 ac49c56 定案：那是人工把
+   简报贴给外部 Agent 的老流程，dsh 下隐藏，不再是本用例的前提）；
 5. 产品自带开关真能解锁：点 agent 栏\u300c关闭\u300d→ 按钮恢复可用（锁不是永久的）；
 6. `/state` 形态自报：form ∈ {source, installed}、runtime_python 指向真实解释器。
 
@@ -282,20 +282,11 @@ def main():
                   toast.count() >= 1 and "外部协作" in toast.first.inner_text(),
                   toast.first.inner_text()[:120] if toast.count() else "无 toast")
 
-            # ---------- 复制任务简报：通道改道（F2） ----------
+            # ---------- 复制任务简报：dsh 下按设计隐藏（2026-11-26 ac49c56） ----------
             copy_btn = page.locator(".stage-actions button:has-text('复制任务')")
-            check("\u300c复制任务\u300d按钮在场（agent 模式专属）", copy_btn.count() >= 1, copy_btn.count())
-            copy_btn.first.click()
-            page.wait_for_timeout(600)
-            brief = page.evaluate("navigator.clipboard.readText()")
-            check("简报 HTTP 提为首选通道", "HTTP（推荐" in brief, brief[:150])
-            check("简报 CLI 行带 runtime_python（不再裸 python）",
-                  ("CLI：" + rp) in brief, brief[brief.find("CLI："):brief.find("CLI：") + 120]
-                  if "CLI：" in brief else "无 CLI 行")
-            check("简报声明执行形态", "执行形态" in brief)
-            check("简报无成对花括号（外部 Agent 的停下判据）",
-                  "{{" not in brief and "}}" not in brief)
-            ux.shot(page, "LOCK2_task_brief")
+            check("dsh 下不显示\u300c复制任务\u300d（人工贴简报的老流程已隐藏）",
+                  copy_btn.count() == 0, copy_btn.count())
+            ux.shot(page, "LOCK2_no_copy_task_in_dsh")
 
             # ---------- 审批族不受影响：先造一个审批门 ----------
             (ws / "data" / "state" / "progress.json").write_text(

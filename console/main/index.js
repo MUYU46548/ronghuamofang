@@ -423,6 +423,10 @@ function getWorkspaceSource() {
 //     NF_GUI_TOKEN = 在场；不含令牌值、不给写权限）—— DSH 插件据此修“桌面端开着却显示没开”
 //   · scripts/utils/acceptance_line.py + scripts/nfctl.py acceptance：§5.9 验收参照线（问卷 N2=A）
 //   · console/src/help/02-judge.md：作者向手册同步
+// 2026-12-31（0.13.3）→ 113：payload 实质变更（对外文案清理 + 工作区 AI 说明）：
+//   · prompts/workspace_ai.md（新）：给用户工作区根的 AGENTS.md（仅在工作区缺该文件时播种）
+//   · scripts/utils/license.py + console/src/disclaimer.js：许可声明 v2.2（外部 Agent 描述校正）
+//   · prompts/agent_kickoff.md：设置页名称 / 出厂审批门 2、4、6 等过期文案
 // 2026-12-31（0.13.1）→ 111：首启收尾（卡 0131-新装首启收尾0130-实走-6）。payload 本身无实质变更
 //   （改的是 console/src 首启交互 + 内置手册；随版本抬种子，让已装工作区做一次例行刷新并标记版本）：
 //   · console/src/App.vue：许可后重拉字数区间 / 读不到不冒充 / 外部协作锁提示 /
@@ -438,7 +442,7 @@ function getWorkspaceSource() {
 //   · scripts/utils/app_probe.py（新）：按环境根动态探测 DSH 落点
 //   · scripts/utils/dsh_client.py：resolve_dsh_bin 不再只查 LOCALAPPDATA
 //   · scripts/nf_api_domains/dsh_diag.py：_dsh_asar_candidates 走 app_probe
-const SEED_VERSION = 112;
+const SEED_VERSION = 113;
 // 历史：0.11.0 → 106（设定库绑定 + 从库同步，2026-12-06）：payload 实质变更 ——
                            //   · scripts/obsidian_integrate.py：merge_vault_into_setting（多库源 / 绝对路径备份 /
                            //     不写空 setting.json）+ merge_setting_from_vault(vault_data=)
@@ -1251,6 +1255,21 @@ function seedWorkspace() {
         console.warn("[console] seedWorkspace: 生成 project.yaml 失败（不影响启动）:", e && e.message);
       }
     }
+  }
+
+  // 工作区根部给 AI 的说明（卡 0132 / 0130 下一步 1）：DSH 默认会读工作区根的 AGENTS.md。
+  // 只在缺失时播种 —— 用户可能在这个文件里写自己的项目规矩，不能覆盖。
+  try {
+    const wsAgents = path.join(ws, "AGENTS.md");
+    const guideSrc = path.join(payloadRoot, "prompts", "workspace_ai.md");
+    if (!fs.existsSync(wsAgents) && fs.existsSync(guideSrc)) {
+      fs.copyFileSync(guideSrc, wsAgents);
+      seededRels.push("AGENTS.md");
+      console.log("[console] seedWorkspace: 已补工作区 AGENTS.md（给 AI 的说明）");
+    }
+  } catch (e) {
+    console.warn("[console] seedWorkspace: 补工作区 AGENTS.md 失败（不影响启动）:",
+                 e && e.message);
   }
 
   // config 键级升级：只动“仍是旧出厂值”的键（用户改过的一律不碰）

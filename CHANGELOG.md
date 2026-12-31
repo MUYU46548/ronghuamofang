@@ -7,6 +7,27 @@ CHANGELOG”）。本文件从工程审查修复起正式启用。
 
 ---
 
+## [0.13.3] — 2026-12-31
+
+### 变更
+
+- **对外可见文案清理**：README 只留定位 / 安装 / 使用 / 隐私 / 许可（删目录结构、自检表与内部判据），
+  校正设置页分类、引擎与网络口径；THIRD-PARTY.md 按实际依赖补全并分清运行 / 开发；
+  关于页第三方清单补 pdfminer.six；`.env.example` 去掉遗留变量；界面 / 手册 / 外部 Agent 启动
+  提示词里的过期文案清掉（“切到 direct / DSH”→只剩 DSH、“七阶段”→八阶段、
+  “设置 → 接入其他 Agent”→“设置 → 外部协作”、出厂审批门 2/4/6、旧计费口径等）。
+- **首启许可声明 v2.2**：把“外部 Agent 目前只支持 DeepSeek Harness”改为通用本机接口 / MCP 示例；
+  内容指纹同步 `scripts/utils/license.py`，按机制下次启动重新确认。
+- **工作区给 AI 的说明**：随包新增 `prompts/workspace_ai.md`；用户工作区根缺失 `AGENTS.md` 时
+  播一份（已有不覆盖），写清 nfctl / `/state` 入口与“审批、采用、改闸门只归作者”。
+- **测试卫生**：`e2e_agent_lock` 对齐既有定案（dsh 下隐藏“复制任务”），27 通过 / 0 失败。
+
+### 升级说明
+
+- 安装包版本升到 **0.13.3**，`SEED_VERSION` 112 → **113**（payload 有实质变更：
+  `prompts/workspace_ai.md`、`scripts/utils/license.py`；`data/` 不动）。
+- 未签名安装包在 Windows SmartScreen 可能提示“未知发布者”，选“仍要运行”。
+
 ## [0.13.2] — 2026-12-31
 
 ### 新增
