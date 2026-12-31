@@ -249,6 +249,16 @@ def _hits(text, words):
     return sum(str(text).count(w) for w in words)
 
 
+def text_metrics(text):
+    """公开的文本口径（§2：句/段/对白/单句成段/重复句/模板 3-gram）。
+
+    2026-12-31：验收参照线（utils/acceptance_line.py）要读终稿的对白占比与
+    单句成段比例，不能另写一套切段/切句口径 —— 这里把已有的 `_metrics_full`
+    公开出来，仍是同一份实现。
+    """
+    return _metrics_full(text)
+
+
 def _norm(p):
     """对齐用的规范化：去掉全部空白与标点差异（只看字面是否同一段）。"""
     return re.sub(r"\s+", "", str(p or ""))

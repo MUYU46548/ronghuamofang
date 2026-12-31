@@ -104,6 +104,12 @@ def handle_whoami(h):
         "refusal_reason": why,
         "source_claim": claim,
         "token_present": bool(headers.get(agent_guard.GUI_TOKEN_HEADER, "")),
+        # 2026-12-31（问卷 1231 N1=C）：只读的“桌面端在场”信号。
+        # 与 trusted_gui 是两件事：trusted_gui 要求本次请求带来源头 + 令牌（写动作）；
+        # 桌面端在场 = nf_api 由桌面主进程启动并签发了 NF_GUI_TOKEN（此时请求方拿不到令牌，
+        # 但能从“令牌已签发”这一事实判断桌面端在跑）。**只报有无，不含令牌值**；
+        # 不给插件任何写权限 —— 写动作仍要 trusted_gui 双因子。
+        "desktop_present": bool(agent_guard.issued_gui_token()),
         "agent_mode": bool(((cfg.get("gates") or {}).get("agent_mode"))),
         "engine": resolve_engine(cfg),
         "project_root": str(api.ROOT),

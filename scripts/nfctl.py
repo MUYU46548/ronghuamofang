@@ -2246,6 +2246,9 @@ def main(argv=None):
                       help="改成这个状态")
     sub.add_parser("editrate", parents=[common],
                    help="人工改动率：AI 交稿后人改了多少（零 token 只读 history）")
+    sub.add_parser("acceptance", parents=[common],
+                   help="下一本书的验收参照线（OB35 §5.9 建议初值，只读汇总；"
+                        "缺数据写未测，不冒充通过）")
     p_serve = sub.add_parser("serve", parents=[common], help="启动本地调试看板（零依赖）")
     p_serve.add_argument("--port", type=int, default=8766, help="端口（默认 8766）")
     p_test = sub.add_parser("test", parents=[common], help="统一测试运行器（跑 tests/ 下所有自定义测试）")
@@ -2600,6 +2603,15 @@ def main(argv=None):
         print(json.dumps(rep, ensure_ascii=False, indent=2) if as_json
               else _her.render_text(rep))
         return 0
+
+    if args.cmd == "acceptance":
+        # 验收参照线（2026-12-31，问卷 1231 N2=A：OB35 §5.9 建议初值全采纳）。
+        # 唯一实现在 utils/acceptance_line.py；这里只做转发。
+        from utils.acceptance_line import collect as _acc_collect
+        from utils.acceptance_line import render_text as _acc_render
+        data = _acc_collect(root)
+        print(json.dumps(data, ensure_ascii=False, indent=2) if as_json else _acc_render(data))
+        return 0 if data.get("ok") else 1
 
     if args.cmd == "handoff":
         from utils import handoff as _ho
