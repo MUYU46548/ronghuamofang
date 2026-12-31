@@ -1208,6 +1208,182 @@ def _resolve_sandbox(vault: str, sandbox_subdir: str, book: str,
             "subdir": sub, "book": _safe_name(book)}
 
 
+# ---------------------------------------------------------------- 只读预检（2026-12-31）
+
+def preview_batch_inputs(root: Any, docx_path: str = "", template_dir: str = "",
+                         vault: str = "", sandbox_subdir: str = "",
+                         book_name: str = "") -> Dict[str, Any]:
+    """起批前只读预检：选中的文件 / 目录能不能用、里面有什么。
+
+    不写盘、不调模型。与 `create_batch` 共用同一批判据
+    （`load_defaults` / `list_template_files` / `read_docx_source` / `_resolve_sandbox`），
+    界面预览与真起批看到的必须是同一件事，不另写一套校验。
+    """
+    root_p = Path(str(root or ".")).resolve()
+    defaults = load_defaults(root_p)
+    local_cfg = root_p / CONFIG_LOCAL_REL
+    raw = {
+        "docx_path": str(docx_path or "").strip(),
+        "template_dir": str(template_dir or "").strip(),
+        "vault": str(vault or "").strip(),
+        "sandbox_subdir": str(sandbox_subdir or "").strip(),
+        "book_name": str(book_name or "").strip(),
+    }
+    t_raw = raw["template_dir"] or defaults["template_dir"]
+    v_raw = raw["vault"] or defaults["vault"]
+    sub_raw = raw["sandbox_subdir"] or defaults["sandbox_subdir"]
+    problems: List[Dict[str, str]] = []
+
+    def add(field: str, level: str, message: str) -> None:
+        problems.append({"field": field, "level": level, "message": message})
+
+    # ---- 成品 Word
+    docx = {"path": raw["docx_path"], "given": bool(raw["docx_path"]), "exists": False,
+            "is_file": False, "name": "", "bytes": 0, "book_guess": "",
+            "chapters": [], "paragraph_count": 0, "chars": 0, "error": ""}
+    if raw["docx_path"]:
+        src_p = Path(raw["docx_path"]).expanduser()
+        if not src_p.exists():
+            docx["error"] = "找不到这个文件：%s" % src_p
+            add("docx_path", "block", docx["error"])
+        elif not src_p.is_file():
+            docx["error"] = "这不是一个文件：%s" % src_p
+            add("docx_path", "block", docx["error"])
+        else:
+            docx["exists"] = docx["is_file"] = True
+            docx["name"] = src_p.name
+            docx["book_guess"] = src_p.stem
+            try:
+                docx["bytes"] = src_p.stat().st_size
+            except OSError:
+                pass
+            if src_p.suffix.lower() != ".docx":
+                docx["error"] = "不是 .docx 文件：%s" % src_p.name
+                add("docx_path", "block", docx["error"])
+            else:
+                try:
+                    src = read_docx_source(src_p)
+                    docx["chapters"] = list(src.get("chapters") or [])
+                    docx["paragraph_count"] = int(src.get("paragraph_count") or 0)
+                    docx["chars"] = int(src.get("chars") or 0)
+                except Exception as e:                      # noqa: BLE001
+                    docx["error"] = "这份 Word 读不了：%s" % e
+                    add("docx_path", "block", docx["error"])
+
+    # ---- 模板目录
+    tp = {"path": "", "given": bool(t_raw),
+          "from_default": bool(not raw["template_dir"] and t_raw),
+          "exists": False, "is_dir": False, "count": 0, "templates": [],
+          "bad": [], "error": ""}
+    if t_raw:
+        tdir = Path(t_raw).expanduser()
+        tp["path"] = str(tdir.resolve()) if tdir.exists() else str(tdir)
+        if not tdir.exists():
+            tp["error"] = "模板目录不存在：%s" % tdir
+            add("template_dir", "block", tp["error"])
+        elif not tdir.is_dir():
+            tp["error"] = "这不是一个目录：%s" % tdir
+            add("template_dir", "block", tp["error"])
+        else:
+            tp["exists"] = tp["is_dir"] = True
+            names = list_template_files(tdir)
+            for name in names:
+                item = {"name": name, "bytes": 0, "ok": True, "error": ""}
+                try:
+                    fp = _safe_template_rel(tdir, name)
+                    item["bytes"] = fp.stat().st_size
+                    parse_template(read_text(fp), name=name)
+                except Exception as e:                      # noqa: BLE001
+                    item["ok"] = False
+                    item["error"] = str(e)[:160]
+                    tp["bad"].append(name)
+                tp["templates"].append(item)
+            tp["count"] = len(names)
+            if not names:
+                tp["error"] = "模板目录里没有任何 .md 模板：%s" % tdir
+                add("template_dir", "block", tp["error"])
+            elif tp["bad"]:
+                add("template_dir", "warn",
+                    "有 %d 份模板解析不了：%s（清单里别选它，或先修模板）"
+                    % (len(tp["bad"]), "、".join(tp["bad"][:5])))
+
+    # ---- 知识库根目录
+    vp = {"path": "", "given": bool(v_raw),
+          "from_default": bool(not raw["vault"] and v_raw),
+          "exists": False, "is_dir": False, "entries": 0,
+          "canonical_dirs": list(defaults["canonical_dirs"]),
+          "canonical_found": [], "canonical_missing": [],
+          "exclude_dirs": list(defaults["exclude_dirs"]),
+          "index_dir": defaults["index_dir"], "index_pages": 0,
+          "error": ""}
+    if v_raw:
+        vdir = Path(v_raw).expanduser()
+        vp["path"] = str(vdir.resolve()) if vdir.exists() else str(vdir)
+        if not vdir.exists():
+            vp["error"] = "知识库根目录不存在：%s" % vdir
+            add("vault", "block", vp["error"])
+        elif not vdir.is_dir():
+            vp["error"] = "这不是一个目录：%s" % vdir
+            add("vault", "block", vp["error"])
+        else:
+            vp["exists"] = vp["is_dir"] = True
+            for d in vp["canonical_dirs"]:
+                if (vdir / str(d)).is_dir():
+                    vp["canonical_found"].append(d)
+                else:
+                    vp["canonical_missing"].append(d)
+            try:
+                vp["entries"] = sum(
+                    1 for _ in _iter_vault_md(vdir, vp["canonical_dirs"], vp["exclude_dirs"]))
+            except Exception as e:                          # noqa: BLE001
+                add("vault", "warn", "扫描已有词条出错：%s" % e)
+            if not vp["canonical_dirs"]:
+                add("vault", "warn",
+                    "本机未配置回写扫描目录（config/writeback.local.yaml 的 canonical_dirs）："
+                    "已有词条会扫描整个知识库，模板与索引也会算进去")
+            elif vp["canonical_missing"]:
+                add("vault", "warn",
+                    "本机配置的扫描目录在库里没找到：%s" % "、".join(vp["canonical_missing"]))
+            if vp["index_dir"]:
+                idx = vdir / str(vp["index_dir"])
+                if idx.is_dir():
+                    vp["index_pages"] = sum(
+                        1 for p in idx.glob("*.md") if not p.name.startswith("."))
+
+    # ---- 沙盒落点
+    book = raw["book_name"] or docx["book_guess"]
+    sb = {"subdir": sub_raw, "book": book, "book_dir": "", "sandbox_root": "",
+          "exists": False, "error": "", "ready": False}
+    if vp["exists"] and vp["is_dir"]:
+        try:
+            info = _resolve_sandbox(v_raw, sub_raw, book or "（书名）",
+                                    defaults["canonical_dirs"])
+            sb["subdir"] = info["subdir"]
+            sb["book"] = info["book"]
+            sb["book_dir"] = info["book_dir"]
+            sb["sandbox_root"] = info["sandbox_root"]
+            sb["exists"] = Path(info["sandbox_root"]).is_dir()
+            sb["ready"] = True
+        except Exception as e:                              # noqa: BLE001
+            sb["error"] = str(e)
+            add("sandbox_subdir", "block", "沙盒落点不可用：%s" % e)
+
+    has_block = any(p["level"] == "block" for p in problems)
+    return {
+        "ok": True,
+        "can_create": bool(raw["docx_path"] and tp["count"] and vp["exists"]
+                           and sb["ready"] and not has_block),
+        "suggested_book": docx["book_guess"],
+        "defaults": dict(defaults, has_local_config=local_cfg.is_file(),
+                         local_config_rel=CONFIG_LOCAL_REL),
+        "docx": docx,
+        "template_dir": tp,
+        "vault": vp,
+        "sandbox": sb,
+        "problems": problems,
+    }
+
+
 def write_bytes_path(dest: Any, data: bytes) -> None:
     """原子写字节（先 .tmp 再 replace）；文件内容不经过文本编码。"""
     p = Path(dest)

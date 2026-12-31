@@ -3166,6 +3166,9 @@ class Handler(BaseHTTPRequestHandler):
         elif p == "/writeback/state":
             # 成品回写（2026-12-27）：批次列表 + 当前批次（只读）。
             self._send(*_dom(dom_writeback.handle_writeback_state(self)))
+        elif p == "/writeback/preview":
+            # 成品回写（2026-12-31）：起批前的只读路径预检（不写盘 / 不调模型）。
+            self._send(*_dom(dom_writeback.handle_writeback_preview(self)))
         elif p == "/writeback/queue":
             # 三栏审稿视图：批次 + 草稿正文 + 与现库差异（只读）。
             self._send(*_dom(dom_writeback.handle_writeback_queue(self)))

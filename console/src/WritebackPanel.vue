@@ -80,34 +80,124 @@
           </span>
         </div>
         <div class="grid grid-cols-1 gap-[12px] md:grid-cols-2">
-          <UiField label="成品 Word（.docx）" required hint="要写的成品终稿文件；只读" track="tool">
-            <UiInput
-              v-model="form.docx_path"
-              variant="tool"
-              placeholder="填成品 Word 文件路径（.docx）"
-              aria-label="成品 Word 路径"
-            />
+          <UiField label="成品 Word（.docx）" required hint="要写的成品终稿文件；只读" :error="fieldError('docx_path')" track="tool">
+            <div class="flex flex-col gap-[8px]">
+              <div class="flex items-center gap-[8px]">
+                <UiInput
+                  v-model="form.docx_path"
+                  variant="tool"
+                  class="min-w-0 flex-1"
+                  :title="form.docx_path"
+                  placeholder="填成品 Word 文件路径（.docx），或点“浏览…”选"
+                  aria-label="成品 Word 路径"
+                />
+                <UiButton
+                  track="tool"
+                  class="h-[32px] shrink-0"
+                  aria-label="选择成品 Word 文件"
+                  title="用系统对话框选 .docx 文件"
+                  @click="pickPath('docx_path', 'docx')"
+                >浏览…</UiButton>
+              </div>
+              <div
+                v-if="preview.docx.given"
+                class="text-[length:12px] leading-[1.5]"
+                :class="preview.docx.error ? 'text-[color:var(--ink-bad)]' : 'text-[color:var(--ink-soft)]'"
+              >{{ preview.docx.error || docxInfoText }}</div>
+            </div>
           </UiField>
-          <UiField label="模板目录" required hint="目录里的 .md 模板都会列出来；解析不了的模板会被拒绝" track="tool">
-            <UiInput v-model="form.template_dir" variant="tool" placeholder="填模板文件夹路径" aria-label="模板目录" />
+          <UiField label="模板目录" required hint="目录里的 .md 模板都会列出来；解析不了的模板会被拒绝" :error="fieldError('template_dir')" track="tool">
+            <div class="flex flex-col gap-[8px]">
+              <div class="flex items-center gap-[8px]">
+                <UiInput
+                  v-model="form.template_dir"
+                  variant="tool"
+                  class="min-w-0 flex-1"
+                  :title="form.template_dir"
+                  placeholder="填模板文件夹路径，或点“浏览…”选"
+                  aria-label="模板目录"
+                />
+                <UiButton
+                  track="tool"
+                  class="h-[32px] shrink-0"
+                  aria-label="选择模板文件夹"
+                  title="用系统对话框选模板文件夹"
+                  @click="pickPath('template_dir', 'dir')"
+                >浏览…</UiButton>
+              </div>
+              <div v-if="preview.template_dir.exists" class="text-[length:12px] leading-[1.5] text-[color:var(--ink-soft)]">
+                找到模板 <b class="font-semibold text-[color:var(--ink)]">{{ preview.template_dir.count }}</b> 份：{{ templateNamesText }}
+              </div>
+              <div v-for="(w, wi) in fieldWarns('template_dir')" :key="wi" class="text-[length:12px] leading-[1.5] text-[color:var(--ink-warn)]">{{ w }}</div>
+            </div>
           </UiField>
-          <UiField label="知识库根目录" required hint="只读；成品只写知识库里的沙盒目录（建批时可改；必须是知识库内的子目录）" track="tool">
-            <UiInput v-model="form.vault" variant="tool" placeholder="填知识库根目录路径" aria-label="知识库根目录" />
+          <UiField label="知识库根目录" required hint="只读；成品只写知识库里的沙盒目录（建批时可改；必须是知识库内的子目录）" :error="fieldError('vault')" track="tool">
+            <div class="flex flex-col gap-[8px]">
+              <div class="flex items-center gap-[8px]">
+                <UiInput
+                  v-model="form.vault"
+                  variant="tool"
+                  class="min-w-0 flex-1"
+                  :title="form.vault"
+                  placeholder="填知识库根目录路径，或点“浏览…”选"
+                  aria-label="知识库根目录"
+                />
+                <UiButton
+                  track="tool"
+                  class="h-[32px] shrink-0"
+                  aria-label="选择知识库文件夹"
+                  title="用系统对话框选知识库根文件夹"
+                  @click="pickPath('vault', 'dir')"
+                >浏览…</UiButton>
+              </div>
+              <div v-if="preview.vault.exists" class="text-[length:12px] leading-[1.5] text-[color:var(--ink-soft)]">
+                已有词条 <b class="font-semibold text-[color:var(--ink)]">{{ preview.vault.entries }}</b> 条{{ vaultScopeText }}<span v-if="preview.vault.index_dir"> · 索引页 {{ preview.vault.index_pages }} 页</span>
+              </div>
+              <div v-for="(w, wi) in fieldWarns('vault')" :key="wi" class="text-[length:12px] leading-[1.5] text-[color:var(--ink-warn)]">{{ w }}</div>
+            </div>
           </UiField>
           <UiField label="书名" hint="留空取 Word 文件名；用于仓库内的分子目录名" track="tool">
-            <UiInput v-model="form.book_name" variant="tool" placeholder="留空则取 Word 文件名" aria-label="书名" />
+            <UiInput
+              v-model="form.book_name"
+              variant="tool"
+              :placeholder="preview.docx.book_guess ? '留空则取 Word 文件名（' + preview.docx.book_guess + '）' : '留空则取 Word 文件名'"
+              aria-label="书名"
+            />
           </UiField>
-          <UiField label="沙盒子目录（可选）" hint="留空用本机默认；必须位于知识库内，且不能是设定目录" track="tool">
-            <UiInput v-model="form.sandbox_subdir" variant="tool" placeholder="留空用本机默认沙盒目录" aria-label="沙盒子目录" />
+          <UiField class="md:col-span-2" label="沙盒子目录（可选）" hint="留空用本机默认；必须位于知识库内，且不能是设定目录" :error="fieldError('sandbox_subdir')" track="tool">
+            <div class="flex flex-col gap-[8px]">
+              <div class="flex items-center gap-[8px]">
+                <UiInput
+                  v-model="form.sandbox_subdir"
+                  variant="tool"
+                  class="min-w-0 flex-1"
+                  :title="form.sandbox_subdir"
+                  :placeholder="'留空用本机默认沙盒目录（' + (preview.defaults.sandbox_subdir || 'rhmf-writeback') + '）'"
+                  aria-label="沙盒子目录"
+                />
+                <UiButton
+                  track="tool"
+                  class="h-[32px] shrink-0"
+                  aria-label="选择沙盒子文件夹"
+                  title="用系统对话框在知识库内选一个文件夹（自动换算成相对库根目录的子目录）"
+                  @click="pickPath('sandbox_subdir', 'sandbox')"
+                >浏览…</UiButton>
+              </div>
+              <div v-if="preview.sandbox.ready" class="break-all font-[family-name:var(--mono)] text-[length:12px] leading-[1.5] text-[color:var(--ink-soft)]">
+                通过后落沙盒：{{ preview.sandbox.book_dir }}<span v-if="preview.sandbox.exists" class="text-[color:var(--ink-warn)]">（目录已存在，不会删旧文件）</span>
+              </div>
+            </div>
           </UiField>
         </div>
         <div class="flex flex-wrap items-center gap-[8px]">
           <UiButton variant="primary" track="tool" :disabled="busy === 'create'" @click="createBatch">
             {{ busy === "create" ? "正在生成清单…" : "生成词条清单" }}
           </UiButton>
-          <span v-if="busy === 'create'" class="text-[length:12px] leading-[1.5] text-[color:var(--ink-soft)]">
-            会调用一次模型；完成后进入清单页，不写草稿
-          </span>
+          <UiButton track="tool" :disabled="previewing" @click="refreshPreview">
+            {{ previewing ? "检查中…" : "重新检查路径" }}
+          </UiButton>
+          <span v-if="previewSummary" class="text-[length:12px] leading-[1.5]" :class="previewTone">{{ previewSummary }}</span>
+          <span class="text-[length:12px] leading-[1.5] text-[color:var(--ink-soft)]">会调用一次模型；完成后进入清单页，不写草稿</span>
         </div>
       </div>
 
@@ -565,7 +655,7 @@
 </template>
 
 <script setup>
-import { computed, nextTick, onMounted, reactive, ref } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import UiBadge from "./components/ui/UiBadge.vue";
 import UiButton from "./components/ui/UiButton.vue";
 import UiDialog from "./components/ui/UiDialog.vue";
@@ -597,6 +687,38 @@ const form = reactive({
   book_name: "",
   sandbox_subdir: "",
 });
+
+/* 路径预检（2026-12-31）：选进来的文件/目录到底对不对、里面有什么，起批前先摊开。
+   以前这里只有四个空文本框，用户得自己抄路径、抄完还看不见点到了什么。 */
+const PREVIEW_EMPTY = () => ({
+  ok: true,
+  can_create: false,
+  suggested_book: "",
+  defaults: {
+    vault: "", template_dir: "", sandbox_subdir: "rhmf-writeback",
+    canonical_dirs: [], exclude_dirs: [], index_dir: "",
+    has_local_config: false, local_config_rel: "config/writeback.local.yaml",
+  },
+  docx: {
+    path: "", given: false, exists: false, is_file: false, name: "", bytes: 0,
+    book_guess: "", chapters: [], paragraph_count: 0, chars: 0, error: "",
+  },
+  template_dir: {
+    path: "", given: false, from_default: false, exists: false, is_dir: false,
+    count: 0, templates: [], bad: [], error: "",
+  },
+  vault: {
+    path: "", given: false, from_default: false, exists: false, is_dir: false,
+    entries: 0, canonical_dirs: [], canonical_found: [], canonical_missing: [],
+    exclude_dirs: [], index_dir: "", index_pages: 0, error: "",
+  },
+  sandbox: { subdir: "", book: "", book_dir: "", sandbox_root: "", exists: false, error: "", ready: false },
+  problems: [],
+});
+const preview = ref(PREVIEW_EMPTY());
+const previewing = ref(false);
+const previewLoaded = ref(false);
+const previewError = ref("");
 
 const dirty = reactive({});
 const draftView = ref("preview");
@@ -692,9 +814,73 @@ const counts = computed(() => {
   return out;
 });
 
+const docxInfoText = computed(() => {
+  const d = preview.value.docx;
+  if (!d.given || d.error || !d.name) return "";
+  const bits = [
+    formatBytes(d.bytes),
+    d.chapters && d.chapters.length ? d.chapters.length + " 章" : "",
+    d.paragraph_count ? d.paragraph_count + " 段" : "",
+    d.chars ? Number(d.chars).toLocaleString("zh-CN") + " 字" : "",
+  ].filter(Boolean);
+  return "已读到：" + d.name + (bits.length ? " · " + bits.join(" · ") : "");
+});
+const templateNamesText = computed(() => {
+  const names = (preview.value.template_dir.templates || []).map((t) => t.name);
+  if (!names.length) return "（无）";
+  return names.slice(0, 6).join("、") + (names.length > 6 ? " 等 " + names.length + " 份" : "");
+});
+const vaultScopeText = computed(() => {
+  const dirs = preview.value.vault.canonical_dirs || [];
+  if (!dirs.length) return "（本机未配置扫描目录：会扫描整个知识库）";
+  return "（扫描目录：" + dirs.join("、") + "）";
+});
+const missingRequired = computed(() => {
+  const miss = [];
+  if (!form.docx_path.trim()) miss.push("成品 Word");
+  if (!form.template_dir.trim() && !preview.value.defaults.template_dir) miss.push("模板目录");
+  if (!form.vault.trim() && !preview.value.defaults.vault) miss.push("知识库根目录");
+  return miss;
+});
+const previewSummary = computed(() => {
+  if (previewError.value) return previewError.value;
+  if (previewing.value && !previewLoaded.value) return "正在检查所填路径…";
+  const miss = missingRequired.value;
+  if (miss.length) return "还差：" + miss.join("、");
+  const blocks = (preview.value.problems || []).filter((p) => p.level === "block");
+  if (blocks.length) return "有 " + blocks.length + " 项不可用：" + blocks[0].message;
+  if (preview.value.can_create) return "预检通过：可以起批（会调用一次模型生成清单）";
+  if (previewing.value) return "正在检查所填路径…";
+  return "";
+});
+const previewTone = computed(() => {
+  if (previewError.value) return "text-[color:var(--ink-bad)]";
+  if ((preview.value.problems || []).some((p) => p.level === "block")) return "text-[color:var(--ink-bad)]";
+  if (preview.value.can_create) return "text-[color:var(--ink-ok)]";
+  return "text-[color:var(--ink-soft)]";
+});
+
 function shortId(id) {
   const s = String(id || "");
   return s.length > 18 ? s.slice(3, 18) : s;
+}
+function formatBytes(n) {
+  const v = Number(n) || 0;
+  if (v <= 0) return "";
+  if (v >= 1024 * 1024) return (v / (1024 * 1024)).toFixed(1) + " MB";
+  if (v >= 1024) return Math.round(v / 1024) + " KB";
+  return v + " 字节";
+}
+function fieldProblems(field, level) {
+  const list = Array.isArray(preview.value.problems) ? preview.value.problems : [];
+  return list.filter((p) => p.field === field && (!level || p.level === level));
+}
+function fieldError(field) {
+  const hit = fieldProblems(field, "block")[0];
+  return hit ? hit.message : "";
+}
+function fieldWarns(field) {
+  return fieldProblems(field, "warn").map((p) => p.message);
 }
 function countOf(status) {
   return queueItems.value.filter((x) => x.status === status).length;
@@ -797,6 +983,143 @@ async function loadVaultRef(item) {
   }
 }
 
+const WB_LAST_KEY = "nf.writeback.last";
+let previewTimer = 0;
+let previewSeq = 0;
+
+function previewQuery() {
+  const parts = [];
+  for (const [k, v] of [
+    ["docx_path", form.docx_path],
+    ["template_dir", form.template_dir],
+    ["vault", form.vault],
+    ["sandbox_subdir", form.sandbox_subdir],
+    ["book_name", form.book_name],
+  ]) {
+    const t = String(v || "").trim();
+    if (t) parts.push(k + "=" + encodeURIComponent(t));
+  }
+  return parts.length ? "?" + parts.join("&") : "";
+}
+
+async function refreshPreview() {
+  if (previewTimer) {
+    clearTimeout(previewTimer);
+    previewTimer = 0;
+  }
+  const seq = ++previewSeq;
+  previewing.value = true;
+  const r = await call("/writeback/preview" + previewQuery());
+  if (seq !== previewSeq) return;
+  previewing.value = false;
+  if (r.status === 200 && r.data && r.data.ok) {
+    preview.value = r.data;
+    previewLoaded.value = true;
+    previewError.value = "";
+  } else {
+    previewError.value = "路径预检失败：" + ((r.data && r.data.error) || r.status);
+  }
+}
+
+function applyLastForm() {
+  let last = null;
+  try { last = JSON.parse(window.localStorage.getItem(WB_LAST_KEY) || "null"); } catch (_e) { last = null; }
+  if (!last || typeof last !== "object") return;
+  for (const k of ["docx_path", "template_dir", "vault", "sandbox_subdir", "book_name"]) {
+    if (!String(form[k] || "").trim() && typeof last[k] === "string" && last[k].trim()) form[k] = last[k];
+  }
+}
+
+function saveLastForm() {
+  try {
+    window.localStorage.setItem(WB_LAST_KEY, JSON.stringify({ ...form }));
+  } catch (_e) { /* 记不住上次路径不影响起批 */ }
+}
+
+async function loadWizardDefaults() {
+  // 顺序：当前已填 > 上次起批用过的路径（本机浏览器存储）> 工作区 writeback.local.yaml 的默认
+  applyLastForm();
+  const r = await call("/writeback/preview");
+  const d = (r.status === 200 && r.data && r.data.ok && r.data.defaults) || null;
+  if (d && d.has_local_config) {
+    if (!form.vault.trim() && d.vault) form.vault = d.vault;
+    if (!form.template_dir.trim() && d.template_dir) form.template_dir = d.template_dir;
+    if (!form.sandbox_subdir.trim() && d.sandbox_subdir) form.sandbox_subdir = d.sandbox_subdir;
+  }
+  await refreshPreview();
+}
+
+async function pickPath(field, kind) {
+  clearMsg();
+  const dlg = window.mofangAPI && window.mofangAPI.openFileDialog;
+  if (!dlg) {
+    err.value = "浏览器预览里没有系统文件选择框 —— 请用桌面端打开，或直接在输入框里粘贴完整路径。";
+    return;
+  }
+  const opts = kind === "docx"
+    ? {
+      title: "选择成品 Word（.docx）",
+      properties: ["openFile"],
+      filters: [{ name: "Word 文档", extensions: ["docx"] }, { name: "所有文件", extensions: ["*"] }],
+      defaultPath: form.docx_path.trim(),
+    }
+    : kind === "sandbox"
+      ? {
+        title: "选择沙盒子文件夹（必须在知识库内）",
+        properties: ["openDirectory"],
+        defaultPath: form.vault.trim(),
+      }
+    : kind === "vault"
+      ? {
+        title: "选择知识库根目录（只读）",
+        properties: ["openDirectory"],
+        defaultPath: form.vault.trim(),
+      }
+      : {
+        title: "选择模板目录",
+        properties: ["openDirectory"],
+        defaultPath: form.template_dir.trim(),
+      };
+  let r;
+  try {
+    r = await dlg(opts);
+  } catch (e) {
+    err.value = "打开文件选择框失败：" + String((e && e.message) || e);
+    return;
+  }
+  if (!r || r.ok === false || r.canceled) {
+    if (r && r.error && r.error !== "未选择文件") err.value = "选择失败：" + r.error;
+    return;
+  }
+  const picked = (Array.isArray(r.paths) && r.paths[0]) || (Array.isArray(r.filePaths) && r.filePaths[0]) || "";
+  if (!picked) return;
+  if (field === "sandbox_subdir") {
+    const rel = relInsideVault(picked);
+    if (rel.error) {
+      err.value = rel.error;
+      return;
+    }
+    form.sandbox_subdir = rel.rel;
+  } else {
+    form[field] = picked;
+  }
+  await refreshPreview();
+}
+
+function relInsideVault(selected) {
+  const norm = (s) => String(s || "").trim().replace(/\\/g, "/").replace(/\/+$/, "");
+  const vault = norm(form.vault);
+  const picked = norm(selected);
+  if (!vault || !picked) return { error: "先选知识库根目录，才能在库里选沙盒子文件夹。" };
+  const vLow = vault.toLowerCase();
+  const pLow = picked.toLowerCase();
+  if (pLow === vLow) return { error: "沙盒不能就是知识库根目录本身，请选库里的子文件夹。" };
+  if (!pLow.startsWith(vLow + "/")) {
+    return { error: "这个文件夹不在知识库根目录里（" + picked + "）。沙盒必须在库内。" };
+  }
+  return { rel: picked.slice(vault.length + 1) };
+}
+
 function openPanel() {
   open.value = true;
   clearMsg();
@@ -808,6 +1131,7 @@ function openPanel() {
     });
   } else {
     mode.value = "wizard";
+    void loadWizardDefaults();
   }
 }
 
@@ -821,6 +1145,7 @@ function startWizard() {
     form.sandbox_subdir = batch.value.sandbox_subdir || form.sandbox_subdir;
   }
   mode.value = "wizard";
+  void loadWizardDefaults();
 }
 
 async function onModeChange(id) {
@@ -861,6 +1186,7 @@ async function createBatch() {
   }
   batch.value = r.data.batch;
   selectedBatchId.value = r.data.batch.batch_id;
+  saveLastForm();
   for (const k of Object.keys(dirty)) delete dirty[k];
   mode.value = "list";
   notify("词条清单已生成：请逐条修改档位 / 模板列，再点“放行并生成草稿”。");
@@ -1116,6 +1442,23 @@ function onMdClick(ev, from) {
   const heading = el.getAttribute("data-wb-heading") || "";
   openWiki(link, heading, from);
 }
+
+watch(
+  () => [form.docx_path, form.template_dir, form.vault, form.sandbox_subdir, form.book_name],
+  () => {
+    if (mode.value !== "wizard") return;
+    previewError.value = "";
+    if (previewTimer) clearTimeout(previewTimer);
+    previewTimer = setTimeout(() => {
+      previewTimer = 0;
+      if (mode.value === "wizard") void refreshPreview();
+    }, 300);
+  },
+  { flush: "post" },
+);
+onBeforeUnmount(() => {
+  if (previewTimer) clearTimeout(previewTimer);
+});
 
 onMounted(() => {
   loadState();

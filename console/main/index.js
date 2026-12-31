@@ -427,6 +427,12 @@ function getWorkspaceSource() {
 //   · prompts/workspace_ai.md（新）：给用户工作区根的 AGENTS.md（仅在工作区缺该文件时播种）
 //   · scripts/utils/license.py + console/src/disclaimer.js：许可声明 v2.2（外部 Agent 描述校正）
 //   · prompts/agent_kickoff.md：设置页名称 / 出厂审批门 2、4、6 等过期文案
+// 2026-12-31（0.13.4）→ 114：payload 实质变更（成品回写向导：选路径 + 路径预检）：
+//   · scripts/utils/setting_writeback.py：preview_batch_inputs（只读预检；不写盘、不调模型）
+//   · scripts/nf_api_domains/writeback.py + scripts/nf_api.py：GET /writeback/preview
+//   · console/src/WritebackPanel.vue：浏览按钮（系统文件/目录框）、选完当场预览、
+//     记住上次路径 / 本机默认自动填、沙盒子目录在库内选并换算相对路径
+//   · console/main/index.js：open-file-dialog 支持 defaultPath（初始目录，不改变返回语义）
 // 2026-12-31（0.13.1）→ 111：首启收尾（卡 0131-新装首启收尾0130-实走-6）。payload 本身无实质变更
 //   （改的是 console/src 首启交互 + 内置手册；随版本抬种子，让已装工作区做一次例行刷新并标记版本）：
 //   · console/src/App.vue：许可后重拉字数区间 / 读不到不冒充 / 外部协作锁提示 /
@@ -442,7 +448,7 @@ function getWorkspaceSource() {
 //   · scripts/utils/app_probe.py（新）：按环境根动态探测 DSH 落点
 //   · scripts/utils/dsh_client.py：resolve_dsh_bin 不再只查 LOCALAPPDATA
 //   · scripts/nf_api_domains/dsh_diag.py：_dsh_asar_candidates 走 app_probe
-const SEED_VERSION = 113;
+const SEED_VERSION = 114;
 // 历史：0.11.0 → 106（设定库绑定 + 从库同步，2026-12-06）：payload 实质变更 ——
                            //   · scripts/obsidian_integrate.py：merge_vault_into_setting（多库源 / 绝对路径备份 /
                            //     不写空 setting.json）+ merge_setting_from_vault(vault_data=)
@@ -1720,14 +1726,18 @@ ipcMain.handle("reveal-in-folder", async (e, relPath) => {
 });
 
 ipcMain.handle("open-file-dialog", async (e, options = {}) => {
-  const result = await dialog.showOpenDialog(mainWindow, {
+  const openOptions = {
     title: options.title || "选择文件",
     properties: options.properties || ["openFile"],
     filters: options.filters || [
       { name: "素材文件", extensions: ["txt", "md", "markdown", "docx", "doc", "png", "jpg", "jpeg", "gif", "webp"] },
       { name: "所有文件", extensions: ["*"] },
     ],
-  });
+  };
+  // 2026-12-31：可选起始目录（只作系统对话框的初始位置，不改变返回值语义）。
+  const start = typeof options.defaultPath === "string" ? options.defaultPath.trim() : "";
+  if (start) openOptions.defaultPath = start;
+  const result = await dialog.showOpenDialog(mainWindow, openOptions);
   if (result.canceled || !result.filePaths?.length) {
     return { ok: false, error: "未选择文件" };
   }

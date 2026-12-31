@@ -14,8 +14,10 @@
 
 ## 只读侧
 
-`/writeback/state`、`/writeback/queue`、`/writeback/vault/*` 全部只读
+`/writeback/preview`、`/writeback/state`、`/writeback/queue`、`/writeback/vault/*` 全部只读
 （`vault/*` 只读库文件，跳过库外 / 隐藏 / 模板 / 沙盒）。
+`preview` 只检路径（不写盘、不调模型）：给向导显示“选中文件有哪几章、目录里有几份模板、
+库里已有多少词条、通过后沙盒落在哪”。
 """
 
 import nf_api as api
@@ -58,6 +60,26 @@ def handle_writeback_state(h):
         return 200, _wb().state(api.ROOT, batch)
     except Exception as e:                                  # noqa: BLE001
         return 400, _error("读不了成品回写状态", e)
+
+
+def handle_writeback_preview(h):
+    """起批前的只读路径预检（不写盘 / 不调模型）。"""
+    q = h._query()
+
+    def one(key):
+        return str((q.get(key) or [""])[0] or "").strip()
+
+    try:
+        return 200, _wb().preview_batch_inputs(
+            api.ROOT,
+            docx_path=one("docx_path"),
+            template_dir=one("template_dir"),
+            vault=one("vault"),
+            sandbox_subdir=one("sandbox_subdir"),
+            book_name=one("book_name"),
+        )
+    except Exception as e:                                  # noqa: BLE001
+        return 400, _error("路径预检失败", e)
 
 
 def handle_writeback_queue(h):
@@ -241,6 +263,7 @@ def handle_writeback_revision_add(h, body):
 
 
 ROUTES = (
+    ("GET", "/writeback/preview", handle_writeback_preview),
     ("GET", "/writeback/state", handle_writeback_state),
     ("GET", "/writeback/queue", handle_writeback_queue),
     ("GET", "/writeback/vault/reference", handle_writeback_vault_ref),

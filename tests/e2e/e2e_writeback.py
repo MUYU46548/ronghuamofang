@@ -2,7 +2,8 @@
 """成品回写界面真机验收（2026-12-27）。
 
 真后端（临时根 + --allow-fake 的假模型）→ 真前端构建产物 → Playwright 驱动系统 Chrome：
-  改稿审核页顶部入口 → 第 1 步向导（选 Word / 模板目录 / 知识库）→ 清单页（改模板）
+  改稿审核页顶部入口 → 第 1 步向导（浏览选 Word / 模板目录 / 知识库 / 沙盒，选完看预检）
+  → 清单页（改模板）
   → 放行并生成草稿 → 三栏审稿（草稿可改、双链/标题锚可点、搜索、同类别、索引页、
   新增修订建议 + 驳回、通过落沙盒）。
 
@@ -180,10 +181,21 @@ def main():
         page = browser.new_page(viewport=VIEWPORT, locale="zh-CN")
         # 双因子复刻（同 e2e_briefing_shot）：浏览器预览没有 Electron preload，
         # 这里补一个只回 getGuiToken 的 window.mofangAPI（令牌 = 本测试启动 nf_api 时注入的）。
+        dlg_map = json.dumps({"docx": str(docx_path), "templates": str(templates),
+                              "vault": str(vault),
+                              "sandbox": str(vault / "ai-sandbox" / "writeback")})
         page.add_init_script(
-            "window.mofangAPI = new Proxy({ getGuiToken: async () => %s },"
+            "window.mofangAPI = new Proxy({ getGuiToken: async () => %s,"
+            " openFileDialog: async (opts) => {"
+            "   const m = %s; const o = opts || {};"
+            "   const isDir = (o.properties || []).includes('openDirectory');"
+            "   window.__dlgCalls = (window.__dlgCalls || 0) + 1;"
+            "   const p = !isDir ? m.docx : (window.__dlgCalls === 2 ? m.templates"
+            "     : (window.__dlgCalls === 3 ? m.vault : m.sandbox));"
+            "   return { ok: true, paths: [p] };"
+            " } },"
             " { get: (t, k) => t[k] || (async () => ({ ok: false })) });"
-            % json.dumps(GUI_TOKEN))
+            % (json.dumps(GUI_TOKEN), dlg_map))
         page.on("console", lambda m: report["errors"].append("console:" + m.text)
                 if m.type == "error" else None)
         page.on("pageerror", lambda e: report["errors"].append("pageerror:" + str(e)))
@@ -232,20 +244,50 @@ def main():
         page.get_by_role("button", name="打开成品回写").click()
         wait_text("选成品 Word 与模板目录", 10000)
 
-        # 2) 第 1 步向导：填四样 → 生成清单
-        page.get_by_label("成品 Word 路径").fill(str(docx_path))
-        page.get_by_label("模板目录").fill(str(templates))
-        page.get_by_label("知识库根目录").fill(str(vault))
+        # 2) 第 1 步向导：用“浏览…”选（系统对话框 mock）→ 预设预览摊开 → 生成清单
+        page.get_by_role("button", name="选择成品 Word 文件").click()
+        wait_text("已读到：", 10000)
+        page.get_by_role("button", name="选择模板文件夹").click()
+        wait_text("找到模板", 10000)
+        page.get_by_role("button", name="选择知识库文件夹").click()
+        wait_text("已有词条", 10000)
+        page.get_by_role("button", name="选择沙盒子文件夹").click()
+        page.wait_for_function(
+            "() => (document.querySelector('input[aria-label=\"沙盒子目录\"]') || {}).value === 'ai-sandbox/writeback'",
+            timeout=10000)
         page.get_by_label("书名").fill("雾港纪年")
+        wait_text("ai-sandbox\\writeback\\雾港纪年", 10000)
         shot("01_向导页.png")
+        guide_text = page.inner_text("body")
+        got_docx = page.get_by_label("成品 Word 路径").input_value()
+        got_tpl = page.get_by_label("模板目录").input_value()
+        got_vault = page.get_by_label("知识库根目录").input_value()
+        got_sandbox = page.get_by_label("沙盒子目录").input_value()
+        check("向导：浏览按钮把真实路径填进输入框（不用手抄）",
+              str(docx_path) in got_docx and str(templates) in got_tpl
+              and str(vault) in got_vault and got_sandbox == "ai-sandbox/writeback",
+              (got_docx, got_tpl, got_vault, got_sandbox))
+        check("向导：选完当场预览（Word 章数 / 模板份数 / 库内词条 / 沙盒落点）",
+              "已读到：" in guide_text and "2 章" in guide_text
+              and "找到模板" in guide_text and "2 份" in guide_text
+              and "已有词条" in guide_text and "4 条" in guide_text
+              and "索引页 1 页" in guide_text
+              and "通过后落沙盒：" in guide_text and "雾港纪年" in guide_text,
+              guide_text[guide_text.find("选成品 Word 与模板目录"):][:800])
+        check("向导：预检通过再给起批",
+              "预检通过" in guide_text and "可以起批" in guide_text,
+              guide_text[guide_text.find("选成品 Word 与模板目录"):][:800])
         page.get_by_role("button", name="生成词条清单").click()
         wait_text("第 2 步 · 词条清单", 30000)
-        wait_text("雾港纪年主角", 10000)
+        wait_text("库内已有", 10000)
+        item_name = page.get_by_label("词条名").first.input_value()
+        decision_val = page.locator('select[aria-label="雾港纪年主角 的档位"]').input_value()
+        tpl_val = page.locator('select[aria-label="雾港纪年主角 的模板"]').input_value()
         list_text = page.inner_text("body")
         check("清单页显示词条名 / 档位 / 模板列 / 库内判定",
-              "雾港纪年主角" in list_text and "补充已有" in list_text
-              and "角色模板.md" in list_text and "库内已有" in list_text,
-              list_text[:120])
+              item_name == "雾港纪年主角" and decision_val == "supplement"
+              and tpl_val == "角色模板.md" and "库内已有" in list_text,
+              (item_name, decision_val, tpl_val))
         check("清单页写清“放行前不写任何草稿”",
               "放行前不写任何草稿" in list_text and "放行并生成草稿" in list_text)
         check("清单页显示源快照 sha256 与正文字数", "源快照 sha256" in list_text

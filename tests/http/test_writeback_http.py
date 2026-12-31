@@ -123,6 +123,35 @@ def main():
         code, d = req("GET", "/writeback/queue")
         check("GET /writeback/queue 缺 batch → 400", code == 400, (code, d))
 
+        print("\n=== 1b. 路径预检（GET /writeback/preview，只读不写盘）===")
+        q = urllib.parse.urlencode({"docx_path": str(docx_path), "template_dir": str(templates),
+                                    "vault": str(vault), "book_name": "雾港纪年"})
+        code, d = req("GET", "/writeback/preview?" + q)
+        check("全填预检 → 200，摊开 Word 章数 / 模板份数 / 库内词条数 / 沙盒落点",
+              code == 200 and d.get("ok") and d.get("can_create") is True
+              and d.get("docx", {}).get("chapters") and d["docx"].get("chars", 0) > 0
+              and d.get("template_dir", {}).get("count") == 2
+              and d.get("vault", {}).get("entries") == 3
+              and d.get("sandbox", {}).get("ready") is True,
+              (code, d.get("can_create"), d.get("problems")))
+        check("预检只读：不产生 data/writeback",
+              not (tmp / "data" / "writeback").exists())
+        code, d = req("GET", "/writeback/preview")
+        check("空参预检 → 200 且回本机默认（不冒充可起批）",
+              code == 200 and d.get("ok") and d.get("can_create") is False
+              and d.get("defaults", {}).get("canonical_dirs") == ["canon-a", "canon-b"]
+              and d.get("defaults", {}).get("has_local_config") is True,
+              d.get("defaults"))
+        q2 = urllib.parse.urlencode({"docx_path": str(docx_path),
+                                     "template_dir": str(tmp / "no_such_templates"),
+                                     "vault": str(vault)})
+        code, d = req("GET", "/writeback/preview?" + q2)
+        check("坏模板目录预检 → can_create=false + template_dir block",
+              code == 200 and d.get("ok") and d.get("can_create") is False
+              and any(p.get("field") == "template_dir" and p.get("level") == "block"
+                      for p in d.get("problems") or []),
+              d.get("problems"))
+
         print("\n=== 2. 起批（GUI → 200 出清单；真实模式的花销闸在第 9 节另起服务验）===")
         body = {"docx_path": str(docx_path), "template_dir": str(templates),
                 "vault": str(vault), "book_name": "雾港纪年"}
