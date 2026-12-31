@@ -1,6 +1,43 @@
 @tailwind base;
 @tailwind components;
 
+/* 2026-12-31（第三轮，用户：“装饰框本身丑，是不是 UI 基座要修？”）：
+   preflight 关掉后，UA 的初始 border-width 是 medium(3px)。组件里常见的
+   `border-b border-solid` 只写了底边宽度 + 四条样式 → 其余三边按 3px 画出来
+   （实测审稿队列筛选条四边 = 3px / 3px / 1px / 3px；草稿头、表头同样中招）。
+   这里补一条**零特异性**的 border reset（等价 preflight 的 border reset）：
+   后面的 `:where(input…)` 与 `@tailwind utilities` 特异性相同或更高，照旧覆盖。
+   注意：只重置宽度/样式，不重置颜色（颜色仍由各组件自己给）。 */
+:where(*, *::before, *::after) {
+  border-width: 0;
+  border-style: solid;
+}
+
+/* 统一细滚动条（2026-12-31 第四轮；样板见 showroom CatalogBlock“滚动条”）。
+   Electron/Chromium 下用 ::-webkit-scrollbar；不要再叠加 scrollbar-width，
+   否则 Chromium 会忽略 webkit 伪元素、退回系统默认灰条（见 DiscussBookPanel 的旧注释）。 */
+.scroll-slim::-webkit-scrollbar,
+.topbar .tabs::-webkit-scrollbar { width: 10px; height: 10px; }
+.scroll-slim::-webkit-scrollbar-track,
+.topbar .tabs::-webkit-scrollbar-track { background: transparent; }
+.scroll-slim::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--muted) 38%, transparent);
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+.topbar .tabs::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--muted) 38%, transparent);
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+.scroll-slim::-webkit-scrollbar-thumb:hover,
+.topbar .tabs::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--muted) 62%, transparent);
+  background-clip: content-box;
+}
+
 /* 绒花墨坊控制台 — 雾灰紫主题（浅色，硬规矩：仅浅色模式） */
 :root,
 :root.theme-purple {
@@ -686,8 +723,6 @@ body {
        “更多”按钮 `position: sticky; bottom: 0` 钉在可视区底部（见下方 .tab-more 规则）。
        为什么撤掉渐隐：sticky 元素落在渐隐区里会被一起淡掉 —— “提示还有东西”的
        控件自己被淡成半透明，等于没提示。滚动条仍保留（真机上可见）。 */
-    scrollbar-width: thin;
-    scrollbar-color: color-mix(in srgb, var(--muted) 58%, transparent) transparent;
     scrollbar-gutter: stable;
   }
   .topbar .tab-group {
@@ -2783,6 +2818,59 @@ kbd {
   font-size: 13px; color: var(--muted); cursor: pointer; text-align: left; margin-left: -2px;
 }
 .brand-sub-btn:hover { color: var(--accent-ink); text-decoration: underline; }
+/* 左导航折叠态（2026-12-31 第三轮，参考小浣熊：干净的 56px 图标轨 + 悬停出名称）：
+   控件仍走 UiButton ghost + UiIcon；这里只管轨的布局与选中/悬停样式。 */
+.side-rail { display: none; }
+.rail-tip {
+  position: fixed; z-index: 90; transform: translateY(-50%);
+  max-width: 240px; padding: 4px 10px; border-radius: 8px;
+  background: var(--ink); color: var(--bg);
+  font-size: 12px; line-height: 1.5; white-space: nowrap;
+  box-shadow: var(--shadow); pointer-events: none;
+}
+.rail-tip::before {
+  content: ""; position: absolute; left: -4px; top: 50%;
+  width: 8px; height: 8px; background: var(--ink);
+  transform: translateY(-50%) rotate(45deg);
+}
+@media (min-width: 900px) {
+  .sidebar-toggle { position: absolute; top: 18px; right: 12px; }
+  body.sidebar-collapsed #app { padding-left: 56px; }
+  body.sidebar-collapsed .topbar {
+    width: 56px; padding: 10px 8px; align-items: center; gap: 6px; overflow: hidden;
+  }
+  body.sidebar-collapsed .topbar .brand { align-items: center; }
+  body.sidebar-collapsed .topbar .brand-name,
+  body.sidebar-collapsed .topbar .brand-sub-btn,
+  body.sidebar-collapsed .topbar .tabs,
+  body.sidebar-collapsed .topbar .topbar-tools,
+  body.sidebar-collapsed .topbar .next-inline { display: none !important; }
+  body.sidebar-collapsed .topbar .brand-btn { padding: 0; margin-left: 0; }
+  body.sidebar-collapsed .topbar .brand-mark { width: 36px; height: 36px; }
+  body.sidebar-collapsed .side-rail {
+    display: flex; flex-direction: column; align-items: center; gap: 2px;
+    flex: 1; min-height: 0; width: 100%; overflow-y: auto; overflow-x: hidden;
+    scrollbar-width: none;
+  }
+  body.sidebar-collapsed .side-rail::-webkit-scrollbar { display: none; }
+  .rail-group {
+    display: flex; flex-direction: column; align-items: center; gap: 2px;
+    width: 100%; flex: 0 0 auto;
+  }
+  .rail-group + .rail-group {
+    margin-top: 2px; padding-top: 4px;
+    border-top: 1px solid var(--border);
+  }
+  .rail-item { position: relative; width: 40px; height: 40px; padding: 0; color: var(--ink-soft); }
+  .rail-item.rail-on, .rail-item.active {
+    background: var(--field-on); color: var(--accent-ink);
+  }
+  .rail-dot {
+    position: absolute; top: 8px; right: 8px; width: 6px; height: 6px;
+    border-radius: 50%; background: var(--bad);
+  }
+  body.sidebar-collapsed .nav-more-pop { left: 56px; bottom: 76px; }
+}
 
 /* ---- 新建项目向导 ---- */
 .wiz-steps { display: flex; align-items: center; gap: 8px; margin: 6px 0 14px; }
@@ -3631,58 +3719,15 @@ kbd {
   padding: 6px 22px 22px;
   min-height: 320px;
 }
-/* 正文排版：行宽限制在 ~76 字符，长文才读得下去 */
-.help-article { line-height: 1.85; color: var(--ink); font-size: var(--fs-ui); }
-/* 2026-11-16：中栏已由 .help-wrap 的 grid 轨收宽（760px，与方寸/司天一致），
+/* 手册正文：版式本体在统一的 .md-content（见文末）；这里只留手册自己的阅读节奏。
+   2026-11-16：中栏已由 .help-wrap 的 grid 轨收宽（760px，与方寸/司天一致），
    这里不再重复限宽 —— 两处各写一份会在窄屏互相打架。 */
-.help-article h2 {
-  font-size: var(--fs-h2); margin: 18px 0 10px; padding-bottom: 6px;
-  border-bottom: 1px solid var(--border); color: var(--ink);
+.help-main .md-content { line-height: 1.85; }
+.help-main .md-content h2 {
+  margin: 20px 0 8px; padding-bottom: 4px;
+  border-bottom: 1px solid var(--border);
 }
-.help-article h3 { font-size: var(--fs-h3); margin: 20px 0 8px; color: var(--ink); }
-.help-article h4 { font-size: 14px; margin: 16px 0 6px; color: var(--ink); }
-.help-article p { margin: 9px 0; }
-.help-article ul, .help-article ol { margin: 8px 0; padding-left: 22px; }
-.help-article li { margin: 3px 0; }
-.help-article code {
-  background: var(--field-code);
-  border-radius: 4px;
-  padding: 1px 5px;
-  font-family: var(--mono);
-  font-size: 13px;
-}
-.help-article pre.md-code {
-  background: var(--field-code);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 10px 12px;
-  overflow-x: auto;
-  margin: 10px 0;
-}
-.help-article pre.md-code code { background: none; padding: 0; font-size: 13px; line-height: 1.7; }
-.md-table {
-  border-collapse: collapse;
-  margin: 10px 0;
-  font-size: 13px;
-  width: auto;
-  max-width: 100%;
-}
-.md-table th, .md-table td {
-  border: 1px solid var(--border);
-  padding: 6px 10px;
-  text-align: left;
-  vertical-align: top;
-}
-.md-table th { background: var(--field-head); font-weight: 600; color: var(--muted); }
-.md-quote {
-  margin: 10px 0;
-  padding: 8px 12px;
-  border-left: 3px solid var(--accent);
-  background: var(--field-dim);
-  border-radius: 0 6px 6px 0;
-  color: var(--ink-mute);
-}
-.help-article a { color: var(--ink-accent); }
+.help-main .md-content h3 { margin: 16px 0 8px; }
 @media (max-width: 900px) {
   /* 窄屏：右轨（留白）先收掉，目录与正文两栏并排；再窄才竖排 */
   .help-wrap { grid-template-columns: 220px minmax(0, 1fr); }
@@ -4030,61 +4075,138 @@ kbd {
 .eng-fallback > .mini { font-size: 12px; }
 .eng-fallback .eng-cards { margin-top: 8px; }
 
-/* 成品回写审稿页（2026-12-27）：草稿预览 / 只读库参考里的 Markdown 渲染。
-   只读展示，颜色全走主题变量；双链是可点按钮（≥28×28、焦点可见）。 */
-.wb-md { font-size: 13px; line-height: 1.65; color: var(--ink); overflow-wrap: anywhere; }
-.wb-md h1, .wb-md h2, .wb-md h3, .wb-md h4, .wb-md h5, .wb-md h6 {
-  font-weight: 600; line-height: 1.4; margin: 12px 0 4px;
+/* Markdown 正文排版（2026-12-31 统一）：手册 / 写作讨论 / 成品回写三处共用这一套。
+   规则：字号只用 18 / 15 / 13 / 12 四档；间距只用 4 的倍数；颜色只走主题变量；
+   双链是可点按钮（≥28×28、焦点可见）。 */
+.md-content { font-size: 13px; line-height: 1.75; color: var(--ink); overflow-wrap: anywhere; }
+.md-content > *:first-child { margin-top: 0; }
+.md-content > *:last-child { margin-bottom: 0; }
+.md-content h1, .md-content h2, .md-content h3,
+.md-content h4, .md-content h5, .md-content h6 {
+  font-weight: 600; line-height: 1.5; margin: 16px 0 8px; color: var(--ink);
 }
-.wb-md h1 { font-size: 15px; }
-.wb-md h2 { font-size: 15px; }
-.wb-md h3 { font-size: 13px; }
-.wb-md h4, .wb-md h5, .wb-md h6 { font-size: 13px; }
-.wb-md p { margin: 4px 0; }
-.wb-md ul, .wb-md ol { margin: 4px 0; padding-left: 20px; }
-.wb-md ul { list-style: disc; }
-.wb-md ol { list-style: decimal; }
-.wb-md li { margin: 2px 0; }
-.wb-md li[data-depth="1"] { margin-left: 16px; }
-.wb-md li[data-depth="2"], .wb-md li[data-depth="3"] { margin-left: 32px; }
-.wb-md pre {
-  margin: 8px 0; padding: 8px; border: 1px solid var(--border);
-  border-radius: var(--r-sm); background: var(--field);
-  overflow: auto; font-family: var(--mono); font-size: 12px; line-height: 1.5;
-  white-space: pre-wrap;
+.md-content h1, .md-content h2 { font-size: 18px; }
+.md-content h3 { font-size: 15px; }
+.md-content h4, .md-content h5, .md-content h6 { font-size: 13px; }
+.md-content p { margin: 8px 0; }
+.md-content ul, .md-content ol { margin: 8px 0; padding-left: 20px; }
+.md-content ul { list-style: disc; }
+.md-content ol { list-style: decimal; }
+.md-content li { margin: 4px 0; }
+.md-content li > ul, .md-content li > ol { margin: 4px 0; }
+.md-content .md-task-mark { display: inline-flex; align-items: center; width: 16px; margin-left: -20px; }
+.md-content .md-task-box { width: 14px; height: 14px; accent-color: var(--accent-strong); }
+.md-content code {
+  font-family: var(--mono); font-size: 12px; line-height: 1.5;
+  background: var(--field-code); border: 1px solid var(--border);
+  border-radius: 4px; padding: 1px 4px;
 }
-.wb-md pre.wb-fm { color: var(--ink-soft); }
-.wb-md code {
-  font-family: var(--mono); font-size: 12px; padding: 1px 4px;
-  border-radius: 4px; background: var(--field-code);
+.md-content pre {
+  margin: 12px 0; padding: 8px 12px; border: 1px solid var(--border);
+  border-radius: var(--r-sm); background: var(--field-code);
+  overflow-x: auto; font-family: var(--mono); font-size: 12px; line-height: 1.6;
 }
-.wb-md pre code { padding: 0; background: transparent; }
-.wb-md blockquote {
-  margin: 8px 0; padding: 8px 12px; border-left: 3px solid var(--accent);
-  border-radius: var(--r-sm); background: var(--field-inset);
+.md-content pre code { padding: 0; border: 0; background: transparent; font-size: 12px; line-height: 1.6; }
+.md-content pre.md-fm-raw { white-space: pre-wrap; color: var(--ink-soft); }
+.md-content blockquote {
+  margin: 12px 0; padding: 8px 12px; border-left: 3px solid var(--accent);
+  border-radius: 0 var(--r-sm) var(--r-sm) 0; background: var(--field-dim);
 }
-.wb-md blockquote p { margin: 0; }
-.wb-md .wb-callout-title { font-weight: 600; margin-bottom: 4px; }
-.wb-md table { border-collapse: collapse; margin: 8px 0; width: 100%; }
-.wb-md th, .wb-md td {
+.md-content blockquote > :first-child { margin-top: 0; }
+.md-content blockquote > :last-child { margin-bottom: 0; }
+.md-content .md-callout-title { font-weight: 600; margin-bottom: 4px; }
+.md-content .md-table-wrap { margin: 12px 0; overflow-x: auto; }
+.md-content table.md-table {
+  border-collapse: collapse; width: auto; max-width: 100%; font-size: 13px;
+}
+.md-content table.md-table th, .md-content table.md-table td {
   border: 1px solid var(--border); padding: 4px 8px;
-  font-size: 12px; line-height: 1.5; text-align: left;
+  line-height: 1.5; text-align: left; vertical-align: top;
 }
-.wb-md th { background: var(--field-head); font-weight: 600; }
-.wb-md a { color: var(--ink-accent); }
-.wb-md hr { border: 0; border-top: 1px solid var(--border); margin: 12px 0; }
-.wb-md .wb-wikilink {
+.md-content table.md-table th { background: var(--field-head); font-weight: 600; color: var(--ink-soft); }
+.md-content a { color: var(--ink-accent); }
+.md-content img.md-img { max-width: 100%; border-radius: var(--r-sm); }
+.md-content hr { border: 0; border-top: 1px solid var(--border); margin: 12px 0; }
+.md-content .md-wikilink {
   display: inline-flex; min-height: 28px; align-items: center;
-  border: 1px solid var(--border); border-radius: 4px; padding: 0 6px;
+  border: 1px solid var(--border); border-radius: 4px; padding: 0 8px;
   background: var(--field); color: var(--ink-accent);
   font: inherit; font-size: 13px; line-height: 1.5; cursor: pointer;
 }
-.wb-md .wb-wikilink:hover { background: var(--field-hover); }
-.wb-md .wb-wikilink:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.md-content .md-wikilink:hover { background: var(--field-hover); }
+.md-content .md-wikilink:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.md-content .md-fm {
+  margin: 12px 0; padding: 8px 12px; border: 1px solid var(--border);
+  border-radius: var(--r-sm); background: var(--field-inset);
+  font-size: 12px; line-height: 1.6;
+}
+.md-content .md-fm-title { font-weight: 600; color: var(--ink-soft); margin-bottom: 4px; }
+.md-content .md-fm-list {
+  display: grid; grid-template-columns: auto minmax(0, 1fr);
+  gap: 4px 12px; margin: 0;
+}
+.md-content .md-fm-row { display: contents; }
+.md-content .md-fm-list dt { color: var(--ink-soft); }
+.md-content .md-fm-list dd { margin: 0; color: var(--ink); overflow-wrap: anywhere; }
+/* 纸墨轨 Markdown（成品回写草稿预览）：15px 宋体 / 1.75、暖纸底；颜色走 --paper-*。 */
+.md-content.md-paper {
+  font-size: 15px; line-height: 1.75; color: var(--paper-ink);
+  font-family: var(--font-serif);
+}
+.md-content.md-paper h1, .md-content.md-paper h2, .md-content.md-paper h3,
+.md-content.md-paper h4, .md-content.md-paper h5, .md-content.md-paper h6 {
+  color: var(--paper-ink);
+}
+.md-content.md-paper code { background: var(--paper-wash); border-color: var(--paper-rule); color: var(--paper-ink); }
+.md-content.md-paper pre { background: var(--paper-wash); border-color: var(--paper-rule); }
+.md-content.md-paper blockquote {
+  background: var(--paper-wash); border-left-color: var(--paper-seal);
+}
+.md-content.md-paper .md-callout-title { color: var(--paper-seal); }
+.md-content.md-paper table.md-table th {
+  background: var(--paper-wash); color: var(--paper-muted);
+}
+.md-content.md-paper table.md-table th, .md-content.md-paper table.md-table td {
+  border-color: var(--paper-rule);
+}
+.md-content.md-paper a { color: var(--paper-seal); }
+.md-content.md-paper .md-fm { background: var(--paper-wash); border-color: var(--paper-rule); }
+.md-content.md-paper .md-fm-title, .md-content.md-paper .md-fm-list dt { color: var(--paper-muted); }
+.md-content.md-paper .md-fm-list dd { color: var(--paper-ink); }
+.md-content.md-paper .md-wikilink {
+  background: var(--paper-wash); border-color: var(--paper-rule); color: var(--paper-seal);
+}
+.md-content.md-paper .md-wikilink:hover { background: var(--paper-ink); color: var(--paper); }
 .wb-diff-add { color: var(--ink-ok); background: color-mix(in srgb, var(--ok) 12%, transparent); }
 .wb-diff-del { color: var(--ink-bad); background: color-mix(in srgb, var(--bad) 12%, transparent); }
 .wb-diff-hunk { color: var(--ink-accent); }
 .wb-diff-meta { color: var(--ink-soft); }
+
+/* 长耗时等待（生成清单等不知道总量的）用不定进度条；尊重减少动效。 */
+.wb-indeterminate { animation: wb-slide 1.4s ease-in-out infinite; }
+@keyframes wb-slide {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(300%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wb-indeterminate { animation: none; width: 100%; }
+}
+
+/* 编辑器左右对照：默认并排（编辑左 / 预览右）；窗口窄于 1100px 自动上下堆叠。
+   并排时子项必须被拉满容器高度（flex-wrap 的多行会按内容撑高，所以这里不换行）。 */
+[data-ui-editor] { container-type: inline-size; }
+.ui-editor-panes { display: flex; align-items: stretch; gap: 12px; }
+.ui-editor-panes > * { flex: 1 1 0; min-width: 0; min-height: 0; }
+@media (max-width: 1100px) {
+  .ui-editor-panes { flex-direction: column; height: auto !important; }
+  .ui-editor-panes > * { min-height: 220px; }
+}
+/* 2026-12-31（feedback #7 太窄了）：看容器宽度而不是视口——
+   三栏都展开时中栏只有约 600px，左右对照每栏 274–300px；容器窄于 560px 自动上下堆叠。 */
+@container (max-width: 560px) {
+  .ui-editor-panes { flex-direction: column; height: auto !important; }
+  .ui-editor-panes > * { min-height: 220px; }
+}
 
 /* Tailwind utilities 放最后：shadcn-vue 试点组件的类要能覆盖旧全局样式。
    preflight 已在 tailwind.config.js 关掉，现有 3k 行样式不受影响。 */

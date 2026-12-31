@@ -33,7 +33,7 @@ const emit = defineEmits(["update:modelValue", "change"]);
 const attrs = useAttrs();
 
 const rootCls = computed(() => cn(
-  "flex items-stretch gap-[4px] border-b border-solid",
+  "flex items-stretch gap-[4px] border-x-0 border-t-0 border-b border-solid",
   props.track === "paper"
     ? "border-[color:var(--paper-rule)]"
     : "border-[color:var(--border)]",

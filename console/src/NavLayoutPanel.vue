@@ -161,8 +161,7 @@ function onDragEnd() {
 
 // ---------------------------------------------------------------- 文案
 const summary = computed(() => {
-  const name = describeLayout(layout.value);
-  return `当前：${name} · 显示 ${visibleCount.value} 个 · 收起 ${hiddenCount.value} 个`;
+  return `全部 ${NAV_ITEMS.length} 个页签都直接显示在左侧滚动列表里；拖动调整组内顺序`;
 });
 const isDefault = computed(() => isDefaultLayout(layout.value));
 const atMax = computed(() => visibleCount.value >= Math.min(MAX_VISIBLE, NAV_ITEMS.length));
@@ -183,28 +182,11 @@ watch(() => props.api, () => { /* 占位：本面板不依赖后端 */ });
       <UiButton v-if="!isDefault" @click="resetDefault">恢复默认</UiButton>
     </div>
 
-    <!-- 预设 -->
-    <div class="nl-presets">
-      <button
-        v-for="p in PRESETS"
-        :key="p.id"
-        class="nl-preset"
-        :class="{ on: currentPreset === p.id }"
-        :title="p.desc"
-        @click="pickPreset(p.id)"
-      >
-        <b>{{ p.label }}</b>
-        <span>{{ p.visible.length }} 个在外</span>
-      </button>
-    </div>
-    <div class="meta" style="margin: 6px 0 12px">{{ presetDesc }}</div>
-
     <!-- 画布：三组各一栏 -->
     <div class="nl-canvas">
       <section v-for="g in groupRows" :key="g.id" class="nl-group">
         <header>
           <b>{{ g.label }}</b>
-          <span class="meta">{{ g.counts.visible }}/{{ g.counts.total }}</span>
         </header>
         <ul class="nl-list">
           <li
@@ -212,7 +194,6 @@ watch(() => props.api, () => { /* 占位：本面板不依赖后端 */ });
             :key="it.id"
             class="nl-item"
             :class="{
-              off: !it.visible,
               dragging: dragId === it.id,
               over: overGroup === g.id && overIdx === i,
             }"
@@ -225,25 +206,14 @@ watch(() => props.api, () => { /* 占位：本面板不依赖后端 */ });
             <span class="nl-grip" title="拖我调整顺序">⋮⋮</span>
             <span class="nl-name">{{ it.label }}</span>
             <span v-if="it.isNew" class="nl-new">新</span>
-            <span class="spacer" style="flex: 1"></span>
-            <button
-              class="nl-toggle"
-              :class="{ off: !it.visible }"
-              :disabled="it.visible ? atMin : atMax"
-              :title="it.visible
-                ? (atMin ? `至少要留 ${MIN_VISIBLE} 个在外面` : '收进“更多”')
-                : (atMax ? `最多放 ${MAX_VISIBLE} 个在外面` : '放回导航')"
-              @click.stop="toggle(it.id)"
-            >{{ it.visible ? "收" : "放" }}</button>
           </li>
         </ul>
       </section>
     </div>
 
     <div class="meta nl-tip">
-      拖 ⋮⋮ 调整顺序（只能在本组内拖）。收起的东西在导航的“更多”里，随时能放回来。
-      至少留 <b>{{ MIN_VISIBLE }}</b> 个在外面 —— 这是唯一的下限，防止把工具全收没了找不到。
-      上限就是全部 <b>{{ NAV_ITEMS.length }}</b> 个，都放得下。
+      拖 ⋮⋮ 调整顺序（只能在本组内拖）。全部页签都直接显示在左侧滚动列表里，不再收进“更多”；
+      点“恢复默认”可回到默认顺序。
     </div>
   </div>
 </template>

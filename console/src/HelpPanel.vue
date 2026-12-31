@@ -75,7 +75,7 @@ onMounted(() => {
       <div v-if="!docs.length" class="empty">
         手册没有随包打进来（src/help/*.md 缺失）—— 这是打包问题，请报告。
       </div>
-      <article v-else class="help-article" v-html="current.html"></article>
+      <article v-else class="help-article md-content" v-html="current.html"></article>
     </div>
   </div>
 </template>

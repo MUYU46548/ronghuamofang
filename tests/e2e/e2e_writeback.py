@@ -33,6 +33,64 @@ CHROME = r"C:\Program Files\Google\Chrome\Application\chrome.exe"
 GUI_TOKEN = "e2e-writeback-gui-token"
 VIEWPORT = {"width": 1440, "height": 900}
 
+# 对比度实测（WCAG）：把半透明底逐层 alpha 合成到底色，再按 4.5:1（正文）/ 3:1（12px 辅助）判。
+CONTRAST_JS = r"""() => {
+  const parse = (s) => {
+    const m = /rgba?\(([^)]+)\)/.exec(s || "");
+    if (!m) return null;
+    const p = m[1].split(",").map((x) => parseFloat(x));
+    return { r: p[0], g: p[1], b: p[2], a: p.length >= 4 ? p[3] : 1 };
+  };
+  const blend = (fg, bg) => ({
+    r: fg.r * fg.a + bg.r * (1 - fg.a),
+    g: fg.g * fg.a + bg.g * (1 - fg.a),
+    b: fg.b * fg.a + bg.b * (1 - fg.a), a: 1,
+  });
+  const effBg = (el) => {
+    const stack = [];
+    let node = el;
+    while (node && node.nodeType === 1) {
+      const c = parse(getComputedStyle(node).backgroundColor);
+      if (c && c.a > 0) {
+        stack.push(c);
+        if (c.a >= 0.999) break;
+      }
+      node = node.parentElement;
+    }
+    let bg = { r: 255, g: 255, b: 255, a: 1 };
+    for (let i = stack.length - 1; i >= 0; i -= 1) bg = blend(stack[i], bg);
+    return bg;
+  };
+  const lum = (c) => {
+    const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+    return 0.2126 * f(c.r) + 0.7152 * f(c.g) + 0.0722 * f(c.b);
+  };
+  const ratio = (a, b) => {
+    const l1 = lum(a); const l2 = lum(b);
+    return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+  };
+  const measure = (sel, kind) => {
+    const el = document.querySelector(sel);
+    if (!el) return { sel, kind, missing: true };
+    const cs = getComputedStyle(el);
+    const fg = parse(cs.color);
+    const bg = effBg(el);
+    return {
+      sel, kind, fontSize: cs.fontSize,
+      color: cs.color, bg: "rgb(" + Math.round(bg.r) + ", " + Math.round(bg.g) + ", " + Math.round(bg.b) + ")",
+      ratio: Math.round(ratio(fg, bg) * 100) / 100,
+    };
+  };
+  return [
+    measure(".ui-editor-preview .md-content.md-paper p", "body"),
+    measure('textarea[aria-label="草稿正文（可改）"]', "body"),
+    measure('[data-wb-hint="true"]', "hint"),
+    measure("section[aria-label=\"草稿\"] h5", "body"),
+    measure("aside[aria-label=\"审稿队列\"] button[aria-pressed]", "body"),
+    measure("aside[aria-label=\"库内参考\"] button", "body"),
+  ];
+}"""
+
 sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "tests" / "fixtures"))
 
@@ -294,19 +352,52 @@ def main():
               and "正文字数" in list_text)
         shot("02_清单页.png")
 
+        # 2b) 清单页新契约：表格 + 筛选/搜索 + 批量选择 + 右侧详情
+        list_tbl = page.locator('section[aria-label="词条清单"] table')
+        check("清单页改成表格（表头：词条名 / 类别 / 档位 / 模板 / 库内 / 操作）",
+              list_tbl.count() == 1
+              and all((h in list_tbl.inner_text()) for h in ("词条名", "类别", "档位", "模板", "库内", "操作")),
+              list_tbl.inner_text()[:120] if list_tbl.count() else "no table")
+        check("清单页有筛选页签与搜索框",
+              page.get_by_label("搜索词条清单").count() == 1
+              and page.get_by_role("tablist", name="词条清单筛选").count() == 1)
+        check("清单页右侧有条目详情（依据 / 理由）",
+              page.locator('aside[aria-label="条目详情"]').count() == 1
+              and "依据（章 · 段 · 引文）" in page.locator('aside[aria-label="条目详情"]').inner_text())
+        page.get_by_label("全选当前清单").check()
+        wait_text("已选 1 条", 5000)
+        check("清单页支持批量选择（全选 → 出现批量条）",
+              page.get_by_label("批量档位").count() == 1
+              and page.get_by_label("批量模板").count() == 1,
+              page.inner_text("body")[page.inner_text("body").find("已选"):][:120])
+        page.get_by_role("button", name="清除选择").click()
+        wait_text("显示 1 / 1 条", 5000)
+
         # 3) 清单里换一份结构不同的模板 → 保存 → 放行
         page.select_option('select[aria-label="雾港纪年主角 的模板"]', label="地点模板.md")
         wait_text("1 条未保存", 5000)
         page.get_by_role("button", name="保存修改").click()
         wait_text("清单已保存", 10000)
         page.get_by_role("button", name="放行并生成草稿").click()
-        wait_text("第 3 步 · 三栏审稿", 30000)
+        wait_text("审稿队列", 30000)
         wait_text("结构回检通过", 10000)
         wait_text("与现库词条的差异", 10000)
         check("三栏存在（队列 / 草稿 / 库内参考）",
               page.locator('aside[aria-label="审稿队列"]').count() == 1
               and page.locator('section[aria-label="草稿"]').count() == 1
               and page.locator('aside[aria-label="库内参考"]').count() == 1)
+        report["queue_tabs_probe"] = page.evaluate("""() => {
+          const tl = document.querySelector('[role="tablist"][aria-label="审稿队列筛选"]');
+          if (!tl) return null;
+          const s = getComputedStyle(tl); const r = tl.getBoundingClientRect();
+          const p = tl.parentElement; const ps = getComputedStyle(p);
+          return { cls: tl.className, outer: tl.outerHTML.slice(0, 420),
+                   border: [s.borderTopWidth, s.borderRightWidth, s.borderBottomWidth, s.borderLeftWidth].join(' '),
+                   borderStyle: s.borderTopStyle, radius: s.borderRadius, bg: s.backgroundColor,
+                   rect: [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)],
+                   parentCls: p.className,
+                   parentBorder: [ps.borderTopWidth, ps.borderLeftWidth, ps.borderTopStyle, ps.borderRadius].join(' ') };
+        }""")
         q = page.locator('aside[aria-label="审稿队列"]')
         d = page.locator('section[aria-label="草稿"]')
         r = page.locator('aside[aria-label="库内参考"]')
@@ -322,12 +413,332 @@ def main():
         check("补充稿显示与现库词条的差异",
               "与现库词条的差异" in d.inner_text()
               and "新增" in d.inner_text(), d.inner_text()[:200])
+        surface = page.evaluate("""() => {
+          const cs = (el) => { if (!el) return null; const s = getComputedStyle(el);
+            return { bg: s.backgroundColor, top: s.borderTopWidth, right: s.borderRightWidth,
+                     bottom: s.borderBottomWidth, left: s.borderLeftWidth, radius: s.borderTopLeftRadius }; };
+          const q = document.querySelector('aside[aria-label="审稿队列"]');
+          const d = document.querySelector('section[aria-label="草稿"]');
+          const r = document.querySelector('aside[aria-label="库内参考"]');
+          const row = d ? d.parentElement : null;
+          const head = d ? d.querySelector(':scope > div:first-child') : null;
+          const tabs = document.querySelector('[role="tablist"][aria-label="审稿队列筛选"]');
+          return { q: cs(q), d: cs(d), r: cs(r), row: cs(row), head: cs(head), tabs: cs(tabs) };
+        }""")
+        report["surface"] = surface
+        tr = ("rgba(0, 0, 0, 0)", "transparent")
+        check("基座边框 reset 生效：筛选条 / 草稿头只剩一条 1px 底边，不再围成 3px 怪框",
+              surface["tabs"] and surface["tabs"]["top"] == "0px" and surface["tabs"]["right"] == "0px"
+              and surface["tabs"]["left"] == "0px" and surface["tabs"]["bottom"] == "1px"
+              and surface["head"] and surface["head"]["top"] == "0px" and surface["head"]["right"] == "0px"
+              and surface["head"]["left"] == "0px" and surface["head"]["bottom"] == "1px",
+              {"tabs": surface["tabs"], "head": surface["head"]})
+        check("三栏合到一块白色台面（子栏无边框白卡；左右栏各只有 1px 竖线分隔）",
+              surface["row"] and surface["row"]["bg"] == "rgb(255, 255, 255)" and surface["row"]["radius"] == "8px"
+              and surface["q"]["bg"] in tr and surface["q"]["top"] == "0px" and surface["q"]["right"] == "1px"
+              and surface["d"]["bg"] in tr and surface["d"]["top"] == "0px" and surface["d"]["left"] == "0px"
+              and surface["r"]["bg"] in tr and surface["r"]["left"] == "1px" and surface["r"]["top"] == "0px",
+              surface)
+        density = page.evaluate("""() => {
+          const panel = document.querySelector('[data-writeback-panel]');
+          const row = document.querySelector('section[aria-label="草稿"]').parentElement;
+          const header = panel ? panel.querySelector('header') : null;
+          const ta = document.querySelector('textarea[aria-label="草稿正文（可改）"]');
+          const rr = row.getBoundingClientRect();
+          const hr = header ? header.getBoundingClientRect() : null;
+          const tr = ta ? ta.getBoundingClientRect() : null;
+          return { rowTop: Math.round(rr.top), rowBottom: Math.round(rr.bottom), rowH: Math.round(rr.height),
+                   headerH: hr ? Math.round(hr.height) : null,
+                   taH: tr ? Math.round(tr.height) : null,
+                   stepLabel: (panel ? panel.innerText : '').includes('第 3 步 · 三栏审稿') };
+        }""")
+        report["density"] = density
+        check("顶栏压成一行（header ≤ 40px，删掉“第 3 步”说明行；消息才另起一行）",
+              density["headerH"] is not None and density["headerH"] <= 40
+              and not density["stepLabel"], density)
+        check("三栏撑满剩余视口（审稿区贴到屏底，编辑器随之变高 > 400px）",
+              density["rowH"] >= 640 and density["rowBottom"] >= VIEWPORT["height"] - 60
+              and density["taH"] is not None and density["taH"] > 400, density)
+        page.set_viewport_size({"width": 1275, "height": 813})
+        page.wait_for_timeout(250)
+        narrow = page.evaluate("""() => {
+          const panel = document.querySelector('[data-writeback-panel]');
+          const row = document.querySelector('section[aria-label="草稿"]').parentElement;
+          const header = panel ? panel.querySelector('header') : null;
+          const rr = row.getBoundingClientRect();
+          const hr = header ? header.getBoundingClientRect() : null;
+          return { headerH: hr ? Math.round(hr.height) : null,
+                   rowTop: Math.round(rr.top), rowBottom: Math.round(rr.bottom),
+                   rowH: Math.round(rr.height), sw: document.documentElement.scrollWidth,
+                   iw: window.innerWidth };
+        }""")
+        report["narrow_1275"] = narrow
+        shot("03f_三栏_1275窄窗.png")
+        check("1275×813 窄窗：顶栏仍是一行、审稿区撑满且无横向溢出",
+              narrow["headerH"] is not None and narrow["headerH"] <= 40 and narrow["rowH"] >= 600
+              and narrow["rowBottom"] >= 813 - 60 and narrow["sw"] <= narrow["iw"] + 1, narrow)
+        page.set_viewport_size(VIEWPORT)
+        page.wait_for_timeout(250)
+        report["step_buttons_at_03"] = page.evaluate("""() => {
+          const g = document.querySelector('[aria-label="成品回写步骤"]');
+          return g ? Array.from(g.querySelectorAll('button')).map((b) => {
+            const c = getComputedStyle(b);
+            return { text: (b.innerText || '').trim(), disabled: b.disabled,
+                     pressed: b.getAttribute('aria-pressed'), opacity: c.opacity,
+                     color: c.color, bg: c.backgroundColor, h: Math.round(b.getBoundingClientRect().height) };
+          }) : null;
+        }""")
+        # 等按钮的 150ms 颜色过渡跑完再截图（否则截到灰蒙蒙的过渡帧）
+        page.wait_for_timeout(350)
         shot("03_三栏审稿页.png")
+        # 3a) 步骤与视图切换是带边框的按钮（用户 feedback #4 / #6 + U2 修订）
+        btn_state = page.evaluate("""() => {
+          const st = (b) => {
+            if (!b) return null;
+            const c = getComputedStyle(b);
+            return { text: (b.innerText || '').trim(), borderStyle: c.borderTopStyle,
+                     borderWidth: c.borderTopWidth, h: Math.round(b.getBoundingClientRect().height) };
+          };
+          const stepGroup = document.querySelector('[aria-label="成品回写步骤"]');
+          const viewGroup = document.querySelector('[aria-label="编辑器视图"]');
+          return {
+            step: st(stepGroup ? stepGroup.querySelector('button[aria-pressed="true"]') : null),
+            view: st(viewGroup ? viewGroup.querySelector('button[aria-pressed="true"]') : null),
+            stepCount: stepGroup ? stepGroup.querySelectorAll('button').length : 0,
+            viewCount: viewGroup ? viewGroup.querySelectorAll('button').length : 0,
+          };
+        }""")
+        report["toggle_buttons"] = btn_state
+        check("步骤与视图切换是带边框的可点按钮（U2：不是无框文字页签）",
+              btn_state["step"] and btn_state["view"]
+              and btn_state["step"]["borderStyle"] == "solid" and btn_state["step"]["borderWidth"] != "0px"
+              and btn_state["view"]["borderStyle"] == "solid" and btn_state["view"]["borderWidth"] != "0px"
+              and btn_state["stepCount"] >= 2 and btn_state["viewCount"] == 3,
+              btn_state)
+        collapse_btn = page.get_by_role("button", name="收起", exact=True)
+        check("右上角“收起”按钮带向上箭头图标",
+              collapse_btn.count() == 1 and collapse_btn.locator("svg").count() == 1,
+              collapse_btn.count())
+        # 3b) 左右对照是默认视图（S10 / W4），编辑与预览同屏且不重叠
+        split_tab = page.get_by_role("button", name="左右对照", exact=True)
+        check("审稿草稿默认左右对照（左右对照按钮选中）",
+              split_tab.count() == 1 and split_tab.get_attribute("aria-pressed") == "true")
+        pane_boxes = page.evaluate("""() => {
+          const sec = document.querySelector('section[aria-label="草稿"]');
+          const ta = sec ? sec.querySelector('textarea[aria-label="草稿正文（可改）"]') : null;
+          const pv = sec ? sec.querySelector('.ui-editor-preview') : null;
+          const box = (e) => { if (!e) return null; const r = e.getBoundingClientRect(); return {x: r.x, y: r.y, w: r.width, h: r.height}; };
+          return { ta: box(ta), pv: box(pv), taVisible: !!(ta && ta.offsetParent), pvVisible: !!(pv && pv.offsetParent) };
+        }""")
+        report["editor_panes"] = pane_boxes
+        check("左右对照：编辑框与预览框同屏并排（同高、左编辑右预览）",
+              pane_boxes["taVisible"] and pane_boxes["pvVisible"]
+              and pane_boxes["ta"] and pane_boxes["pv"]
+              and abs(pane_boxes["ta"]["y"] - pane_boxes["pv"]["y"]) <= 2
+              and pane_boxes["ta"]["x"] + pane_boxes["ta"]["w"] <= pane_boxes["pv"]["x"] + 2
+              and abs(pane_boxes["ta"]["h"] - pane_boxes["pv"]["h"]) <= 2
+              and pane_boxes["pv"]["h"] >= 200,
+              pane_boxes)
+        sync_ok = page.evaluate("""() => new Promise((resolve) => {
+          const sec = document.querySelector('section[aria-label="草稿"]');
+          const ta = sec ? sec.querySelector('textarea[aria-label="草稿正文（可改）"]') : null;
+          const pv = sec ? sec.querySelector('.ui-editor-preview') : null;
+          if (!ta || !pv) return resolve(false);
+          const maxTa = ta.scrollHeight - ta.clientHeight;
+          const maxPv = pv.scrollHeight - pv.clientHeight;
+          if (maxTa <= 0 || maxPv <= 0) return resolve("no-overflow");
+          ta.scrollTop = maxTa;
+          ta.dispatchEvent(new Event('scroll'));
+          setTimeout(() => {
+            const ok = pv.scrollTop > 0;
+            ta.scrollTop = 0;
+            pv.scrollTop = 0;
+            resolve(ok);
+          }, 150);
+        })""")
+        check("左右对照：编辑区滚动 → 预览区跟随（双向同步实测）", sync_ok is True, sync_ok)
+        light_contrast = page.evaluate(CONTRAST_JS)
+        report["contrast_light"] = light_contrast
+        check("亮色对比度实测：正文 ≥ 4.5:1（预览 / 编辑 / 队列 / 右栏）",
+              all((not r.get("missing")) and r.get("ratio", 0) >= 4.5
+                  for r in light_contrast if r.get("kind") == "body"),
+              light_contrast)
+        check("亮色对比度实测：12px 辅助 ≥ 3:1",
+              all((not r.get("missing")) and r.get("ratio", 0) >= 3.0
+                  for r in light_contrast if r.get("kind") == "hint"),
+              [r for r in light_contrast if r.get("kind") == "hint"])
+        # 3c) 差异默认折叠成一行摘要；点开是底部抽屉（U3=A）
+        diff_toggle = d.locator('button[aria-expanded]').first
+        check("差异区默认折叠成一行摘要（不占编辑区高度）",
+              diff_toggle.count() == 1 and diff_toggle.get_attribute("aria-expanded") == "false"
+              and "与现库词条的差异" in d.inner_text() and "新增" in d.inner_text(),
+              d.inner_text()[-160:])
+        diff_toggle.scroll_into_view_if_needed()
+        page.wait_for_timeout(100)
+        diff_box, sec_box = diff_toggle.bounding_box(), d.bounding_box()
+        report["diff_row"] = {"button": diff_box, "section": sec_box}
+        check("差异摘要整行可点（按钮宽度覆盖草稿区整行，不止文字那一点）",
+              diff_box and sec_box and diff_box["width"] >= sec_box["width"] - 4, report["diff_row"])
+        page.mouse.click(diff_box["x"] + diff_box["width"] - 8, diff_box["y"] + diff_box["height"] / 2)
+        page.wait_for_timeout(200)
+        check("差异区点开后显示逐行差异（可收起）",
+              diff_toggle.get_attribute("aria-expanded") == "true"
+              and d.locator(".wb-diff-add, .wb-diff-del").count() >= 1,
+              d.locator(".wb-diff-add, .wb-diff-del").count())
         page.locator('section[aria-label="草稿"]').get_by_text("与现库词条的差异").first.scroll_into_view_if_needed()
         page.wait_for_timeout(200)
         shot("03b_三栏_差异区.png")
+        diff_toggle.click()
+        page.wait_for_timeout(150)
         page.evaluate("window.scrollTo(0, 0)")
         page.wait_for_timeout(150)
+
+        # 3d) 三块可折叠（返工）：折叠后整栏收起、不留竖条；控件一律 UiButton ghost + 图标
+        mid0 = d.bounding_box()["width"]
+        fold_state = page.evaluate("""() => {
+          const b = document.querySelector('button[aria-label="折叠审稿队列"]');
+          if (!b) return null;
+          const c = getComputedStyle(b);
+          const r = b.getBoundingClientRect();
+          return { w: Math.round(r.width), h: Math.round(r.height),
+                   bg: c.backgroundColor, borderTopColor: c.borderTopColor,
+                   borderStyle: c.borderTopStyle, borderWidth: c.borderTopWidth,
+                   svg: b.querySelectorAll('svg').length, text: (b.innerText || '').trim(),
+                   opacity: c.opacity };
+        }""")
+        report["fold_button"] = fold_state
+        check("折叠按钮是带边框图标按钮（32×32、1px 实线、只有 svg 无文字）",
+              fold_state and 28 <= fold_state["w"] <= 32 and 28 <= fold_state["h"] <= 32
+              and fold_state["svg"] == 1 and fold_state["text"] == ""
+              and fold_state["opacity"] == "1"
+              and fold_state["borderStyle"] == "solid" and fold_state["borderWidth"] == "1px"
+              and fold_state["borderTopColor"] not in ("rgba(0, 0, 0, 0)", "transparent")
+              and fold_state["bg"] not in ("rgba(0, 0, 0, 0)", "transparent"),
+              fold_state)
+        page.get_by_role("button", name="折叠审稿队列", exact=True).click()
+        page.get_by_role("button", name="折叠只读库参考", exact=True).click()
+        page.wait_for_timeout(250)
+        mid1 = d.bounding_box()["width"]
+        qn, rn = q.count(), r.count()
+        report["collapse"] = {"mid_before": mid0, "mid_after": mid1,
+                              "queue_count": qn, "ref_count": rn}
+        check("折叠审稿队列与只读库参考 → 整栏收起（不留竖条、不占宽度），中栏显著变宽",
+              qn == 0 and rn == 0 and mid1 > mid0 + 300, report["collapse"])
+        check("折叠后没有竖排文字窄条（[class*=writing-mode] 0 处）",
+              page.locator('[class*="writing-mode"]').count() == 0)
+        expand_framed = page.evaluate("""() => {
+          const g = (sel) => {
+            const b = document.querySelector(sel);
+            if (!b) return null;
+            const c = getComputedStyle(b);
+            return { bw: c.borderTopWidth, bs: c.borderTopStyle, bc: c.borderTopColor, bg: c.backgroundColor };
+          };
+          return { q: g('button[aria-label="展开审稿队列"]'), r: g('button[aria-label="展开只读库参考"]') };
+        }""")
+        report["expand_buttons"] = expand_framed
+        check("折叠后在草稿标题行两端出现展开图标按钮",
+              page.get_by_role("button", name="展开审稿队列", exact=True).count() == 1
+              and page.get_by_role("button", name="展开只读库参考", exact=True).count() == 1
+              and page.locator('button[aria-label="展开审稿队列"] svg').count() == 1
+              and page.locator('button[aria-label="展开只读库参考"] svg').count() == 1
+              and expand_framed["q"] and expand_framed["q"]["bw"] == "1px" and expand_framed["q"]["bs"] == "solid"
+              and expand_framed["q"]["bc"] not in ("rgba(0, 0, 0, 0)", "transparent")
+              and expand_framed["r"] and expand_framed["r"]["bw"] == "1px" and expand_framed["r"]["bs"] == "solid"
+              and expand_framed["r"]["bc"] not in ("rgba(0, 0, 0, 0)", "transparent"),
+              expand_framed)
+        shot("03c_折叠队列与参考.png")
+        page.get_by_role("button", name="展开审稿队列", exact=True).click()
+        page.get_by_role("button", name="展开只读库参考", exact=True).click()
+        page.wait_for_timeout(250)
+        check("工具栏里的小图标按钮把两栏展开回原宽",
+              q.count() == 1 and r.count() == 1
+              and q.bounding_box()["width"] >= 200 and r.bounding_box()["width"] >= 250,
+              (q.bounding_box(), r.bounding_box()))
+        row_state = page.evaluate("""() => {
+          const row = document.querySelector('aside[aria-label="审稿队列"] button[aria-pressed]');
+          const ref = document.querySelector('aside[aria-label="库内参考"]');
+          const refBtn = ref ? Array.from(ref.querySelectorAll('button')).find((b) => (b.textContent || '').includes('canon-a/')) : null;
+          const c = (el) => {
+            if (!el) return null;
+            const s = getComputedStyle(el);
+            let o = 1, n = el;
+            while (n && n.nodeType === 1) { o *= parseFloat(getComputedStyle(n).opacity); n = n.parentElement; }
+            return { borderColor: s.borderTopColor, bg: s.backgroundColor,
+                     font: s.fontFamily, color: s.color, opacity: o };
+          };
+          const body = getComputedStyle(document.body);
+          return { row: c(row), refRow: c(refBtn), bodyColor: body.color, bodyFont: body.fontFamily };
+        }""")
+        report["list_rows"] = row_state
+        shot("03e_列表行_现态.png")
+        transparent = ("rgba(0, 0, 0, 0)", "transparent")
+        check("队列与参考列表走 UiButton ghost（字色随主题墨色、字体随正文，无浏览器默认灰底/边框）",
+              row_state["row"] and row_state["row"]["borderColor"] in transparent
+              and row_state["row"]["bg"] != "rgb(240, 240, 240)"
+              and row_state["row"]["color"] == row_state["bodyColor"]
+              and row_state["row"]["font"] == row_state["bodyFont"]
+              and row_state["row"]["opacity"] == 1
+              and row_state["refRow"] and row_state["refRow"]["borderColor"] in transparent
+              and row_state["refRow"]["bg"] in transparent
+              and row_state["refRow"]["color"] == row_state["bodyColor"]
+              and row_state["refRow"]["font"] == row_state["bodyFont"]
+              and row_state["refRow"]["opacity"] == 1,
+              row_state)
+        toggle_state = page.evaluate("""() => {
+          const b = document.querySelector('button[aria-label="折叠左侧栏"]');
+          const l = document.querySelector('.brand-mark');
+          if (!b || !l) return null;
+          const rb = b.getBoundingClientRect(), rl = l.getBoundingClientRect(), c = getComputedStyle(b);
+          return { w: Math.round(rb.width), h: Math.round(rb.height),
+                   cy: rb.top + rb.height / 2, logoCy: rl.top + rl.height / 2,
+                   bw: c.borderTopWidth, bs: c.borderTopStyle, bc: c.borderTopColor };
+        }""")
+        report["sidebar_toggle"] = toggle_state
+        check("侧栏折叠开关 38×38 带边框，与左侧 logo 垂直居中对齐",
+              toggle_state and toggle_state["w"] == 38 and toggle_state["h"] == 38
+              and toggle_state["bw"] == "1px" and toggle_state["bs"] == "solid"
+              and toggle_state["bc"] not in transparent
+              and abs(toggle_state["cy"] - toggle_state["logoCy"]) <= 1, toggle_state)
+        mid2 = d.bounding_box()["width"]
+        page.get_by_role("button", name="折叠左侧栏", exact=True).click()
+        page.wait_for_timeout(300)
+        mid3 = d.bounding_box()["width"]
+        rail_state = page.evaluate("""() => {
+          const top = document.querySelector('.topbar');
+          const rail = document.querySelector('.side-rail');
+          const exp = document.querySelector('.topbar button[aria-label="展开左侧栏"]');
+          const active = rail ? rail.querySelector('button[aria-pressed="true"]') : null;
+          const r = rail ? rail.getBoundingClientRect() : null;
+          const t = top ? top.getBoundingClientRect() : null;
+          return { pad: getComputedStyle(document.getElementById('app')).paddingLeft,
+                   topbar: t ? { w: Math.round(t.width), display: getComputedStyle(top).display } : null,
+                   rail: r ? { x: Math.round(r.x), w: Math.round(r.width), h: Math.round(r.height) } : null,
+                   icons: rail ? rail.querySelectorAll('button svg').length : 0,
+                   active: active ? (active.getAttribute('aria-label') || '') : '',
+                   exp: !!exp };
+        }""")
+        report["sidebar_collapse"] = {"mid_before": mid2, "mid_after": mid3, **rail_state}
+        check("左导航折成 56px 图标轨（不再是 32px 单按钮）：每个可见页签一个图标按钮",
+              mid3 > mid2 + 100 and rail_state["pad"] == "56px"
+              and rail_state["topbar"] and rail_state["topbar"]["w"] == 56
+              and rail_state["rail"] and rail_state["rail"]["w"] <= 56
+              and rail_state["icons"] >= 8 and "改稿审核" in rail_state["active"]
+              and rail_state["exp"], rail_state)
+        page.locator('.side-rail button[aria-label="流水线"]').hover()
+        page.wait_for_timeout(120)
+        has_tip = page.locator('.rail-tip').count() > 0
+        tip_text = page.locator('.rail-tip').inner_text() if has_tip else ""
+        check("鼠标移到图标上立刻悬浮显示名称（小浣熊式 tooltip）", tip_text == "流水线", tip_text)
+        shot("03d_左导航折叠.png")
+        page.mouse.move(700, 500)
+        page.wait_for_timeout(120)
+        check("鼠标离开后悬浮名称收起", page.locator('.rail-tip').count() == 0)
+        page.get_by_role("button", name="展开左侧栏", exact=True).click()
+        page.wait_for_timeout(200)
+        check("展开左侧栏后恢复完整导航（图标轨消失、app 左侧让回 216px）",
+              page.locator(".side-rail").count() == 0
+              and page.evaluate("() => getComputedStyle(document.getElementById('app')).paddingLeft") == "216px"
+              and page.locator(".topbar .tabs").is_visible())
 
         # 4) 右栏：现库词条 → 双链跳转 → 搜索 → 索引页
         page.get_by_role("button", name="canon-a/人物/雾港纪年主角.md").click()
@@ -358,6 +769,40 @@ def main():
         page.wait_for_timeout(200)
         shot("04_三栏_库内参考打开.png")
 
+        # 4b) 暗色主题：同一批次、同一状态下重开面板截图（明暗都要对）
+        page.evaluate("localStorage.setItem('mofang_theme', 'dark')")
+        page.reload(wait_until="networkidle")
+        wait_text("绒花墨坊", 20000)
+        click_text("改稿审核")
+        wait_text("成品回写", 10000)
+        wait_text("打开成品回写", 10000)
+        page.get_by_role("button", name="打开成品回写").click()
+        wait_text("审稿队列", 10000)
+        wait_text("左右对照", 10000)
+        check("暗色主题下三栏审稿照常渲染（左右对照 + 预览 + 队列）",
+              page.locator('section[aria-label="草稿"] .ui-editor-preview').count() == 1
+              and page.locator('aside[aria-label="审稿队列"]').count() == 1
+              and page.locator('aside[aria-label="库内参考"]').count() == 1)
+        dark_contrast = page.evaluate(CONTRAST_JS)
+        report["contrast_dark"] = dark_contrast
+        check("暗色对比度实测：正文 ≥ 4.5:1（预览 / 编辑 / 队列 / 右栏）",
+              all((not r.get("missing")) and r.get("ratio", 0) >= 4.5
+                  for r in dark_contrast if r.get("kind") == "body"),
+              dark_contrast)
+        check("暗色对比度实测：12px 辅助 ≥ 3:1",
+              all((not r.get("missing")) and r.get("ratio", 0) >= 3.0
+                  for r in dark_contrast if r.get("kind") == "hint"),
+              [r for r in dark_contrast if r.get("kind") == "hint"])
+        shot("06_三栏_暗色.png")
+        page.evaluate("localStorage.setItem('mofang_theme', 'purple')")
+        page.reload(wait_until="networkidle")
+        wait_text("绒花墨坊", 20000)
+        click_text("改稿审核")
+        wait_text("成品回写", 10000)
+        wait_text("打开成品回写", 10000)
+        page.get_by_role("button", name="打开成品回写").click()
+        wait_text("审稿队列", 10000)
+
         # 5) 新增修订建议 → 驳回（留理由，不落沙盒）
         page.get_by_role("button", name="新增修订建议").click()
         page.get_by_label("修订建议·文件").fill("canon-a/人物/雾港纪年主角.md")
@@ -382,7 +827,7 @@ def main():
         page.locator('aside[aria-label="审稿队列"] button').filter(
             has_text="雾港纪年主角").first.click()
         wait_text("结构回检通过", 5000)
-        page.get_by_role("tab", name="编辑草稿").click()
+        page.get_by_role("button", name="编辑草稿", exact=True).click()
         ta = page.get_by_label("草稿正文（可改）")
         txt = ta.input_value()
         new_txt = txt.replace("（假客户端）根据正文整理的内容。",
@@ -391,7 +836,7 @@ def main():
         ta.fill(new_txt)
         page.get_by_role("button", name="保存草稿").click()
         wait_text("草稿已保存", 15000)
-        page.get_by_role("tab", name="草稿预览").click()
+        page.get_by_role("button", name="草稿预览", exact=True).click()
         wl2 = page.locator('section[aria-label="草稿"] [data-wb-link="雾港纪年"]')
         check("草稿预览里的双链可点", wl2.count() >= 1, wl2.count())
         anchor = page.locator('section[aria-label="草稿"] [data-wb-link=""][data-wb-heading="地点概述"]')

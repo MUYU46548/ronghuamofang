@@ -11,40 +11,31 @@
 -->
 <template>
   <section class="flex flex-col gap-[12px]" data-writeback-panel="true">
-    <!-- ============ 入口条（改稿审核页顶部） ============ -->
-    <div class="flex flex-wrap items-center gap-[12px] rounded-[var(--r-sm)] border border-solid border-[var(--border)] bg-[var(--card)] px-[16px] py-[12px]">
-      <div class="flex min-w-0 flex-col gap-[4px]">
-        <h3 class="m-0 text-[length:15px] font-semibold leading-[1.4]">成品回写</h3>
-        <span class="text-[length:12px] leading-[1.5] text-[color:var(--ink-soft)]">
-          成品 Word → 词条清单 → 放行 → 三栏审稿 → 库内沙盒（只写沙盒，不写设定库）
-        </span>
-      </div>
-      <span class="flex-1"></span>
-      <span v-if="batch" class="text-[length:12px] leading-[1.5] text-[color:var(--ink-soft)]">
-        《{{ batch.book }}》 · 待审 {{ countOf("pending") }} / 已通过 {{ countOf("approved") }} / 已驳回 {{ countOf("rejected") }}
-      </span>
-      <UiButton v-if="!open" variant="primary" track="tool" @click="openPanel">打开成品回写</UiButton>
-      <UiButton v-else track="tool" @click="open = false">收起</UiButton>
-    </div>
-
-    <template v-if="open">
-      <!-- ============ 批次工具条 ============ -->
-      <div class="flex flex-wrap items-center gap-[8px] rounded-[var(--r-sm)] border border-solid border-[var(--border)] bg-[var(--card)] px-[12px] py-[8px]">
-        <UiTabs
-          v-if="mode !== 'wizard'"
-          v-model="mode"
-          :items="modeItems"
-          track="tool"
-          label="成品回写步骤"
-          @update:model-value="onModeChange"
-        />
-        <span v-else class="text-[length:13px] font-semibold leading-[1.5]">第 1 步 · 起一个新批次</span>
+    <!-- ============ 顶部工具条（2026-12-31 第三轮 B2=A：压成一行，操作后才出第二行状态） ============ -->
+    <header class="flex min-h-[36px] shrink-0 flex-wrap items-center gap-[8px]">
+      <h3 class="m-0 text-[length:15px] font-semibold leading-[1.4]">成品回写</h3>
+      <template v-if="open">
+        <!-- 2026-12-31（用户 feedback #4 + U2 修订）：步骤切换用带边框的按钮，看起来就是能点的东西。 -->
+        <div v-if="mode !== 'wizard'" class="flex flex-wrap items-center gap-[8px]" role="group" aria-label="成品回写步骤">
+          <UiButton
+            v-for="it in modeItems"
+            :key="it.id"
+            track="tool"
+            :variant="mode === it.id ? 'on' : 'default'"
+            :disabled="it.disabled"
+            :aria-pressed="mode === it.id ? 'true' : 'false'"
+            @click="onModeClick(it.id)"
+          >{{ it.label }}</UiButton>
+        </div>
+        <h4 v-else class="m-0 text-[length:15px] font-semibold leading-[1.4]">第 1 步 · 起一个新批次</h4>
         <span class="flex-1"></span>
-        <label v-if="mode !== 'wizard' && batches.length" class="flex items-center gap-[4px] text-[length:12px] leading-[1.5] text-[color:var(--ink-soft)]">
-          <span>已有批次</span>
+        <span v-if="batch" class="text-[length:12px] leading-[1.5] text-[color:var(--ink-soft)]">
+         待审 {{ countOf("pending") }} / 已通过 {{ countOf("approved") }} / 已驳回 {{ countOf("rejected") }}
+        </span>
+        <label v-if="mode !== 'wizard' && batches.length" class="flex items-center gap-[8px] text-[length:12px] leading-[1.5] text-[color:var(--ink-soft)]">
           <select
             :value="selectedBatchId"
-            class="h-[32px] max-w-[280px] rounded-[var(--r-sm)] border border-solid border-[var(--border)] bg-[var(--field)] px-[8px] text-[length:12px] leading-[1.5] text-[color:var(--ink)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+            class="h-[32px] max-w-[240px] rounded-[var(--r-sm)] border border-solid border-[var(--border)] bg-[var(--field)] px-[8px] text-[length:13px] leading-[1.5] text-[color:var(--ink)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
             aria-label="选择已有的成品回写批次"
             @change="onPickBatch($event.target.value)"
           >
@@ -53,17 +44,32 @@
             </option>
           </select>
         </label>
+        <UiButton v-if="mode === 'review' && batch" track="tool" @click="openRevDialog">新增修订建议</UiButton>
         <UiButton v-if="mode !== 'wizard'" track="tool" :disabled="busy === 'create'" @click="startWizard">新建一批</UiButton>
+        <UiButton track="tool" @click="open = false"><UiIcon name="chevron-up" />收起</UiButton>
+      </template>
+      <template v-else>
+        <span class="flex-1"></span>
+        <span v-if="batch" class="text-[length:12px] leading-[1.5] text-[color:var(--ink-soft)]">
+         待审 {{ countOf("pending") }} / 已通过 {{ countOf("approved") }} / 已驳回 {{ countOf("rejected") }}
+        </span>
+        <UiButton variant="primary" track="tool" @click="openPanel"><UiIcon name="chevron-down" />打开成品回写</UiButton>
+      </template>
+    </header>
+
+    <template v-if="open">
+      <!-- 状态行：只在有消息 / 错误 / 回执时出现；一行字，不套框。 -->
+      <div v-if="err || msg || releaseReceipt" class="flex flex-col gap-[4px]">
+        <div v-if="err" role="alert" class="text-[length:13px] leading-[1.5] text-[color:var(--ink-bad)]">{{ err }}</div>
+        <div v-if="msg" class="text-[length:13px] leading-[1.5] text-[color:var(--ink-ok)]">{{ msg }}</div>
+        <div v-if="releaseReceipt" class="flex flex-col gap-[4px]">
+          <span class="text-[length:13px] font-semibold leading-[1.5] text-[color:var(--ink-bad)]">失败回执 · {{ releaseReceipt.at }}</span>
+          <span class="text-[length:13px] leading-[1.5] text-[color:var(--ink)]">{{ releaseReceipt.message }}</span>
+          <span class="text-[length:12px] leading-[1.5] text-[color:var(--ink-soft)]">这一轮没有写出草稿（全有或全无）；清单保持“未放行”，修正后可直接重试。</span>
+        </div>
       </div>
 
-      <div v-if="err" class="rounded-[var(--r-sm)] border border-solid border-[color:var(--bad)] bg-[var(--field-inset)] px-[12px] py-[8px] text-[length:13px] leading-[1.5] text-[color:var(--ink-bad)]">
-        {{ err }}
-      </div>
-      <div v-if="msg" class="rounded-[var(--r-sm)] border border-solid border-[var(--border)] bg-[var(--field-inset)] px-[12px] py-[8px] text-[length:13px] leading-[1.5] text-[color:var(--ink-ok)]">
-        {{ msg }}
-      </div>
-
-      <div v-if="loading && !batch && !batches.length" class="rounded-[var(--r-sm)] border border-solid border-[var(--border)] bg-[var(--card)] p-[12px] text-[length:13px] leading-[1.5] text-[color:var(--ink-soft)]">
+      <div v-if="loading && !batch && !batches.length" class="py-[8px] text-[length:13px] leading-[1.5] text-[color:var(--ink-soft)]">
         正在读取成品回写批次…
       </div>
 
@@ -72,13 +78,14 @@
       </UiEmptyState>
 
       <!-- ============ 第 1 步：向导 ============ -->
-      <div v-else-if="mode === 'wizard'" class="flex flex-col gap-[12px] rounded-[var(--r-sm)] border border-solid border-[var(--border)] bg-[var(--card)] p-[16px]">
-        <div class="flex flex-col gap-[4px]">
-          <h4 class="m-0 text-[length:15px] font-semibold leading-[1.4]">选成品 Word 与模板目录</h4>
-          <span class="text-[length:12px] leading-[1.5] text-[color:var(--ink-soft)]">
-            起批只读成品 Word 并生成词条清单，不写任何草稿；原 Word 不会被改动（先复制一份当次快照）。
-          </span>
-        </div>
+      <UiCard
+        v-else-if="mode === 'wizard'"
+        variant="tool"
+        flush
+        class="p-[16px]"
+        title="选成品 Word 与模板目录"
+        note="起批只读成品 Word 并生成词条清单，不写任何草稿"
+      >
         <div class="grid grid-cols-1 gap-[12px] md:grid-cols-2">
           <UiField label="成品 Word（.docx）" required hint="要写的成品终稿文件；只读" :error="fieldError('docx_path')" track="tool">
             <div class="flex flex-col gap-[8px]">
@@ -93,7 +100,7 @@
                 />
                 <UiButton
                   track="tool"
-                  class="h-[32px] shrink-0"
+                  class="shrink-0"
                   aria-label="选择成品 Word 文件"
                   title="用系统对话框选 .docx 文件"
                   @click="pickPath('docx_path', 'docx')"
@@ -101,7 +108,7 @@
               </div>
               <div
                 v-if="preview.docx.given"
-                class="text-[length:12px] leading-[1.5]"
+                class="text-[length:13px] leading-[1.5]"
                 :class="preview.docx.error ? 'text-[color:var(--ink-bad)]' : 'text-[color:var(--ink-soft)]'"
               >{{ preview.docx.error || docxInfoText }}</div>
             </div>
@@ -119,16 +126,16 @@
                 />
                 <UiButton
                   track="tool"
-                  class="h-[32px] shrink-0"
+                  class="shrink-0"
                   aria-label="选择模板文件夹"
                   title="用系统对话框选模板文件夹"
                   @click="pickPath('template_dir', 'dir')"
                 >浏览…</UiButton>
               </div>
-              <div v-if="preview.template_dir.exists" class="text-[length:12px] leading-[1.5] text-[color:var(--ink-soft)]">
+              <div v-if="preview.template_dir.exists" class="text-[length:13px] leading-[1.5] text-[color:var(--ink-soft)]">
                 找到模板 <b class="font-semibold text-[color:var(--ink)]">{{ preview.template_dir.count }}</b> 份：{{ templateNamesText }}
               </div>
-              <div v-for="(w, wi) in fieldWarns('template_dir')" :key="wi" class="text-[length:12px] leading-[1.5] text-[color:var(--ink-warn)]">{{ w }}</div>
+              <div v-for="(w, wi) in fieldWarns('template_dir')" :key="wi" class="text-[length:13px] leading-[1.5] text-[color:var(--ink-warn)]">{{ w }}</div>
             </div>
           </UiField>
           <UiField label="知识库根目录" required hint="只读；成品只写知识库里的沙盒目录（建批时可改；必须是知识库内的子目录）" :error="fieldError('vault')" track="tool">
@@ -144,16 +151,16 @@
                 />
                 <UiButton
                   track="tool"
-                  class="h-[32px] shrink-0"
+                  class="shrink-0"
                   aria-label="选择知识库文件夹"
                   title="用系统对话框选知识库根文件夹"
                   @click="pickPath('vault', 'dir')"
                 >浏览…</UiButton>
               </div>
-              <div v-if="preview.vault.exists" class="text-[length:12px] leading-[1.5] text-[color:var(--ink-soft)]">
+              <div v-if="preview.vault.exists" class="text-[length:13px] leading-[1.5] text-[color:var(--ink-soft)]">
                 已有词条 <b class="font-semibold text-[color:var(--ink)]">{{ preview.vault.entries }}</b> 条{{ vaultScopeText }}<span v-if="preview.vault.index_dir"> · 索引页 {{ preview.vault.index_pages }} 页</span>
               </div>
-              <div v-for="(w, wi) in fieldWarns('vault')" :key="wi" class="text-[length:12px] leading-[1.5] text-[color:var(--ink-warn)]">{{ w }}</div>
+              <div v-for="(w, wi) in fieldWarns('vault')" :key="wi" class="text-[length:13px] leading-[1.5] text-[color:var(--ink-warn)]">{{ w }}</div>
             </div>
           </UiField>
           <UiField label="书名" hint="留空取 Word 文件名；用于仓库内的分子目录名" track="tool">
@@ -177,7 +184,7 @@
                 />
                 <UiButton
                   track="tool"
-                  class="h-[32px] shrink-0"
+                  class="shrink-0"
                   aria-label="选择沙盒子文件夹"
                   title="用系统对话框在知识库内选一个文件夹（自动换算成相对库根目录的子目录）"
                   @click="pickPath('sandbox_subdir', 'sandbox')"
@@ -189,30 +196,34 @@
             </div>
           </UiField>
         </div>
-        <div class="flex flex-wrap items-center gap-[8px]">
+
+        <div v-if="previewSummary" class="mt-[12px] text-[length:13px] leading-[1.5]" :class="previewTone">{{ previewSummary }}</div>
+        <div class="mt-[8px] flex flex-wrap items-center gap-[8px]">
           <UiButton variant="primary" track="tool" :disabled="busy === 'create'" @click="createBatch">
             {{ busy === "create" ? "正在生成清单…" : "生成词条清单" }}
           </UiButton>
           <UiButton track="tool" :disabled="previewing" @click="refreshPreview">
             {{ previewing ? "检查中…" : "重新检查路径" }}
           </UiButton>
-          <span v-if="previewSummary" class="text-[length:12px] leading-[1.5]" :class="previewTone">{{ previewSummary }}</span>
-          <span
-            class="text-[length:12px] leading-[1.5]"
-            :class="busy === 'create' ? 'text-[color:var(--ink-warn)]' : 'text-[color:var(--ink-soft)]'"
-          >
-            <template v-if="busy === 'create'">正在生成清单：已等 {{ formatElapsed(elapsed) }}；模型要读完整本书并拟清单，通常要几分钟，别关窗口</template>
-            <template v-else>会调用一次模型；完成后进入清单页，不写草稿</template>
-          </span>
+          <span v-if="busy !== 'create'" class="text-[length:12px] leading-[1.5] text-[color:var(--ink-soft)]">完成后进入清单页，不写草稿</span>
         </div>
-      </div>
+        <div v-if="busy === 'create'" class="mt-[12px] flex flex-col gap-[8px] rounded-[var(--r-sm)] border border-solid border-[var(--border)] bg-[var(--field-inset)] px-[12px] py-[8px]" role="status">
+          <span class="text-[length:13px] leading-[1.5] text-[color:var(--ink-warn)]">正在生成清单：已等 {{ formatElapsed(elapsed) }}；模型要读完整本书并拟清单，通常要几分钟，别关窗口</span>
+          <div class="h-[4px] w-full overflow-hidden rounded-full bg-[var(--field)]">
+            <div class="wb-indeterminate h-full w-1/3 rounded-full bg-[var(--accent)]"></div>
+          </div>
+        </div>
+        <div v-if="preview.problems && preview.problems.length" class="mt-[12px] flex flex-col gap-[4px]">
+          <span v-for="(p, pi) in preview.problems" :key="pi" class="text-[length:12px] leading-[1.5]" :class="p.level === 'block' ? 'text-[color:var(--ink-bad)]' : 'text-[color:var(--ink-warn)]'">{{ p.message }}</span>
+        </div>
+      </UiCard>
 
       <!-- ============ 第 2 步：清单页 ============ -->
       <div v-else-if="mode === 'list' && batch" class="flex flex-col gap-[12px]">
-        <div class="grid grid-cols-1 gap-[8px] sm:grid-cols-2 lg:grid-cols-4">
+        <div class="grid grid-cols-2 gap-[8px] lg:grid-cols-4">
           <div class="flex min-w-0 flex-col gap-[4px] rounded-[var(--r-sm)] border border-solid border-[var(--border)] bg-[var(--card)] px-[12px] py-[8px]">
             <span class="text-[length:12px] leading-[1.5] text-[color:var(--ink-soft)]">书名</span>
-            <span class="truncate text-[length:15px] font-semibold leading-[1.4]">{{ batch.book }}</span>
+            <span class="truncate text-[length:18px] font-semibold leading-[1.4]">{{ batch.book }}</span>
           </div>
           <div class="flex min-w-0 flex-col gap-[4px] rounded-[var(--r-sm)] border border-solid border-[var(--border)] bg-[var(--card)] px-[12px] py-[8px]">
             <span class="text-[length:12px] leading-[1.5] text-[color:var(--ink-soft)]">源快照 sha256</span>
@@ -220,153 +231,257 @@
           </div>
           <div class="flex min-w-0 flex-col gap-[4px] rounded-[var(--r-sm)] border border-solid border-[var(--border)] bg-[var(--card)] px-[12px] py-[8px]">
             <span class="text-[length:12px] leading-[1.5] text-[color:var(--ink-soft)]">正文字数</span>
-            <span class="text-[length:15px] font-semibold leading-[1.4]">{{ batch.source.chars || 0 }} 字</span>
+            <span class="text-[length:18px] font-semibold leading-[1.4]">{{ batch.source.chars || 0 }} 字</span>
           </div>
           <div class="flex min-w-0 flex-col gap-[4px] rounded-[var(--r-sm)] border border-solid border-[var(--border)] bg-[var(--card)] px-[12px] py-[8px]">
             <span class="text-[length:12px] leading-[1.5] text-[color:var(--ink-soft)]">清单</span>
-            <span class="text-[length:15px] font-semibold leading-[1.4]">新建 {{ counts.new }} · 补充 {{ counts.supplement }} · 不建 {{ counts.skip }}</span>
+            <span class="text-[length:13px] leading-[1.5]">新建 {{ counts.new }} · 补充 {{ counts.supplement }} · 不建 {{ counts.skip }}</span>
           </div>
         </div>
 
-        <div class="flex flex-col rounded-[var(--r-sm)] border border-solid border-[var(--border)] bg-[var(--card)]">
-          <div class="flex flex-wrap items-center gap-[8px] border-b border-solid border-[var(--border)] px-[12px] py-[8px]">
-            <h4 class="m-0 text-[length:15px] font-semibold leading-[1.4]">第 2 步 · 词条清单</h4>
-            <span class="min-w-0 flex-1 text-[length:12px] leading-[1.5] text-[color:var(--ink-soft)]">
-              放行前不写任何草稿。逐条改名字、档位、模板列；点“放行并生成草稿”后会给非“不建”的 {{ nonSkipCount }} 条逐条调模型写草稿（通常要几分钟）。
-            </span>
-            <span class="text-[length:12px] leading-[1.5] text-[color:var(--ink-soft)]">
-              {{ dirtyCount ? dirtyCount + " 条未保存" : "清单已保存" }}
-            </span>
-            <UiButton track="tool" :disabled="!dirtyCount || !!busy" @click="saveList">保存修改</UiButton>
-            <UiButton variant="primary" track="tool" :disabled="!!busy || !nonSkipCount" @click="releaseBatch">
-              {{ busy === "release" ? "正在写草稿…" : "放行并生成草稿" }}
-            </UiButton>
-          </div>
-
-          <div v-if="busy === 'release'" class="flex flex-col gap-[8px] border-b border-solid border-[var(--border)] px-[12px] py-[8px]">
-            <div class="flex flex-wrap items-center gap-[8px] text-[length:13px] leading-[1.5]">
-              <span class="font-semibold text-[color:var(--ink)]">正在生成草稿</span>
-              <span>已写 {{ releaseDone }} / {{ releaseTotal }} 份</span>
-              <span v-if="releaseProgress && releaseProgress.current" class="text-[color:var(--ink-soft)]">· 正在写：{{ releaseProgress.current }}</span>
-              <span class="text-[color:var(--ink-soft)]">· 已等 {{ formatElapsed(elapsed) }}（模型逐条写，可能要几分钟；别关窗口）</span>
+        <div class="flex items-start gap-[12px]">
+          <section class="flex min-w-0 flex-1 flex-col rounded-[var(--r-sm)] border border-solid border-[var(--border)] bg-[var(--card)]" aria-label="词条清单">
+            <div class="flex flex-wrap items-center gap-[8px] border-b border-solid border-[var(--border)] px-[12px] py-[8px]">
+              <h4 class="m-0 text-[length:15px] font-semibold leading-[1.4]">第 2 步 · 词条清单</h4>
+              <span class="min-w-0 flex-1 text-[length:12px] leading-[1.5] text-[color:var(--ink-soft)]">
+                放行前不写任何草稿。逐条改名字、档位、模板列；点“放行并生成草稿”后会给非“不建”的 {{ nonSkipCount }} 条逐条调模型写草稿（通常要几分钟）。
+              </span>
+              <span class="text-[length:12px] leading-[1.5]" :class="dirtyCount ? 'text-[color:var(--ink-warn)]' : 'text-[color:var(--ink-soft)]'">{{ dirtyCount ? dirtyCount + " 条未保存" : "清单已保存" }}</span>
+              <UiButton track="tool" :disabled="!dirtyCount || !!busy" @click="saveList">保存修改</UiButton>
+              <UiButton variant="primary" track="tool" :disabled="!!busy || !nonSkipCount" @click="releaseBatch">
+                {{ busy === "release" ? "正在写草稿…" : "放行并生成草稿" }}
+              </UiButton>
             </div>
-            <div
-              class="h-[4px] w-full overflow-hidden rounded-full bg-[var(--field-inset)]"
-              role="progressbar"
-              :aria-valuenow="releaseDone"
-              :aria-valuemin="0"
-              :aria-valuemax="releaseTotal"
-              aria-label="放行进度"
-            >
-              <div class="h-full rounded-full bg-[var(--accent)] transition-[width] duration-300" :style="{ width: releasePercent + '%' }"></div>
+
+            <div v-if="busy === 'release'" class="flex flex-col gap-[8px] border-b border-solid border-[var(--border)] px-[12px] py-[8px]" role="status">
+              <div class="flex flex-wrap items-center gap-[8px] text-[length:13px] leading-[1.5]">
+                <span class="font-semibold text-[color:var(--ink)]">正在生成草稿</span>
+                <span>已写 {{ releaseDone }} / {{ releaseTotal }} 份</span>
+                <span v-if="releaseProgress && releaseProgress.current" class="text-[color:var(--ink-soft)]">· 正在写：{{ releaseProgress.current }}</span>
+                <span class="text-[color:var(--ink-soft)]">· 已等 {{ formatElapsed(elapsed) }}（模型逐条写，可能要几分钟；别关窗口）</span>
+              </div>
+              <div
+                class="h-[8px] w-full overflow-hidden rounded-full bg-[var(--field-inset)]"
+                role="progressbar"
+                :aria-valuenow="releaseDone"
+                :aria-valuemin="0"
+                :aria-valuemax="releaseTotal"
+                aria-label="放行进度"
+              >
+                <div class="h-full rounded-full bg-[var(--accent)] transition-[width] duration-[160ms]" :style="{ width: releasePercent + '%' }"></div>
+              </div>
             </div>
-          </div>
 
-          <UiEmptyState v-if="!batch.items.length" track="tool" class="m-[12px]">
-            模型没有给出任何候选词条。回到第 1 步重新起一批，或换一份成品 Word。
-          </UiEmptyState>
+            <div class="flex flex-wrap items-center gap-[8px] border-b border-solid border-[var(--border)] px-[12px] py-[8px]">
+              <UiTabs v-model="listFilter" :items="listFilters" track="tool" label="词条清单筛选" />
+              <UiInput
+                v-model="listQuery"
+                variant="tool"
+                class="w-[200px]"
+                placeholder="搜索词条名 / 类别…"
+                aria-label="搜索词条清单"
+              />
+              <span class="flex-1"></span>
+              <span class="text-[length:12px] leading-[1.5] text-[color:var(--ink-soft)]">显示 {{ filteredListItems.length }} / {{ batch.items.length }} 条</span>
+            </div>
 
-          <div v-else class="flex flex-col">
-            <div
-              v-for="it in batch.items"
-              :key="it.id"
-              class="flex flex-col gap-[8px] border-b border-solid border-[var(--border)] px-[12px] py-[12px] last:border-b-0"
-            >
+            <div v-if="listCheckedIds.length" class="flex flex-wrap items-center gap-[8px] border-b border-solid border-[var(--border)] bg-[var(--field-inset)] px-[12px] py-[8px]">
+              <span class="text-[length:13px] font-semibold leading-[1.5]">已选 {{ listCheckedIds.length }} 条</span>
+              <label class="flex items-center gap-[4px] text-[length:12px] leading-[1.5] text-[color:var(--ink-soft)]">
+                <span>批量档位</span>
+                <select v-model="bulkDecision" class="h-[32px] rounded-[var(--r-sm)] border border-solid border-[var(--border)] bg-[var(--field)] px-[8px] text-[length:13px] leading-[1.5] text-[color:var(--ink)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]" aria-label="批量档位">
+                  <option value="">（不变）</option>
+                  <option value="new">新建词条</option>
+                  <option value="supplement" :disabled="!bulkCanSupplement">补充已有词条</option>
+                  <option value="skip">不建</option>
+                </select>
+              </label>
+              <label class="flex items-center gap-[4px] text-[length:12px] leading-[1.5] text-[color:var(--ink-soft)]">
+                <span>批量模板</span>
+                <select v-model="bulkTemplate" class="h-[32px] rounded-[var(--r-sm)] border border-solid border-[var(--border)] bg-[var(--field)] px-[8px] text-[length:13px] leading-[1.5] text-[color:var(--ink)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]" aria-label="批量模板">
+                  <option value="">（不变）</option>
+                  <option v-for="t in batch.template_names || []" :key="t" :value="t">{{ t }}</option>
+                </select>
+              </label>
+              <UiButton track="tool" :disabled="!bulkDecision && !bulkTemplate" @click="applyBulk">应用到所选</UiButton>
+              <UiButton variant="ghost" track="tool" @click="clearListSelection">清除选择</UiButton>
+            </div>
+
+            <div class="min-h-0 flex-1 overflow-auto p-[12px]">
+              <UiEmptyState v-if="!batch.items.length" track="tool" class="m-0">
+                模型没有给出任何候选词条。回到第 1 步重新起一批，或换一份成品 Word。
+              </UiEmptyState>
+              <UiEmptyState v-else-if="!filteredListItems.length" track="tool" class="m-0">
+                这个筛选或搜索下没有词条。切回“全部”或清空搜索词再试。
+              </UiEmptyState>
+              <div v-else class="overflow-x-auto">
+                <table class="w-full table-fixed border-collapse text-[length:13px] leading-[1.5]">
+                  <thead>
+                    <tr>
+                      <th class="sticky top-0 z-10 w-[40px] border-b border-solid border-[var(--border)] bg-[var(--field-head)] px-[8px] py-[8px] text-left">
+                        <label class="inline-flex h-[28px] w-[28px] cursor-pointer items-center justify-center">
+                          <input
+                            type="checkbox"
+                            :checked="allFilteredChecked"
+                            :indeterminate.prop="someFilteredChecked && !allFilteredChecked"
+                            aria-label="全选当前清单"
+                            @change="toggleAllFiltered($event)"
+                          />
+                        </label>
+                      </th>
+                      <th class="sticky top-0 z-10 w-[200px] border-b border-solid border-[var(--border)] bg-[var(--field-head)] px-[8px] py-[8px] text-left text-[length:12px] font-semibold leading-[1.5] text-[color:var(--ink-soft)]">词条名</th>
+                      <th class="sticky top-0 z-10 w-[96px] border-b border-solid border-[var(--border)] bg-[var(--field-head)] px-[8px] py-[8px] text-left text-[length:12px] font-semibold leading-[1.5] text-[color:var(--ink-soft)]">类别</th>
+                      <th class="sticky top-0 z-10 w-[136px] border-b border-solid border-[var(--border)] bg-[var(--field-head)] px-[8px] py-[8px] text-left text-[length:12px] font-semibold leading-[1.5] text-[color:var(--ink-soft)]">档位</th>
+                      <th class="sticky top-0 z-10 w-[168px] border-b border-solid border-[var(--border)] bg-[var(--field-head)] px-[8px] py-[8px] text-left text-[length:12px] font-semibold leading-[1.5] text-[color:var(--ink-soft)]">模板</th>
+                      <th class="sticky top-0 z-10 w-[96px] border-b border-solid border-[var(--border)] bg-[var(--field-head)] px-[8px] py-[8px] text-left text-[length:12px] font-semibold leading-[1.5] text-[color:var(--ink-soft)]">库内</th>
+                      <th class="sticky top-0 z-10 w-[64px] border-b border-solid border-[var(--border)] bg-[var(--field-head)] px-[8px] py-[8px] text-left text-[length:12px] font-semibold leading-[1.5] text-[color:var(--ink-soft)]">操作</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr
+                      v-for="it in filteredListItems"
+                      :key="it.id"
+                      :class="listSelectedItem && it.id === listSelectedItem.id ? 'bg-[var(--field-on)]' : 'hover:bg-[var(--field-hover)]'"
+                    >
+                      <td class="border-b border-solid border-[var(--border)] px-[8px] py-[4px] align-top">
+                        <label class="inline-flex h-[28px] w-[28px] cursor-pointer items-center justify-center">
+                          <input type="checkbox" :checked="!!listChecked[it.id]" :aria-label="'选择 ' + it.name" @change="toggleListCheck(it.id, $event)" />
+                        </label>
+                      </td>
+                      <td class="border-b border-solid border-[var(--border)] px-[8px] py-[4px] align-top">
+                        <UiInput
+                          :model-value="it.name"
+                          variant="tool"
+                          class="w-full"
+                          aria-label="词条名"
+                          @update:model-value="(v) => editField(it, 'name', v)"
+                        />
+                        <span v-if="dirty[it.id]" class="mt-[4px] block text-[length:12px] leading-[1.5] text-[color:var(--ink-warn)]">未保存</span>
+                      </td>
+                      <td class="border-b border-solid border-[var(--border)] px-[8px] py-[4px] align-top">
+                        <UiInput
+                          :model-value="it.category"
+                          variant="tool"
+                          class="w-full"
+                          aria-label="类别"
+                          @update:model-value="(v) => editField(it, 'category', v)"
+                        />
+                      </td>
+                      <td class="border-b border-solid border-[var(--border)] px-[8px] py-[4px] align-top">
+                        <select
+                          :value="it.decision"
+                          class="h-[32px] w-full rounded-[var(--r-sm)] border border-solid border-[var(--border)] bg-[var(--field)] px-[8px] text-[length:13px] leading-[1.5] text-[color:var(--ink)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+                          :aria-label="it.name + ' 的档位'"
+                          @change="editField(it, 'decision', $event.target.value)"
+                        >
+                          <option value="new">新建词条</option>
+                          <option value="supplement" :disabled="!(it.library && it.library.exists)">补充已有词条</option>
+                          <option value="skip">不建</option>
+                        </select>
+                      </td>
+                      <td class="border-b border-solid border-[var(--border)] px-[8px] py-[4px] align-top">
+                        <select
+                          :value="it.template"
+                          class="h-[32px] w-full rounded-[var(--r-sm)] border border-solid border-[var(--border)] bg-[var(--field)] px-[8px] text-[length:13px] leading-[1.5] text-[color:var(--ink)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+                          :aria-label="it.name + ' 的模板'"
+                          @change="editField(it, 'template', $event.target.value)"
+                        >
+                          <option value="">（未选）</option>
+                          <option v-for="t in batch.template_names || []" :key="t" :value="t">{{ t }}</option>
+                        </select>
+                      </td>
+                      <td class="border-b border-solid border-[var(--border)] px-[8px] py-[8px] align-top">
+                        <UiBadge :variant="it.library && it.library.exists ? 'accent' : 'neutral'" track="tool">
+                          {{ it.library && it.library.exists ? "库内已有" : "库内没有" }}
+                        </UiBadge>
+                      </td>
+                      <td class="border-b border-solid border-[var(--border)] px-[8px] py-[4px] align-top">
+                        <UiButton variant="ghost" track="tool" @click="listSelectedId = it.id">详情</UiButton>
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+            <div class="border-t border-solid border-[var(--border)] px-[12px] py-[8px] text-[length:12px] leading-[1.5] text-[color:var(--ink-soft)]">
+              放行后进入“三栏审稿”逐条通过 / 驳回；通过前草稿只在墨坊这边，不会进知识库。
+              通过后落沙盒：{{ batch.sandbox_book_dir }}
+            </div>
+          </section>
+
+          <aside class="flex w-[300px] shrink-0 flex-col gap-[12px]" aria-label="条目详情">
+            <UiCard v-if="listSelectedItem" variant="tool" flush class="p-[12px]" title="条目详情" :note="listSelectedItem.id">
               <div class="flex flex-wrap items-center gap-[8px]">
-                <span class="font-[family-name:var(--mono)] text-[length:12px] leading-[1.5] text-[color:var(--ink-soft)]">{{ it.id }}</span>
-                <UiBadge :variant="decisionBadge(it.decision)" track="tool">{{ decisionLabel(it.decision) }}</UiBadge>
-                <UiInput
-                  :model-value="it.name"
-                  variant="tool"
-                  class="w-[168px]"
-                  aria-label="词条名"
-                  @update:model-value="(v) => editField(it, 'name', v)"
-                />
-                <UiInput
-                  :model-value="it.category"
-                  variant="tool"
-                  class="w-[96px]"
-                  aria-label="类别"
-                  @update:model-value="(v) => editField(it, 'category', v)"
-                />
-                <label class="flex items-center gap-[4px] text-[length:12px] leading-[1.5] text-[color:var(--ink-soft)]">
-                  <span>档位</span>
-                  <select
-                    :value="it.decision"
-                    class="h-[32px] rounded-[var(--r-sm)] border border-solid border-[var(--border)] bg-[var(--field)] px-[8px] text-[length:12px] leading-[1.5] text-[color:var(--ink)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
-                    :aria-label="it.name + ' 的档位'"
-                    @change="editField(it, 'decision', $event.target.value)"
-                  >
-                    <option value="new">新建词条</option>
-                    <option value="supplement" :disabled="!(it.library && it.library.exists)">补充已有词条</option>
-                    <option value="skip">不建</option>
-                  </select>
-                </label>
-                <label class="flex items-center gap-[4px] text-[length:12px] leading-[1.5] text-[color:var(--ink-soft)]">
-                  <span>模板</span>
-                  <select
-                    :value="it.template"
-                    class="h-[32px] max-w-[240px] rounded-[var(--r-sm)] border border-solid border-[var(--border)] bg-[var(--field)] px-[8px] text-[length:12px] leading-[1.5] text-[color:var(--ink)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
-                    :aria-label="it.name + ' 的模板'"
-                    @change="editField(it, 'template', $event.target.value)"
-                  >
-                    <option value="">（未选）</option>
-                    <option v-for="t in batch.template_names || []" :key="t" :value="t">{{ t }}</option>
-                  </select>
-                </label>
-                <span class="flex-1"></span>
-                <UiBadge :variant="it.library && it.library.exists ? 'accent' : 'neutral'" track="tool">
-                  {{ it.library && it.library.exists ? "库内已有" : "库内没有" }}
+                <UiBadge :variant="decisionBadge(listSelectedItem.decision)" track="tool">{{ decisionLabel(listSelectedItem.decision) }}</UiBadge>
+                <UiBadge :variant="listSelectedItem.library && listSelectedItem.library.exists ? 'accent' : 'neutral'" track="tool">
+                  {{ listSelectedItem.library && listSelectedItem.library.exists ? "库内已有" : "库内没有" }}
                 </UiBadge>
               </div>
-              <div v-if="it.library && it.library.exists" class="text-[length:12px] leading-[1.5] text-[color:var(--ink-soft)]">
-                库内路径：{{ it.library.path }}
+              <div v-if="listSelectedItem.library && listSelectedItem.library.exists" class="mt-[8px] break-all text-[length:12px] leading-[1.5] text-[color:var(--ink-soft)]">
+                库内路径：{{ listSelectedItem.library.path }}
               </div>
-              <div class="flex flex-col gap-[4px] text-[length:12px] leading-[1.5]">
-                <div v-for="(b, i) in it.basis || []" :key="i">
-                  <span class="text-[color:var(--ink-soft)]">{{ b.chapter }} · 第 {{ b.paragraph }} 段</span>
+              <div class="mt-[8px] flex flex-col gap-[4px] text-[length:13px] leading-[1.5]">
+                <span class="text-[length:12px] font-semibold text-[color:var(--ink-soft)]">依据（章 · 段 · 引文）</span>
+                <div v-for="(b, i) in listSelectedItem.basis || []" :key="i">
+                  <span class="text-[length:12px] text-[color:var(--ink-soft)]">{{ b.chapter }} · 第 {{ b.paragraph }} 段</span>
                   <span>“{{ b.quote }}”</span>
                 </div>
-                <div v-if="!(it.basis || []).length" class="text-[color:var(--ink-warn)]">
+                <div v-if="!(listSelectedItem.basis || []).length" class="text-[length:13px] text-[color:var(--ink-warn)]">
                   没有有效依据（模型引文未命中正文）—— 放行前请确认。
                 </div>
               </div>
-              <div v-if="it.reason" class="text-[length:12px] leading-[1.5] text-[color:var(--ink-soft)]">
-                理由：{{ it.reason }}
-              </div>
-              <div v-if="it.note" class="text-[length:12px] leading-[1.5] text-[color:var(--ink-warn)]">
-                提示：{{ it.note }}
-              </div>
-            </div>
-          </div>
-          <div class="border-t border-solid border-[var(--border)] px-[12px] py-[8px] text-[length:12px] leading-[1.5] text-[color:var(--ink-soft)]">
-            放行后进入“三栏审稿”逐条通过 / 驳回；通过前草稿只在墨坊这边，不会进知识库。
-            通过后落沙盒：{{ batch.sandbox_book_dir }}
-          </div>
+              <div v-if="listSelectedItem.reason" class="mt-[8px] text-[length:13px] leading-[1.5] text-[color:var(--ink-soft)]">理由：{{ listSelectedItem.reason }}</div>
+              <div v-if="listSelectedItem.note" class="mt-[8px] text-[length:13px] leading-[1.5] text-[color:var(--ink-warn)]">提示：{{ listSelectedItem.note }}</div>
+            </UiCard>
+            <UiEmptyState v-else track="tool">
+              点表格里某一行的“详情”，在这里看依据、理由与库内路径。
+            </UiEmptyState>
+            <UiCard variant="tool" flush class="p-[12px]" title="放行说明" note="只写沙盒">
+              <p class="m-0 text-[length:13px] leading-[1.6]">
+                只写库内沙盒，永不改设定库正文。通过前草稿只在墨坊这边；点“通过”才落沙盒。
+              </p>
+            </UiCard>
+          </aside>
         </div>
       </div>
 
-      <!-- ============ 第 3 步：三栏审稿 ============ -->
-      <div v-else-if="mode === 'review' && batch" class="flex flex-col gap-[12px]">
-        <div class="flex flex-wrap items-center gap-[8px] rounded-[var(--r-sm)] border border-solid border-[var(--border)] bg-[var(--card)] px-[12px] py-[8px]">
-          <h4 class="m-0 text-[length:15px] font-semibold leading-[1.4]">第 3 步 · 三栏审稿</h4>
-          <span class="min-w-0 flex-1 text-[length:12px] leading-[1.5] text-[color:var(--ink-soft)]">
-            队列｜草稿（可改）｜只读库参考 —— 只有点“通过”才写库内沙盒；驳回只记理由。
-          </span>
-          <UiButton track="tool" @click="openRevDialog">新增修订建议</UiButton>
-        </div>
-
-        <div class="flex flex-wrap items-start gap-[12px]">
+      <!-- ============ 第 3 步：三栏审稿（2026-12-31 第三轮：单块白台面 + 细竖线，不再三个圆角卡片） ============ -->
+      <div v-else-if="mode === 'review' && batch" class="flex h-[calc(100vh-128px)] min-h-[560px] items-stretch overflow-hidden rounded-[var(--r-sm)] bg-[var(--card)]">
           <!-- 左：队列 -->
-          <aside class="flex w-[252px] shrink-0 flex-col gap-[8px] rounded-[var(--r-sm)] border border-solid border-[var(--border)] bg-[var(--card)] p-[8px]" aria-label="审稿队列">
-            <UiTabs v-model="queueFilter" :items="queueFilters" track="tool" label="审稿队列筛选" />
-            <div class="flex max-h-[560px] flex-col gap-[8px] overflow-auto">
-              <button
+          <aside
+            v-if="!queueCollapsed"
+            class="flex w-[240px] shrink-0 flex-col border-r border-solid border-[var(--border)]"
+            aria-label="审稿队列"
+          >
+            <div class="flex shrink-0 items-center gap-[8px] px-[12px] pt-[8px]">
+              <h5 class="m-0 flex-1 text-[length:13px] font-semibold leading-[1.5]">审稿队列</h5>
+              <UiButton
+                variant="default"
+                track="tool"
+                class="w-[32px] px-[8px]"
+                aria-label="折叠审稿队列"
+                title="折叠审稿队列"
+                @click="queueCollapsed = true"
+              ><UiIcon name="chevron-left" /></UiButton>
+            </div>
+            <div class="px-[8px] pt-[4px]">
+              <UiTabs
+                v-model="queueFilter"
+                :items="queueFilters"
+                track="tool"
+                label="审稿队列筛选"
+                class="[&>button]:px-[4px] [&>button]:gap-[2px]"
+              />
+            </div>
+            <div class="flex min-h-0 flex-1 flex-col gap-[4px] overflow-auto p-[8px]">
+              <UiButton
                 v-for="it in filteredQueue"
                 :key="it.id"
                 type="button"
-                class="flex flex-col gap-[4px] rounded-[var(--r-sm)] border border-solid px-[8px] py-[8px] text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
-                :class="it.id === currentItemId ? 'border-[var(--accent)] bg-[var(--field-inset)]' : 'border-[var(--border)] bg-[var(--card)] hover:bg-[var(--field-hover)]'"
+                variant="ghost"
+                track="tool"
+                class="h-auto min-h-[56px] w-full shrink-0 flex-col items-start justify-start gap-[4px] whitespace-normal rounded-[4px] px-[8px] py-[8px] text-left font-[family-name:inherit] font-normal !text-[color:var(--ink)]"
+                :class="it.id === currentItemId ? 'bg-[var(--field-on)] hover:bg-[var(--field-on)]' : 'hover:bg-[var(--field-hover)]'"
                 :aria-pressed="it.id === currentItemId ? 'true' : 'false'"
                 @click="selectItem(it.id)"
               >
@@ -376,10 +491,10 @@
                   <span class="flex-1"></span>
                   <span class="font-[family-name:var(--mono)] text-[length:12px] leading-[1.5] text-[color:var(--ink-soft)]">{{ it.id }}</span>
                 </span>
-                <span class="text-[length:13px] font-semibold leading-[1.5]">{{ it.name }}</span>
-                <span v-if="it.kind !== 'revision' && it.template" class="text-[length:12px] leading-[1.5] text-[color:var(--ink-soft)]">{{ it.template }}</span>
-                <span v-else-if="it.kind === 'revision'" class="text-[length:12px] leading-[1.5] text-[color:var(--ink-soft)]">{{ it.target_file }}</span>
-              </button>
+                <span class="truncate text-[length:13px] font-semibold leading-[1.5]">{{ it.name }}</span>
+                <span v-if="it.kind !== 'revision' && it.template" class="truncate text-[length:12px] leading-[1.5] text-[color:var(--ink-soft)]">{{ it.template }}</span>
+                <span v-else-if="it.kind === 'revision'" class="truncate text-[length:12px] leading-[1.5] text-[color:var(--ink-soft)]">{{ it.target_file }}</span>
+              </UiButton>
               <UiEmptyState v-if="!filteredQueue.length" track="tool">
                 这一栏没有条目。切到“全部”看看，或回到词条清单放行本批。
               </UiEmptyState>
@@ -387,58 +502,78 @@
           </aside>
 
           <!-- 中：草稿 -->
-          <section class="flex min-w-0 flex-1 flex-col gap-[12px] rounded-[var(--r-sm)] border border-solid border-[var(--border)] bg-[var(--card)] p-[12px]" aria-label="草稿">
+          <section class="flex min-h-0 min-w-0 flex-1 flex-col gap-[8px] overflow-y-auto px-[16px] py-[10px]" aria-label="草稿">
             <UiEmptyState v-if="!currentItem" track="tool">
               还没有选中词条。从左边的队列里点一条开始审。
             </UiEmptyState>
             <template v-else>
-              <div class="flex flex-wrap items-center gap-[8px]">
-                <h5 class="m-0 text-[length:15px] font-semibold leading-[1.4]">{{ currentItem.name }}</h5>
-                <UiBadge :variant="statusBadge(currentItem.status)" track="tool">{{ statusLabel(currentItem.status) }}</UiBadge>
-                <UiBadge variant="neutral" track="tool">{{ kindLabel(currentItem.kind) }}</UiBadge>
-                <template v-if="currentItem.kind !== 'revision'">
-                  <UiBadge :variant="recheckOk ? 'ok' : 'warn'" track="tool">{{ recheckOk ? "结构回检通过" : "结构回检未过" }}</UiBadge>
-                  <span class="text-[length:12px] leading-[1.5] text-[color:var(--ink-soft)]">
-                    模板 {{ currentItem.template || "（未选）" }} · sha {{ (currentItem.template_sha256 || "").slice(0, 12) || "—" }}
-                  </span>
-                </template>
-                <span class="flex-1"></span>
-                <UiButton
-                  v-if="currentItem.status !== 'approved'"
-                  variant="primary"
-                  track="tool"
-                  :disabled="!!busy"
-                  @click="reviewAction('approve')"
-                >{{ busy === "approve" ? "正在写入…" : "通过" }}</UiButton>
-                <UiButton
-                  v-if="currentItem.status !== 'rejected'"
-                  variant="danger-ghost"
-                  track="tool"
-                  :disabled="!!busy"
-                  @click="askReject"
-                >驳回</UiButton>
-                <UiButton
-                  v-if="currentItem.status !== 'pending'"
-                  variant="ghost"
-                  track="tool"
-                  :disabled="!!busy"
-                  @click="reviewAction('reset')"
-                >退回待审</UiButton>
-              </div>
-
-              <div v-if="currentItem.reject_reason" class="rounded-[var(--r-sm)] border border-solid border-[color:var(--bad)] bg-[var(--field-inset)] px-[8px] py-[4px] text-[length:13px] leading-[1.5] text-[color:var(--ink-bad)]">
-                驳回理由：{{ currentItem.reject_reason }}
-              </div>
-              <div v-if="currentItem.kind !== 'revision' && !recheckOk && recheckErrors.length" class="rounded-[var(--r-sm)] border border-solid border-[color:var(--bad)] bg-[var(--field-inset)] px-[8px] py-[4px] text-[length:12px] leading-[1.5] text-[color:var(--ink-bad)]">
-                回检未过：{{ recheckErrors.join("；") }}
-              </div>
-              <div v-if="currentItem.kind !== 'revision' && currentItem.template_changed" class="rounded-[var(--r-sm)] border border-solid border-[color:var(--warn)] bg-[var(--field-inset)] px-[8px] py-[4px] text-[length:12px] leading-[1.5] text-[color:var(--ink-warn)]">
-                模板文件内容变了（sha256 不同）：不能再按旧回检通过，请重新起批或重新生成草稿。
+              <div class="flex shrink-0 flex-col gap-[8px] border-b border-solid border-[var(--border)] pb-[12px]">
+                <div class="flex flex-wrap items-center gap-[8px]">
+                  <UiButton
+                    v-if="queueCollapsed"
+                    variant="default"
+                    track="tool"
+                    class="w-[32px] px-[8px]"
+                    aria-label="展开审稿队列"
+                    title="展开审稿队列"
+                    :aria-expanded="false"
+                    @click="queueCollapsed = false"
+                  ><UiIcon name="panel-left" /></UiButton>
+                  <h5 class="m-0 min-w-0 max-w-full truncate text-[length:15px] font-semibold leading-[1.4]">{{ currentItem.name }}</h5>
+                  <UiBadge :variant="statusBadge(currentItem.status)" track="tool">{{ statusLabel(currentItem.status) }}</UiBadge>
+                  <UiBadge variant="neutral" track="tool">{{ kindLabel(currentItem.kind) }}</UiBadge>
+                  <UiBadge v-if="currentItem.kind !== 'revision'" :variant="recheckOk ? 'ok' : 'warn'" track="tool">
+                    {{ recheckOk ? "结构回检通过" : "结构回检未过" }}
+                  </UiBadge>
+                  <span class="flex-1"></span>
+                  <UiButton
+                    v-if="currentItem.status !== 'approved'"
+                    variant="primary"
+                    track="tool"
+                    :disabled="!!busy"
+                    @click="reviewAction('approve')"
+                  >{{ busy === "approve" ? "正在写入…" : "通过" }}</UiButton>
+                  <UiButton
+                    v-if="currentItem.status !== 'rejected'"
+                    variant="danger-ghost"
+                    track="tool"
+                    :disabled="!!busy"
+                    @click="askReject"
+                  >驳回</UiButton>
+                  <UiButton
+                    v-if="currentItem.status !== 'pending'"
+                    variant="ghost"
+                    track="tool"
+                    :disabled="!!busy"
+                    @click="reviewAction('reset')"
+                  >退回待审</UiButton>
+                  <UiButton
+                    v-if="refCollapsed"
+                    variant="default"
+                    track="tool"
+                    class="w-[32px] px-[8px]"
+                    aria-label="展开只读库参考"
+                    title="展开只读库参考"
+                    :aria-expanded="false"
+                    @click="refCollapsed = false"
+                  ><UiIcon name="panel-right" /></UiButton>
+                </div>
+                <div v-if="currentItem.kind !== 'revision'" class="flex flex-wrap items-center gap-[8px] text-[length:12px] leading-[1.5] text-[color:var(--ink-soft)]">
+                  <span>模板 {{ currentItem.template || "（未选）" }}</span>
+                  <span>sha {{ (currentItem.template_sha256 || "").slice(0, 12) || "—" }}</span>
+                  <span v-if="!recheckOk && recheckErrors.length" class="text-[color:var(--ink-bad)]">回检未过：{{ recheckErrors.join("；") }}</span>
+                </div>
+                <div v-if="currentItem.reject_reason" class="rounded-[var(--r-sm)] border border-solid border-[color:var(--bad)] bg-[var(--field-inset)] px-[8px] py-[4px] text-[length:13px] leading-[1.5] text-[color:var(--ink-bad)]">
+                  驳回理由：{{ currentItem.reject_reason }}
+                </div>
+                <div v-if="currentItem.kind !== 'revision' && currentItem.template_changed" class="rounded-[var(--r-sm)] border border-solid border-[color:var(--warn)] bg-[var(--field-inset)] px-[8px] py-[4px] text-[length:13px] leading-[1.5] text-[color:var(--ink-warn)]">
+                  模板文件内容变了（sha256 不同）：不能再按旧回检通过，请重新起批或重新生成草稿。
+                </div>
               </div>
 
               <!-- 修订建议 -->
               <template v-if="currentItem.kind === 'revision'">
-                <div class="flex flex-col gap-[8px] text-[length:13px] leading-[1.6]">
+                <div class="flex shrink-0 flex-col gap-[8px] text-[length:13px] leading-[1.6]">
                   <div>
                     <span class="text-[color:var(--ink-soft)]">文件：</span>{{ currentItem.target_file }}
                     <UiBadge :variant="currentItem.target_exists ? 'ok' : 'warn'" track="tool" class="ml-[4px]">
@@ -448,13 +583,13 @@
                   <div><span class="text-[color:var(--ink-soft)]">理由：</span>{{ currentItem.reason }}</div>
                   <div><span class="text-[color:var(--ink-soft)]">出处：</span>{{ currentItem.source }}</div>
                   <div class="grid grid-cols-1 gap-[8px] md:grid-cols-2">
-                    <div class="rounded-[var(--r-sm)] border border-solid border-[var(--border)] bg-[var(--field-inset)] p-[8px]">
+                    <div class="rounded-[var(--r-sm)] border border-solid border-[var(--border)] bg-[var(--field-inset)] p-[12px]">
                       <div class="mb-[4px] text-[length:12px] font-semibold text-[color:var(--ink-soft)]">改前</div>
-                      <pre class="m-0 whitespace-pre-wrap font-[family-name:var(--mono)] text-[length:13px] leading-[1.5]">{{ currentItem.before }}</pre>
+                      <pre class="m-0 whitespace-pre-wrap font-[family-name:var(--mono)] text-[length:13px] leading-[1.6]">{{ currentItem.before }}</pre>
                     </div>
-                    <div class="rounded-[var(--r-sm)] border border-solid border-[var(--border)] bg-[var(--field-inset)] p-[8px]">
+                    <div class="rounded-[var(--r-sm)] border border-solid border-[var(--border)] bg-[var(--field-inset)] p-[12px]">
                       <div class="mb-[4px] text-[length:12px] font-semibold text-[color:var(--ink-soft)]">改后</div>
-                      <pre class="m-0 whitespace-pre-wrap font-[family-name:var(--mono)] text-[length:13px] leading-[1.5]">{{ currentItem.after }}</pre>
+                      <pre class="m-0 whitespace-pre-wrap font-[family-name:var(--mono)] text-[length:13px] leading-[1.6]">{{ currentItem.after }}</pre>
                     </div>
                   </div>
                   <div class="text-[length:12px] leading-[1.5] text-[color:var(--ink-soft)]">
@@ -465,57 +600,83 @@
 
               <!-- 词条草稿 -->
               <template v-else>
-                <div class="flex flex-wrap items-center gap-[8px]">
-                  <UiTabs v-model="draftView" :items="draftViews" track="tool" label="草稿视图" />
-                  <span class="flex-1"></span>
+                <UiEditor
+                  ref="draftEditorRef"
+                  v-model="draftEdit"
+                  :view="draftView"
+                  :tabs="draftViews"
+                  variant="code"
+                  :preview-html="draftHtml"
+                  height="fill"
+                  class="min-h-[220px] flex-1"
+                  aria-label="草稿正文（可改）"
+                  :dirty="draftDirty"
+                  saved-text="已保存"
+                  dirty-text="有未保存修改"
+                  @update:view="(v) => (draftView = v)"
+                  @preview-click="onMdClick($event, 'draft')"
+                >
+                  <template #actions>
+                    <UiButton
+                      v-if="draftView !== 'preview'"
+                      track="tool"
+                      :disabled="!!busy || !draftDirty"
+                      @click="saveDraft"
+                    >{{ busy === "draft" ? "保存中…" : "保存草稿" }}</UiButton>
+                  </template>
+                </UiEditor>
+                <span data-wb-hint="true" class="shrink-0 text-[length:12px] leading-[1.5] text-[color:var(--ink-soft)]">
+                  提示：不要改标题行和字段名；缺内容写“（待补充）”；改字即回待审。
+                </span>
+
+                <div v-if="currentItem.kind === 'supplement'" class="flex shrink-0 flex-col gap-[4px]">
+                  <!-- 2026-12-31 返工：去掉整行边框盒，改成安静的 ghost 行（文字 + 汇总 + 小箭头） -->
                   <UiButton
-                    v-if="draftView === 'edit'"
+                    variant="ghost"
                     track="tool"
-                    :disabled="!!busy || !draftDirty"
-                    @click="saveDraft"
-                  >{{ busy === "draft" ? "保存中…" : "保存草稿" }}</UiButton>
-                  <span v-if="draftView === 'edit'" class="text-[length:12px] leading-[1.5] text-[color:var(--ink-soft)]">
-                    保存前会先过结构回检；结构不对不给保存。改一个字符也会自动回到待审。
-                  </span>
-                </div>
-
-                <div v-if="draftView === 'preview'" class="max-h-[540px] overflow-auto rounded-[var(--r-sm)] border border-solid border-[var(--border)] bg-[var(--field-inset)] p-[12px]">
-                  <div ref="draftPreviewEl" class="wb-md" v-html="draftHtml" @click="onMdClick($event, 'draft')"></div>
-                </div>
-                <div v-else class="flex flex-col gap-[8px]">
-                  <UiInput
-                    :model-value="draftEdit"
-                    variant="code"
-                    multiline
-                    :rows="18"
-                    class="min-h-[360px] w-full"
-                    aria-label="草稿正文（可改）"
-                    @update:model-value="onDraftEdit"
-                  />
-                  <span class="text-[length:12px] leading-[1.5] text-[color:var(--ink-soft)]">
-                    提示：正文里不要加标题行、不要改字段名；缺内容写“（待补充）”。
-                  </span>
-                </div>
-
-                <div v-if="currentItem.kind === 'supplement'" class="flex flex-col gap-[4px]">
-                  <div class="flex flex-wrap items-center gap-[8px]">
-                    <h6 class="m-0 text-[length:13px] font-semibold leading-[1.5]">与现库词条的差异</h6>
-                    <span class="text-[length:12px] leading-[1.5] text-[color:var(--ink-soft)]">{{ diffCountText }}</span>
-                  </div>
-                  <div v-if="diffLines.length" class="max-h-[220px] overflow-auto rounded-[var(--r-sm)] border border-solid border-[var(--border)] bg-[var(--field-inset)] p-[8px]">
+                    class="-mx-[16px] w-[calc(100%+32px)] justify-between px-[16px] font-[family-name:inherit] !text-[color:var(--ink)]"
+                    :aria-expanded="diffOpen ? 'true' : 'false'"
+                    aria-label="与现库词条的差异（展开或收起）"
+                    :title="diffOpen ? '收起差异' : '展开差异'"
+                    @click="toggleDiff"
+                  >
+                    <span class="flex min-w-0 items-center gap-[8px]">
+                      <span class="text-[length:13px] font-semibold leading-[1.5]">与现库词条的差异</span>
+                      <span class="text-[length:12px] leading-[1.5] text-[color:var(--ink-soft)]">{{ diffCountText }}</span>
+                    </span>
+                    <UiIcon :name="diffOpen ? 'chevron-down' : 'chevron-right'" />
+                  </UiButton>
+                  <template v-if="diffOpen">
                     <div
-                      v-for="(ln, i) in diffLines"
-                      :key="i"
-                      class="whitespace-pre-wrap font-[family-name:var(--mono)] text-[length:12px] leading-[1.5]"
-                      :class="diffLineClass(ln)"
-                    >{{ ln || " " }}</div>
-                  </div>
-                  <UiEmptyState v-else track="tool">
-                    还没有与现库词条的差异（草稿未生成，或现库词条读不到）。
-                  </UiEmptyState>
+                      class="flex h-[8px] w-full cursor-row-resize items-center justify-center rounded-[4px] hover:bg-[var(--field-hover)]"
+                      role="separator"
+                      aria-orientation="horizontal"
+                      aria-label="拖动调整差异区高度"
+                      title="拖动调整差异区高度"
+                      @mousedown.prevent="startDiffDrag"
+                    >
+                      <span class="h-[3px] w-[36px] rounded-full bg-[var(--border)]" aria-hidden="true"></span>
+                    </div>
+                    <div
+                      v-if="diffLines.length"
+                      ref="diffBoxRef"
+                      class="overflow-auto rounded-[var(--r-sm)] border border-solid border-[var(--border)] bg-[var(--field-inset)] p-[8px]"
+                      :style="{ height: diffH + 'px' }"
+                    >
+                      <div
+                        v-for="(ln, i) in diffLines"
+                        :key="i"
+                        class="whitespace-pre-wrap font-[family-name:var(--mono)] text-[length:12px] leading-[1.6]"
+                        :class="diffLineClass(ln)"
+                      >{{ ln || " " }}</div>
+                    </div>
+                    <UiEmptyState v-else track="tool">
+                      还没有与现库词条的差异（草稿未生成，或现库词条读不到）。
+                    </UiEmptyState>
+                  </template>
                 </div>
 
-                <div v-if="currentItem.status === 'approved' && currentItem.sandbox_path" class="text-[length:12px] leading-[1.5] text-[color:var(--ink-ok)]">
+                <div v-if="currentItem.status === 'approved' && currentItem.sandbox_path" class="shrink-0 text-[length:13px] leading-[1.5] text-[color:var(--ink-ok)]">
                   已落沙盒：{{ currentItem.sandbox_path }}
                 </div>
               </template>
@@ -523,9 +684,24 @@
           </section>
 
           <!-- 右：只读库参考 -->
-          <aside class="flex w-[300px] shrink-0 flex-col gap-[8px] rounded-[var(--r-sm)] border border-solid border-[var(--border)] bg-[var(--card)] p-[8px]" aria-label="库内参考">
-            <h5 class="m-0 text-[length:13px] font-semibold leading-[1.5]">只读库参考</h5>
-            <div class="flex items-center gap-[4px]">
+          <aside
+            v-if="!refCollapsed"
+            class="flex w-[300px] shrink-0 flex-col gap-[8px] overflow-y-auto border-l border-solid border-[var(--border)] p-[12px]"
+            aria-label="库内参考"
+          >
+            <div class="flex shrink-0 items-center gap-[8px]">
+              <h5 class="m-0 flex-1 text-[length:13px] font-semibold leading-[1.5]">只读库参考</h5>
+              <span class="text-[length:12px] leading-[1.5] text-[color:var(--ink-soft)]">只读</span>
+              <UiButton
+                variant="default"
+                track="tool"
+                class="w-[32px] px-[8px]"
+                aria-label="折叠只读库参考"
+                title="折叠只读库参考"
+                @click="refCollapsed = true"
+              ><UiIcon name="chevron-right" /></UiButton>
+            </div>
+            <div class="flex shrink-0 items-center gap-[8px]">
               <UiInput
                 v-model="vaultQuery"
                 variant="tool"
@@ -536,91 +712,100 @@
               />
               <UiButton track="tool" :disabled="searching" @click="doVaultSearch">搜索</UiButton>
             </div>
-            <div v-if="vaultError" class="text-[length:12px] leading-[1.5] text-[color:var(--ink-bad)]">{{ vaultError }}</div>
+            <div v-if="vaultError" class="shrink-0 text-[length:12px] leading-[1.5] text-[color:var(--ink-bad)]">{{ vaultError }}</div>
 
-            <UiEmptyState v-if="!vaultRef.vault_configured" track="tool">
+            <UiEmptyState v-if="!vaultRef.vault_configured" track="tool" class="shrink-0">
               读不到知识库：先在建批时填对知识库根目录（只读）。
             </UiEmptyState>
 
             <template v-else>
-              <div v-if="searchResults.length" class="flex max-h-[160px] flex-col gap-[4px] overflow-auto rounded-[var(--r-sm)] border border-solid border-[var(--border)] p-[4px]">
-                <div class="text-[length:12px] leading-[1.5] text-[color:var(--ink-soft)]">搜索结果（{{ searchResults.length }}）</div>
-                <button
+              <div v-if="searchResults.length" class="flex max-h-[180px] shrink-0 flex-col gap-[2px] overflow-auto">
+                <span class="px-[8px] pt-[4px] text-[length:12px] leading-[1.5] text-[color:var(--ink-soft)]">搜索结果（{{ searchResults.length }}）</span>
+                <UiButton
                   v-for="r in searchResults"
                   :key="r.path"
                   type="button"
-                  class="flex flex-col items-start gap-[4px] rounded-[4px] px-[4px] py-[4px] text-left hover:bg-[var(--field-hover)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+                  variant="ghost"
+                  track="tool"
+                  class="h-auto min-h-[40px] w-full shrink-0 flex-col items-start justify-start gap-[4px] whitespace-normal rounded-[4px] px-[8px] py-[4px] text-left font-[family-name:inherit] font-normal !text-[color:var(--ink)]"
                   @click="openVaultPage(r.path)"
                 >
-                  <span class="text-[length:12px] font-semibold leading-[1.5]">{{ r.name }}</span>
-                  <span class="text-[length:12px] leading-[1.5] text-[color:var(--ink-soft)]">{{ r.snippet }}</span>
-                </button>
+                  <span class="text-[length:13px] font-semibold leading-[1.5]">{{ r.name }}</span>
+                  <span class="line-clamp-2 text-[length:12px] leading-[1.5] text-[color:var(--ink-soft)]">{{ r.snippet }}</span>
+                </UiButton>
               </div>
-              <div v-else-if="searchDone" class="text-[length:12px] leading-[1.5] text-[color:var(--ink-soft)]">
+              <div v-else-if="searchDone" class="shrink-0 text-[length:13px] leading-[1.5] text-[color:var(--ink-soft)]">
                 没有找到“{{ searchedWord }}”相关词条。换个词再试。
               </div>
 
-              <div v-if="currentItem && currentItem.kind === 'supplement' && vaultRef.existing" class="flex flex-col gap-[4px]">
-                <div class="text-[length:12px] font-semibold leading-[1.5]">现库词条</div>
-                <button
+              <div v-if="currentItem && currentItem.kind === 'supplement' && vaultRef.existing" class="flex shrink-0 flex-col gap-[4px]">
+                <span class="text-[length:12px] font-semibold leading-[1.5] text-[color:var(--ink-soft)]">现库词条</span>
+                <UiButton
                   type="button"
-                  class="flex min-h-[28px] items-center rounded-[4px] border border-solid border-[var(--border)] bg-[var(--field-inset)] px-[8px] text-left text-[length:12px] leading-[1.5] hover:bg-[var(--field-hover)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+                  variant="ghost"
+                  track="tool"
+                  class="h-auto min-h-[32px] w-full shrink-0 items-center justify-start whitespace-normal break-all rounded-[4px] px-[8px] py-[4px] text-left font-[family-name:inherit] font-normal !text-[color:var(--ink)]"
                   @click="openVaultPage(vaultRef.existing.path)"
-                >{{ vaultRef.existing.path }}</button>
+                >{{ vaultRef.existing.path }}</UiButton>
               </div>
 
-              <div class="flex flex-col gap-[4px]">
-                <div class="text-[length:12px] font-semibold leading-[1.5]">同类别已有</div>
-                <div v-if="vaultRef.same_category && vaultRef.same_category.length" class="flex max-h-[140px] flex-col gap-[4px] overflow-auto">
-                  <button
+              <div class="flex shrink-0 flex-col gap-[4px]">
+                <span class="text-[length:12px] font-semibold leading-[1.5] text-[color:var(--ink-soft)]">同类别已有</span>
+                <div v-if="vaultRef.same_category && vaultRef.same_category.length" class="flex max-h-[160px] flex-col gap-[4px] overflow-auto">
+                  <UiButton
                     v-for="e in vaultRef.same_category"
                     :key="e.path"
                     type="button"
-                    class="inline-flex min-h-[28px] items-center rounded-[4px] border border-solid border-[var(--border)] bg-[var(--field-inset)] px-[8px] text-left text-[length:12px] leading-[1.5] hover:bg-[var(--field-hover)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+                    variant="ghost"
+                    track="tool"
+                    class="h-auto min-h-[32px] w-full shrink-0 items-center justify-start whitespace-normal rounded-[4px] px-[8px] py-[4px] text-left font-[family-name:inherit] font-normal !text-[color:var(--ink)]"
                     @click="openVaultPage(e.path)"
-                  >{{ e.name }}</button>
+                  >{{ e.name }}</UiButton>
                 </div>
-                <div v-else class="text-[length:12px] leading-[1.5] text-[color:var(--ink-soft)]">库内还没有同类别的词条。</div>
+                <div v-else class="text-[length:13px] leading-[1.5] text-[color:var(--ink-soft)]">库内还没有同类别的词条。</div>
               </div>
 
-              <div class="flex flex-col gap-[4px]">
-                <div class="text-[length:12px] font-semibold leading-[1.5]">索引页入口</div>
+              <div class="flex shrink-0 flex-col gap-[4px]">
+                <span class="text-[length:12px] font-semibold leading-[1.5] text-[color:var(--ink-soft)]">索引页入口</span>
                 <div v-if="vaultRef.indexes && vaultRef.indexes.length" class="flex flex-wrap gap-[4px]">
-                  <button
+                  <UiButton
                     v-for="idx in vaultRef.indexes"
                     :key="idx.path"
                     type="button"
-                    class="inline-flex min-h-[28px] items-center gap-[4px] rounded-[4px] border border-solid border-[var(--border)] bg-[var(--field-inset)] px-[8px] text-[length:12px] leading-[1.5] hover:bg-[var(--field-hover)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+                    variant="ghost"
+                    track="tool"
+                    class="h-auto min-h-[28px] shrink-0 items-center justify-start gap-[4px] whitespace-normal rounded-[4px] px-[8px] text-left font-[family-name:inherit] font-normal !text-[color:var(--ink)]"
                     @click="openVaultPage(idx.path)"
                   >
                     {{ idx.name }}<span v-if="idx.recommended" class="text-[color:var(--ink-accent)]">· 推荐</span>
-                  </button>
+                  </UiButton>
                 </div>
-                <div v-else class="text-[length:12px] leading-[1.5] text-[color:var(--ink-soft)]">库里没有索引页（01 索引 为空或不存在）。</div>
+                <div v-else class="text-[length:13px] leading-[1.5] text-[color:var(--ink-soft)]">库里没有索引页（01 索引 为空或不存在）。</div>
               </div>
 
-              <div v-if="rightPage" class="flex min-h-0 flex-col gap-[4px] rounded-[var(--r-sm)] border border-solid border-[var(--border)] bg-[var(--field-inset)] p-[8px]">
-                <div class="flex items-center gap-[4px]">
-                  <span class="min-w-0 flex-1 truncate text-[length:12px] font-semibold leading-[1.5]" :title="rightPage.path">{{ rightPage.name }}</span>
+              <div v-if="rightPage" class="flex min-h-0 shrink-0 flex-col gap-[4px]">
+                <div class="flex items-center gap-[8px]">
+                  <span class="min-w-0 flex-1 break-all text-[length:13px] font-semibold leading-[1.5]" :title="rightPage.path">{{ rightPage.name }}</span>
                   <UiButton variant="ghost" track="tool" @click="rightPage = null">关闭</UiButton>
                 </div>
                 <div v-if="rightPage.headings && rightPage.headings.length" class="flex flex-wrap gap-[4px]">
-                  <button
+                  <UiButton
                     v-for="h in rightPage.headings"
                     :key="h.anchor"
                     type="button"
-                    class="inline-flex min-h-[28px] items-center rounded-[4px] border border-solid border-[var(--border)] bg-[var(--field)] px-[6px] text-[length:12px] leading-[1.5] hover:bg-[var(--field-hover)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+                    variant="ghost"
+                    track="tool"
+                    class="h-auto min-h-[28px] shrink-0 items-center justify-start whitespace-normal rounded-[4px] px-[8px] text-left font-[family-name:inherit] font-normal text-[length:12px] leading-[1.5] !text-[color:var(--ink)]"
                     @click="scrollToHeading('right', h.text)"
-                  >{{ h.text }}</button>
+                  >{{ h.text }}</UiButton>
                 </div>
-                <div ref="rightContentEl" class="wb-md max-h-[360px] overflow-auto rounded-[var(--r-sm)] border border-solid border-[var(--border)] bg-[var(--card)] p-[8px]" v-html="rightPageHtml" @click="onMdClick($event, 'right')"></div>
+                <div ref="rightContentEl" class="md-content max-h-[360px] overflow-auto rounded-[var(--r-sm)] border border-solid border-[var(--border)] bg-[var(--card)] p-[12px]" v-html="rightPageHtml" @click="onMdClick($event, 'right')"></div>
               </div>
-              <UiEmptyState v-if="!rightPage" track="tool">
+              <UiEmptyState v-if="!rightPage" track="tool" class="shrink-0">
                 点草稿里的双链、同类别已有或索引页，就在这里看知识库原文（只读，不会改库）。
               </UiEmptyState>
             </template>
           </aside>
-        </div>
       </div>
     </template>
 
@@ -683,9 +868,12 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import UiBadge from "./components/ui/UiBadge.vue";
 import UiButton from "./components/ui/UiButton.vue";
+import UiCard from "./components/ui/UiCard.vue";
 import UiDialog from "./components/ui/UiDialog.vue";
+import UiEditor from "./components/ui/UiEditor.vue";
 import UiEmptyState from "./components/ui/UiEmptyState.vue";
 import UiField from "./components/ui/UiField.vue";
+import UiIcon from "./components/ui/UiIcon.vue";
 import UiInput from "./components/ui/UiInput.vue";
 import UiTabs from "./components/ui/UiTabs.vue";
 import { diffClasses, renderWritebackMarkdown } from "./writebackMd.js";
@@ -746,14 +934,26 @@ const previewLoaded = ref(false);
 const previewError = ref("");
 const elapsed = ref(0);
 const releaseProgress = ref(null);
+const releaseReceipt = ref(null);
 let elapsedTimer = 0;
 let progressTimer = 0;
 
 const dirty = reactive({});
-const draftView = ref("preview");
+const draftView = ref("split");
 const draftEdit = ref("");
 const queueFilter = ref("all");
+const queueCollapsed = ref(readFlag("mofang_writeback_queue_collapsed"));
+const refCollapsed = ref(readFlag("mofang_writeback_ref_collapsed"));
+const diffOpen = ref(false);
+const diffH = ref(220);
+let diffDrag = null;
 const currentItemId = ref("");
+const listFilter = ref("all");
+const listQuery = ref("");
+const listSelectedId = ref("");
+const listChecked = reactive({});
+const bulkDecision = ref("");
+const bulkTemplate = ref("");
 const vaultQuery = ref("");
 const searchedWord = ref("");
 const searchDone = ref(false);
@@ -767,8 +967,16 @@ const rejectNote = ref("");
 const revOpen = ref(false);
 const revError = ref("");
 const revForm = reactive({ target_file: "", before: "", after: "", reason: "", source: "" });
-const draftPreviewEl = ref(null);
+const draftEditorRef = ref(null);
 const rightContentEl = ref(null);
+const diffBoxRef = ref(null);
+
+function readFlag(key) {
+  try { return localStorage.getItem(key) === "1"; } catch (_e) { return false; }
+}
+function writeFlag(key, value) {
+  try { localStorage.setItem(key, value ? "1" : "0"); } catch (_e) { /* 记不住不影响本次布局 */ }
+}
 
 const STATUS_LABELS = { pending: "待审", approved: "已通过", rejected: "已驳回", skipped: "不建" };
 const KIND_LABELS = { entry: "词条", supplement: "补充稿", revision: "修订建议", skip: "不建" };
@@ -780,15 +988,50 @@ const modeItems = computed(() => ([
   { id: "review", label: "三栏审稿", disabled: !(batch.value && batch.value.released) },
 ]));
 const queueFilters = computed(() => ([
-  { id: "all", label: "全部" },
-  { id: "pending", label: "待审" },
-  { id: "approved", label: "已通过" },
-  { id: "rejected", label: "已驳回" },
+  { id: "all", label: "全部", count: queueItems.value.length },
+  { id: "pending", label: "待审", count: countOf("pending") },
+  { id: "approved", label: "已通过", count: countOf("approved") },
+  { id: "rejected", label: "已驳回", count: countOf("rejected") },
 ]));
 const draftViews = [
+  { id: "split", label: "左右对照" },
   { id: "preview", label: "草稿预览" },
   { id: "edit", label: "编辑草稿" },
 ];
+const listFilters = computed(() => {
+  const items = (batch.value && batch.value.items) || [];
+  const cnt = (d) => items.filter((x) => x.decision === d).length;
+  return [
+    { id: "all", label: "全部", count: items.length },
+    { id: "new", label: "新建", count: cnt("new") },
+    { id: "supplement", label: "补充", count: cnt("supplement") },
+    { id: "skip", label: "不建", count: cnt("skip") },
+  ];
+});
+const filteredListItems = computed(() => {
+  const items = (batch.value && batch.value.items) || [];
+  const q = listQuery.value.trim().toLowerCase();
+  return items.filter((it) => {
+    if (listFilter.value !== "all" && it.decision !== listFilter.value) return false;
+    if (!q) return true;
+    return String(it.name || "").toLowerCase().includes(q)
+      || String(it.category || "").toLowerCase().includes(q)
+      || String(it.id || "").toLowerCase().includes(q);
+  });
+});
+const listSelectedItem = computed(() => {
+  const items = (batch.value && batch.value.items) || [];
+  return items.find((x) => x.id === listSelectedId.value) || items[0] || null;
+});
+const listCheckedIds = computed(() => Object.keys(listChecked).filter((k) => listChecked[k]));
+const allFilteredChecked = computed(() => filteredListItems.value.length > 0
+  && filteredListItems.value.every((it) => !!listChecked[it.id]));
+const someFilteredChecked = computed(() => filteredListItems.value.some((it) => !!listChecked[it.id]));
+const bulkCanSupplement = computed(() => listCheckedIds.value.length > 0
+  && listCheckedIds.value.every((id) => {
+    const it = ((batch.value && batch.value.items) || []).find((x) => x.id === id);
+    return !!(it && it.library && it.library.exists);
+  }));
 
 const queueItems = computed(() => {
   const b = batch.value;
@@ -817,9 +1060,10 @@ const recheckErrors = computed(() => {
 });
 const draftDirty = computed(() => {
   const it = currentItem.value;
-  return !!(it && draftView.value === "edit" && draftEdit.value !== (it.draft_text || ""));
+  return !!(it && draftEdit.value !== (it.draft_text || ""));
 });
-const draftHtml = computed(() => renderWritebackMarkdown(currentItem.value ? currentItem.value.draft_text || "" : ""));
+// 对照时预览必须跟“正在改的文本”实时走（不是已保存版本），否则左改右不动像假界面。
+const draftHtml = computed(() => renderWritebackMarkdown(draftEdit.value || ""));
 const diffLines = computed(() => {
   const t = currentItem.value ? currentItem.value.diff_text || "" : "";
   return t ? t.split(/\r?\n/).slice(0, 400) : [];
@@ -948,7 +1192,7 @@ async function call(path, method = "GET", body = null) {
     return { status: -1, data: { error: String((e && e.message) || e) } };
   }
 }
-function clearMsg() { err.value = ""; msg.value = ""; }
+function clearMsg() { err.value = ""; msg.value = ""; releaseReceipt.value = null; }
 function notify(text) {
   msg.value = text;
   try { props.say(text); } catch (_e) { /* 页面提示失败不影响动作 */ }
@@ -1003,7 +1247,9 @@ function ensureSelection() {
 async function selectItem(id, silent = false) {
   currentItemId.value = id;
   const it = queueItems.value.find((x) => x.id === id) || null;
-  draftView.value = "preview";
+  draftView.value = "split";
+  diffOpen.value = false;
+  diffH.value = 220;
   draftEdit.value = it ? it.draft_text || "" : "";
   if (!silent) clearMsg();
   await loadVaultRef(it);
@@ -1234,6 +1480,35 @@ async function onModeChange(id) {
   if (id === "list" && batch.value) await loadBatchById(batch.value.batch_id);
 }
 
+function onModeClick(id) {
+  if (id === mode.value) return;
+  mode.value = id;
+  void onModeChange(id);
+}
+
+/* ---------- 差异抽屉（U3=A：默认折叠成一行摘要，点开可拖高） ---------- */
+async function toggleDiff() {
+  diffOpen.value = !diffOpen.value;
+  if (diffOpen.value) {
+    await nextTick();
+    if (diffBoxRef.value) diffBoxRef.value.scrollIntoView({ block: "nearest" });
+  }
+}
+function startDiffDrag(e) {
+  diffDrag = { y: e.clientY, h: diffH.value };
+  window.addEventListener("mousemove", onDiffDrag);
+  window.addEventListener("mouseup", stopDiffDrag);
+}
+function onDiffDrag(e) {
+  if (!diffDrag) return;
+  diffH.value = Math.min(360, Math.max(120, diffDrag.h + (e.clientY - diffDrag.y)));
+}
+function stopDiffDrag() {
+  diffDrag = null;
+  window.removeEventListener("mousemove", onDiffDrag);
+  window.removeEventListener("mouseup", stopDiffDrag);
+}
+
 async function onPickBatch(id) {
   if (!id) return;
   clearMsg();
@@ -1279,6 +1554,47 @@ function editField(it, field, value) {
   clearMsg();
 }
 
+/* ---------- 清单页：筛选 / 批量 / 多选 ---------- */
+function resetListState() {
+  listFilter.value = "all";
+  listQuery.value = "";
+  listSelectedId.value = "";
+  for (const k of Object.keys(listChecked)) delete listChecked[k];
+  bulkDecision.value = "";
+  bulkTemplate.value = "";
+}
+function toggleListCheck(id) {
+  if (listChecked[id]) delete listChecked[id];
+  else listChecked[id] = true;
+}
+function toggleAllFiltered(ev) {
+  const check = !!(ev && ev.target && ev.target.checked);
+  for (const it of filteredListItems.value) {
+    if (check) listChecked[it.id] = true;
+    else delete listChecked[it.id];
+  }
+}
+function clearListSelection() {
+  for (const k of Object.keys(listChecked)) delete listChecked[k];
+  bulkDecision.value = "";
+  bulkTemplate.value = "";
+}
+function applyBulk() {
+  const ids = listCheckedIds.value;
+  if (!ids.length || (!bulkDecision.value && !bulkTemplate.value)) return;
+  let n = 0;
+  for (const id of ids) {
+    const it = ((batch.value && batch.value.items) || []).find((x) => x.id === id);
+    if (!it) continue;
+    if (bulkDecision.value) editField(it, "decision", bulkDecision.value);
+    if (bulkTemplate.value) editField(it, "template", bulkTemplate.value);
+    n += 1;
+  }
+  bulkDecision.value = "";
+  bulkTemplate.value = "";
+  notify("已把批量修改应用到 " + n + " 条；点“保存修改”才会保存。");
+}
+
 async function saveList() {
   if (!batch.value || !dirtyCount.value) return true;
   clearMsg();
@@ -1313,7 +1629,12 @@ async function releaseBatch() {
   releaseProgress.value = null;
   busy.value = "";
   if (r.status !== 200 || !r.data || !r.data.ok) {
-    err.value = "放行失败：" + ((r.data && r.data.error) || r.status);
+    const em = String((r.data && r.data.error) || r.status);
+    err.value = "放行失败：" + em;
+    releaseReceipt.value = {
+      at: new Date().toLocaleTimeString("zh-CN", { hour12: false }),
+      message: em,
+    };
     return;
   }
   batch.value = r.data.batch;
@@ -1471,6 +1792,7 @@ async function doVaultSearch() {
 
 async function openVaultPage(path) {
   if (!batch.value || !path) return;
+  refCollapsed.value = false;
   vaultError.value = "";
   const r = await call("/writeback/vault/page?batch=" + encodeURIComponent(batch.value.batch_id)
     + "&path=" + encodeURIComponent(path));
@@ -1489,6 +1811,7 @@ async function openWiki(target, heading, from) {
     return;
   }
   if (!batch.value) return;
+  refCollapsed.value = false;
   vaultError.value = "";
   const r = await call("/writeback/vault/resolve?batch=" + encodeURIComponent(batch.value.batch_id)
     + "&target=" + encodeURIComponent(target));
@@ -1504,11 +1827,15 @@ async function openWiki(target, heading, from) {
 async function scrollToHeading(which, text) {
   const t = String(text || "").trim();
   if (!t) return;
-  if (which === "draft" && draftView.value !== "preview") {
-    draftView.value = "preview";
-    await nextTick();
+  if (which === "draft") {
+    if (draftView.value === "edit") {
+      draftView.value = "preview";
+      await nextTick();
+    }
+    if (draftEditorRef.value) draftEditorRef.value.scrollPreviewToHeading(t);
+    return;
   }
-  const root = which === "right" ? rightContentEl.value : draftPreviewEl.value;
+  const root = rightContentEl.value;
   if (!root) return;
   const els = Array.from(root.querySelectorAll("[data-wb-h]"));
   const exact = els.find((e) => (e.getAttribute("data-wb-h") || "").trim() === t);
@@ -1539,10 +1866,17 @@ watch(
   },
   { flush: "post" },
 );
+watch(
+  () => (batch.value ? batch.value.batch_id : ""),
+  () => { resetListState(); },
+);
+watch(queueCollapsed, (v) => writeFlag("mofang_writeback_queue_collapsed", v));
+watch(refCollapsed, (v) => writeFlag("mofang_writeback_ref_collapsed", v));
 onBeforeUnmount(() => {
   if (previewTimer) clearTimeout(previewTimer);
   stopElapsed();
   stopProgressPoll();
+  stopDiffDrag();
 });
 
 onMounted(() => {

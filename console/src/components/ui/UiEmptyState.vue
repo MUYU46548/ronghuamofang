@@ -18,7 +18,9 @@ const rootCls = computed(() => {
     return "flex flex-col items-center justify-center gap-[8px] rounded-[var(--r-sm)] border border-dashed border-[color:var(--paper-rule)] bg-[var(--paper)] px-[24px] py-[32px] text-center";
   }
   if (props.track === "tool") {
-    return "flex flex-col items-center justify-center gap-[8px] rounded-[var(--r-sm)] border border-dashed border-[color:var(--border)] bg-[var(--field-inset)] px-[16px] py-[24px] text-center";
+    // 2026-12-31（第三轮，用户：“装饰框本身丑，是不是 UI 基座要修？”）：
+    // 工具轨空态不再套虚线框 + 灰底 —— 只留图标和一句能读的说明，台面更干净。
+    return "flex flex-col items-center justify-center gap-[8px] px-[16px] py-[16px] text-center";
   }
   return "flex flex-col items-center justify-center gap-2 rounded-[var(--r-lg)] border border-dashed border-[var(--border)] bg-[var(--field-inset)] px-6 py-8 text-center";
 });

@@ -58,7 +58,7 @@ const tableCls = computed(() => cn(
 
 function thCls(col) {
   return cn(
-    "border-b border-[var(--border)] text-left align-bottom font-semibold opacity-75",
+    "border-x-0 border-t-0 border-b border-[var(--border)] text-left align-bottom font-semibold opacity-75",
     props.variant === "tool" ? "border-solid" : "",
     props.variant === "tool" ? "bg-[var(--field-head)] opacity-100" : "",
     cellPad.value,
@@ -68,7 +68,7 @@ function thCls(col) {
 
 function tdCls(col) {
   return cn(
-    "border-b border-[var(--border)] text-left align-top",
+    "border-x-0 border-t-0 border-b border-[var(--border)] text-left align-top",
     props.variant === "tool" ? "border-solid" : "",
     cellPad.value,
     col.cls,

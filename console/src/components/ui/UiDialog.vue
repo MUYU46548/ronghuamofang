@@ -29,9 +29,9 @@ const boxCls = computed(() => {
 });
 
 const headCls = computed(() => {
-  if (isPaper.value) return "flex items-center justify-between gap-[12px] border-b border-solid border-[color:var(--paper-rule)] px-[24px] py-[16px]";
-  if (isTool.value) return "flex items-center justify-between gap-[12px] border-b border-solid border-[color:var(--border)] px-[16px] py-[12px]";
-  return "flex items-center justify-between gap-3 border-b border-[var(--border)] px-4 py-3";
+  if (isPaper.value) return "flex items-center justify-between gap-[12px] border-x-0 border-t-0 border-b border-solid border-[color:var(--paper-rule)] px-[24px] py-[16px]";
+  if (isTool.value) return "flex items-center justify-between gap-[12px] border-x-0 border-t-0 border-b border-solid border-[color:var(--border)] px-[16px] py-[12px]";
+  return "flex items-center justify-between gap-3 border-x-0 border-t-0 border-b border-[var(--border)] px-4 py-3";
 });
 
 const titleCls = computed(() => {
@@ -57,9 +57,9 @@ const bodyCls = computed(() => {
 });
 
 const footCls = computed(() => {
-  if (isPaper.value) return "flex justify-end gap-[8px] border-t border-solid border-[color:var(--paper-rule)] bg-[var(--paper-wash)] px-[24px] py-[16px]";
-  if (isTool.value) return "flex justify-end gap-[8px] border-t border-solid border-[color:var(--border)] bg-[var(--field-inset)] px-[16px] py-[12px]";
-  return "flex justify-end gap-2 border-t border-[var(--border)] bg-[var(--field-inset)] px-4 py-3";
+  if (isPaper.value) return "flex justify-end gap-[8px] border-x-0 border-b-0 border-t border-solid border-[color:var(--paper-rule)] bg-[var(--paper-wash)] px-[24px] py-[16px]";
+  if (isTool.value) return "flex justify-end gap-[8px] border-x-0 border-b-0 border-t border-solid border-[color:var(--border)] bg-[var(--field-inset)] px-[16px] py-[12px]";
+  return "flex justify-end gap-2 border-x-0 border-b-0 border-t border-[var(--border)] bg-[var(--field-inset)] px-4 py-3";
 });
 
 function close() {

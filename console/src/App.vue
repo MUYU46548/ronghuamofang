@@ -17,6 +17,7 @@ import DshDiagPanel from "./DshDiagPanel.vue";
 import ChapterDesk from "./ChapterDesk.vue";
 import FieldRefinePanel from "./FieldRefinePanel.vue";
 import UiButton from "./components/ui/UiButton.vue";
+import UiIcon from "./components/ui/UiIcon.vue";
 import UiDialog from "./components/ui/UiDialog.vue";
 import OutlineView from "./OutlineView.vue";
 import ScrapsPanel from "./ScrapsPanel.vue";
@@ -324,7 +325,6 @@ const navLayout = ref(_loadNavLayout());
 const navVisibleGroups = computed(() => GROUPS.map((g) => ({
   ...g,
   items: resolveGroupOrder(navLayout.value, g.id)
-    .filter((id) => !(navLayout.value.hidden || []).includes(id))
     .map((id) => NAV_ITEMS.find((x) => x.id === id) || { id, label: id, group: g.id }),
 })).filter((g) => g.items.length));
 /** “更多”里收起的项（按组）。 */
@@ -774,6 +774,60 @@ function switchTab(t) {
 /* ---------- 外观配置 ---------- */
 const theme = ref(localStorage.getItem("mofang_theme") || "purple");
 const fontSize = ref(parseInt(localStorage.getItem("mofang_font_size") || "14"));
+
+/* ---------- 左导航折叠（2026-12-31，用户 feedback #1：能否全部折叠到左侧） ---------- */
+const sidebarCollapsed = ref(localStorage.getItem("mofang_sidebar_collapsed") === "1");
+function applySidebarCollapsed(v) {
+  document.body.classList.toggle("sidebar-collapsed", !!v);
+  nextTick(syncTopbarHeight);
+}
+function toggleSidebar() {
+  sidebarCollapsed.value = !sidebarCollapsed.value;
+  railTip.value = null;
+  try {
+    localStorage.setItem("mofang_sidebar_collapsed", sidebarCollapsed.value ? "1" : "0");
+  } catch (_e) { /* 隐私模式下写不进去也不影响本次布局 */ }
+  applySidebarCollapsed(sidebarCollapsed.value);
+}
+applySidebarCollapsed(sidebarCollapsed.value);
+
+/* ---------- 折叠态图标轨（2026-12-31 第三轮，参考小浣熊：图标 + 悬停出名字） ---------- */
+const railTip = ref(null);
+const NAV_ICONS = {
+  pipeline: "play", chapters: "book", materials: "layers", story: "globe",
+  outline: "map", outline_chapters: "git-branch", discuss_book: "message-square",
+  review: "eye", refine: "pencil", sandbox: "check-square", proofread: "search",
+  style: "text", refine_organize: "archive", cost: "bar-chart-2",
+  asks: "help-circle", inbox: "inbox", project: "folder", settings: "settings",
+  export: "export",
+};
+function navIcon(id) { return NAV_ICONS[id] || "folder"; }
+function railBadge(it) {
+  if (it.id === "sandbox") return reviewPending.value || 0;
+  if (it.id === "asks") return askPending.value || 0;
+  if (it.id === "inbox") return (pendingGates.value || []).length;
+  return 0;
+}
+function railLabel(it) {
+  const n = railBadge(it);
+  return n > 0 ? it.label + "（" + n + "）" : it.label;
+}
+function railEnter(e, text) {
+  const el = e && e.currentTarget;
+  if (!el || !el.getBoundingClientRect) return;
+  const r = el.getBoundingClientRect();
+  railTip.value = {
+    text,
+    x: Math.round(r.right + 10),
+    y: Math.max(22, Math.min(window.innerHeight - 22, Math.round(r.top + r.height / 2))),
+  };
+}
+function railLeave() { railTip.value = null; }
+function railClick(id) {
+  railTip.value = null;
+  navMoreOpen.value = false;
+  switchTab(id);
+}
 
 /* ---------- 设置页分类（2026-10-06 对齐方寸设置页：侧边栏页签分类） ----------
    用户原话“设置项不该挤在一条长名单里，要像各大软件那样用侧边栏页签分类”；
@@ -6824,6 +6878,16 @@ onUnmounted(() => {
               title="当前项目 —— 点击进入项目管理（新建 / 归档 / 恢复）">
         {{ state ? state.book || "（未命名书）" : "未连接" }}
       </button>
+      <UiButton
+        v-if="!sidebarCollapsed"
+        variant="default"
+        track="tool"
+        class="sidebar-toggle hidden h-[38px] w-[38px] px-[8px] min-[900px]:inline-flex"
+        aria-label="折叠左侧栏"
+        title="折叠左侧栏"
+        :aria-expanded="true"
+        @click="toggleSidebar"
+      ><UiIcon name="panel-left" /></UiButton>
     </div>
     <!-- 导航（2026-12-02 重做：预设分组 + 组内自定义排序，作者问卷 S9 定案）
          **这一版与旧版的差别只在“渲染来源”**：旧版把 15 个按钮写死在模板里，
@@ -6835,6 +6899,50 @@ onUnmounted(() => {
          ① 组名保持“写作 / 审校 / 系统”，作者点名批评过“跑 / 料 / 改”这类缩写；
          ② “要你定的事”是**抽屉入口不是页签**，保留 `.tab-drawer` 标记（2026-11-21 P1-3）；
          ③ 徽标（reviewPending / askPending / pendingGates）挂法不变。 -->
+    <!-- 折叠态：图标轨（参考小浣熊）：每个可见页签一个图标按钮，悬停/聚焦显示名称。 -->
+    <nav v-if="sidebarCollapsed" class="side-rail" aria-label="折叠态导航">
+      <div
+        v-for="g in navVisibleGroups"
+        :key="'rail-' + g.id"
+        class="rail-group"
+        role="group"
+        :aria-label="g.label"
+      >
+        <UiButton
+          v-for="it in g.items"
+          :key="it.id"
+          type="button"
+          variant="ghost"
+          track="tool"
+          class="rail-item h-[40px] w-[40px] px-0"
+          :class="(tab === it.id || (it.id === 'asks' && asksOpen)) ? 'rail-on' : ''"
+          :aria-label="railLabel(it)"
+          :aria-pressed="(tab === it.id || (it.id === 'asks' && asksOpen)) ? 'true' : 'false'"
+          @mouseenter="railEnter($event, railLabel(it))"
+          @mouseleave="railLeave"
+          @focus="railEnter($event, railLabel(it))"
+          @blur="railLeave"
+          @click="railClick(it.id)"
+        >
+          <UiIcon :name="navIcon(it.id)" size="18" />
+          <span v-if="railBadge(it) > 0" class="rail-dot" aria-hidden="true"></span>
+        </UiButton>
+      </div>
+    </nav>
+    <UiButton
+      v-if="sidebarCollapsed"
+      type="button"
+      variant="default"
+      track="tool"
+      class="rail-item h-[40px] w-[40px] px-[8px]"
+      aria-label="展开左侧栏"
+      :aria-expanded="false"
+      @mouseenter="railEnter($event, '展开左侧栏')"
+      @mouseleave="railLeave"
+      @focus="railEnter($event, '展开左侧栏')"
+      @blur="railLeave"
+      @click="toggleSidebar"
+    ><UiIcon name="panel-left" size="18" /></UiButton>
     <nav class="tabs">
       <div
         v-for="g in navVisibleGroups"
@@ -6880,43 +6988,7 @@ onUnmounted(() => {
         </button>
       </div>
 
-      <!-- “更多”：收起来的项。有收起项时才出现 —— 没收起就一个多余按钮都不加。
-           2026-12-03：它**留在 nav 里**（窄屏是横排、原本就正常），宽屏用
-           `position: sticky; bottom: 0` 钉在侧栏可视区底部 —— 上一版把它移到 nav 外，
-           结果窄屏横向顶栏被挤爆（导航整排被压成 0 宽），所以改回结构、只改定位。
-           下拉本身已 Teleport 到 body（原因见下方注释）。 -->
-      <div v-if="navMoreCount" class="tab-group tab-more" role="group" aria-label="更多" title="更多">
-        <span class="tab-group-title">更多</span>
-        <button class="tab-drawer" :class="{ active: navMoreOpen }"
-                aria-haspopup="true" :aria-expanded="navMoreOpen ? 'true' : 'false'"
-                :title="'还有 ' + navMoreCount + ' 个页签收着（在“设置 → 外观与更新 → 导航布局”里能放回来）'"
-                @click="navMoreOpen = !navMoreOpen">
-          更多<span class="badge">{{ navMoreCount }}</span>
-        </button>
-      </div>
     </nav>
-
-    <!-- “更多”的下拉：Teleport 到 body。
-         ⚠ 不能留在 `.topbar` 里：宽屏下 `.topbar` 有 `overflow-y:auto` +
-         `backdrop-filter`，后者给 fixed 后代造了包含块、前者把超出 216px 的部分裁掉 ——
-         实测弹层 rect 存在（166×430）但**一个像素都不画**（2026-12-03 截图复核）。
-         挂到 body 后不再受侧栏裁剪，宽/窄屏各自用 CSS 定位。 -->
-    <Teleport to="body">
-      <div v-if="navMoreOpen && navMoreCount" class="nav-more-pop" @click.self="navMoreOpen = false">
-        <div class="nav-more-inner">
-          <div v-for="g in navMoreGroups" :key="g.id" class="nav-more-group">
-            <div class="nav-more-title">{{ g.label }}</div>
-            <button v-for="it in g.items" :key="it.id"
-                    :class="{ active: tab === it.id }"
-                    @click="switchTabFromMore(it.id)">{{ it.label }}</button>
-          </div>
-          <div class="nav-more-foot">
-            <button class="mini" @click="resetNavLayout">恢复默认导航</button>
-            <span class="meta">顺序与收起在“设置 → 外观与更新 → 导航布局”里改</span>
-          </div>
-        </div>
-      </div>
-    </Teleport>
     <!-- 顶栏右侧的“下一步”（2026-11-11，作者要的方案 A）：原来是一条横贯全宽的紫色横幅，
          占一整行、还和 Agent 徽标说同一件事。收成这里一个按钮，完整说明进 title。 -->
     <div v-if="nextAction && !isRunning" class="next-inline">
@@ -6958,6 +7030,16 @@ onUnmounted(() => {
     <div v-if="selfEngine" class="agent-mode-badge" title="自任务引擎（engine: self）：不调用模型，只出任务书，所以 AI 类按钮不可用">自任务</div>
     </div>
   </header>
+
+  <!-- 折叠态图标轨的悬停名称（像参考图的小浣熊：不用等系统 tooltip，立刻显示）。 -->
+  <Teleport to="body">
+    <div
+      v-if="railTip"
+      class="rail-tip"
+      role="tooltip"
+      :style="{ top: railTip.y + 'px', left: railTip.x + 'px' }"
+    >{{ railTip.text }}</div>
+  </Teleport>
 
   <!-- 自任务模式常驻说明（2026-11-08，0.9.1 验收第 9/13/16 条）：
        self 下“提精修 / 精修大纲 / 整章重写 / 运行审查 / 自动重写 / 语义审稿”必然不可用。

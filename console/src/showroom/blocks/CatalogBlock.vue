@@ -166,6 +166,22 @@
             <b class="text-[color:var(--ink-bad)]">不该用</b> 只转圈不说话，或把加载写成 0。
           </p>
         </section>
+
+        <section class="rounded-[var(--r-sm)] border border-[var(--border)] bg-[var(--card)] p-[12px]">
+          <div class="mb-[8px] flex items-baseline gap-[8px]">
+            <h2 class="text-[length:15px] font-semibold leading-[1.4]">滚动条</h2>
+            <span class="text-[length:12px] leading-[1.5] text-[color:var(--ink-soft)]">.scroll-slim</span>
+          </div>
+          <div class="scroll-slim h-[140px] overflow-auto rounded-[var(--r-sm)] border border-[var(--border)] bg-[var(--field-inset)] p-[12px]">
+            <p v-for="n in 8" :key="n" class="m-0 py-[4px] text-[length:13px] leading-[1.5] text-[color:var(--ink)]">
+              第 {{ n }} 行：滚动条 10px 宽，滑块走主题灰半透明，鼠标悬停加深；深浅主题自动跟。
+            </p>
+          </div>
+          <p class="mt-[8px] text-[length:12px] leading-[1.5] text-[color:var(--ink-soft)]">
+            <b class="text-[color:var(--ink-ok)]">该用</b> 侧栏、长列表、抽屉里可滚动的内容统一加 <span class="font-[family-name:var(--mono)]">.scroll-slim</span>；
+            <b class="text-[color:var(--ink-bad)]">不该用</b> 每处再写一份 ::-webkit-scrollbar，或同时写 scrollbar-width 把滑块样式吃掉。
+          </p>
+        </section>
       </div>
 
       <!-- 第三栏：Button + Input + 表单 + 弹窗 -->

@@ -9,7 +9,7 @@
 | 地址（dev） | 源文件 | 说明 |
 |---|---|---|
 | `#/showroom` | `blocks/CatalogBlock.vue` | 默认块 = 控件目录（与 `/catalog` 同一块） |
-| `#/showroom/catalog` | `blocks/CatalogBlock.vue` | 控件目录：主题与 18 个常用令牌、字号、间距圆角、状态色、Button / Input / Tabs / 表格 / 表单 / 弹窗 / 空态 / 加载 / 错误；每节写“该用 / 不该用” |
+| `#/showroom/catalog` | `blocks/CatalogBlock.vue` | 控件目录：主题与 18 个常用令牌、字号、间距圆角、状态色、Button / Input / Tabs / 表格 / 表单 / 弹窗 / 空态 / 加载 / 滚动条 / 错误；每节写“该用 / 不该用” |
 | `#/showroom/editor` | `blocks/EditorBlock.vue` | 编辑台：左章列表工具轨 / 中间正文纸墨轨 / 右侧检查器工具轨（参照 ChapterDesk + ChapterEditor） |
 | `#/showroom/review` | `blocks/ReviewBlock.vue` | 审稿台：左操作区工具轨 / 右引文纸墨轨（参照 ReviewConsole） |
 | `#/showroom/ledger` | `blocks/LedgerBlock.vue` | 台账：汇总 + 筛选 / 搜索 + 素材台账表 + 选中行详情 + 空态（参照素材 / 设定页与 ReviewLedgerPanel） |
@@ -37,6 +37,8 @@
 1. 按页类选一块：控件标准查 `CatalogBlock.vue`；逐字编辑 / 审阅台编辑态抄 `EditorBlock.vue`；
    意见流转抄 `ReviewBlock.vue`；清单 / 台账抄 `LedgerBlock.vue`；流水线 / 讨论抄 `RunBlock.vue`；
    设置表单抄 `SettingsBlock.vue`。
+   滚动条：长内容统一加 `.scroll-slim`（`style.css` 定义；样例在 `CatalogBlock.vue`“滚动条”节），
+   不每处再写 `::-webkit-scrollbar`；也不要同时写 `scrollbar-width`（Chromium 会忽略滑块样式）。
 2. **先读该 `.vue` 顶部文件头**（用途 / 何时照抄 / 必用 / 尺寸与间距 / 能放 / 不能放 / 禁改 / 可换 / 参照真页），
    再读 template 与样式；只换“可换”里列出的示例文案 / 数据，不碰“禁改”。
 3. 用 `console/src/components/ui/` 的 `Ui*` 新变体重搭（见下表）；颜色只走 `style.css` 的 `theme-*` 变量；

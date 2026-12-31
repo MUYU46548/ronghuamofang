@@ -1291,7 +1291,7 @@ onUnmounted(() => {
         <!-- 左：正文编辑 / 段落挑选 -->
         <div class="ce-main flex-1 min-w-0 flex">
           <div v-if="mode === 'edit'" class="ce-edit-wrap flex-1 flex">
-            <textarea ref="areaRef" v-model="text" class="ce-textarea flex-1 w-full max-w-[var(--read-measure)] my-0 mx-auto resize-none py-3.5 px-4 font-[family-name:'Source_Han_Serif_SC',serif] text-[length:var(--fs-read)] leading-[var(--lh-read)] border border-solid border-[color:var(--border)] rounded-sm bg-[var(--field-inset)] text-[color:var(--ink)]" spellcheck="false"
+            <textarea ref="areaRef" v-model="text" class="ce-textarea flex-1 w-full max-w-[var(--read-measure)] my-0 mx-auto resize-none py-[12px] px-[16px] font-[family-name:'Source_Han_Serif_SC',serif] text-[length:var(--fs-read)] leading-[var(--lh-read)] border border-solid border-[color:var(--border)] rounded-[var(--r-sm)] bg-[var(--field-inset)] text-[color:var(--ink)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]" spellcheck="false"
                       placeholder="正文（Ctrl+S 保存）。缺“## 第N章”会自动补。"></textarea>
           </div>
           <div v-else-if="mode === 'read'" class="ce-read flex-1 min-w-0 overflow-auto py-3 px-4 max-w-[var(--read-measure)] my-0 mx-auto border border-solid border-[color:var(--border)] rounded-sm bg-[var(--field-inset)] font-[family-name:'Source_Han_Serif_SC',serif] text-[length:var(--fs-read)] leading-[var(--lh-read)] text-[color:var(--ink)] [&.ce-pure_.ce-mark-dot]:hidden [&.ce-pure_.ce-mark-note]:hidden" :class="{ 'ce-pure': pureRead }"

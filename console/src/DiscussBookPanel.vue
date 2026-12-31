@@ -740,7 +740,7 @@ function switchTo(t) { openThread(t); }
                 <span v-if="gapText(i)" class="db-gap">{{ gapText(i) }}</span>
                 <span class="db-chars">{{ chars(m.text) }} 字</span>
               </div>
-              <div class="db-bubble md-body" v-html="renderMarkdown(m.text)"></div>
+              <div class="db-bubble md-content" v-html="renderMarkdown(m.text)"></div>
             </div>
           </div>
         </template>
@@ -760,7 +760,7 @@ function switchTo(t) { openThread(t); }
               <span class="db-live">{{ aiNote || "正在写…" }}</span>
               <span class="db-chars">{{ aiElapsed }} 秒 · {{ chars(aiPreview) }} 字</span>
             </div>
-            <div class="db-bubble md-body is-live">
+            <div class="db-bubble md-content is-live">
               <template v-if="aiPreview">{{ aiPreview }}</template>
               <span v-else class="meta">正在等第一个字…</span>
               <span class="db-caret" aria-hidden="true"></span>
@@ -898,7 +898,7 @@ function switchTo(t) { openThread(t); }
 
           <div class="db-spec-scroll">
             <template v-if="specInfo && specInfo.exists">
-              <div class="md-body" v-html="renderMarkdown(specInfo.markdown || '')"></div>
+              <div class="md-content" v-html="renderMarkdown(specInfo.markdown || '')"></div>
             </template>
             <div v-else class="meta db-spec-empty">
               还没有规格书。聊完之后点下面的“写进设定集”就会生成。
@@ -1078,33 +1078,7 @@ function switchTo(t) { openThread(t); }
 @keyframes db-blink { 50% { opacity: 0; } }
 .db-msg-live { margin-bottom: 6px; }
 
-/* 气泡里的 Markdown（md.js 的产物）：给它一份“正文”排版，而不是浏览器默认 */
-.md-body > *:first-child { margin-top: 0; }
-.md-body > *:last-child { margin-bottom: 0; }
-.md-body p { margin: 0 0 6px; }
-.md-body ul, .md-body ol { margin: 4px 0 6px; padding-left: 20px; }
-.md-body li { margin: 2px 0; }
-.md-body h2, .md-body h3, .md-body h4, .md-body h5 {
-  margin: 10px 0 4px; font-size: var(--fs-ui); line-height: 1.5;
-}
-.md-body blockquote {
-  margin: 6px 0; padding: 4px 10px; border-left: 3px solid var(--accent);
-  background: var(--field-dim); color: var(--ink); border-radius: 0 6px 6px 0;
-}
-.md-body code {
-  font-family: ui-monospace, "Cascadia Code", Consolas, monospace; font-size: 12px;
-  background: var(--field); border: 1px solid var(--border);
-  border-radius: 4px; padding: 0 4px;
-}
-.md-body pre.md-code {
-  margin: 6px 0; padding: 8px 10px; overflow: auto;
-  background: var(--field-dim); border: 1px solid var(--border); border-radius: 8px;
-}
-.md-body pre.md-code code { background: transparent; border: 0; padding: 0; }
-.md-body table.md-table { border-collapse: collapse; width: 100%; margin: 6px 0; }
-.md-body table.md-table th, .md-body table.md-table td {
-  border: 1px solid var(--border); padding: 3px 8px; text-align: left;
-}
+/* 气泡里的 Markdown 排版走全局 .md-content（2026-12-31 统一，见 style.css）。 */
 
 .db-compose { border-top: 1px solid var(--border); padding: 8px 12px 12px; }
 .db-textarea {

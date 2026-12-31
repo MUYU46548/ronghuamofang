@@ -125,21 +125,24 @@ def main():
                 h3 = thread.bounding_box()["height"] if thread.count() else 0
                 check("结论区收起后对话区高度不变", abs(h3 - h1) < 2, f"{h1} → {h3}")
 
-        # ---------------------------------------------------------------- 3 更多
-        print("\n[3] “更多”下拉（有收起项时才出现）")
+        # ---------------------------------------------------------------- 3 取消更多
+        print("\n[3] 取消“更多”：所有页签直接进滚动列表（2026-12-31 第四轮）")
         more = page.locator(".tabs button.tab-drawer", has_text="更多")
-        n_more = more.count()
-        print(f"    “更多”按钮数量：{n_more}")
-        if n_more:
-            more.first.click()
-            page.wait_for_timeout(600)
-            shot(page, "3_more_pop")
-            check("“更多”下拉打开了", page.locator(".nav-more-pop").count() >= 1)
-            # 弹出层必须**不改变导航高度**
-            nav_h = page.locator(".topbar").bounding_box()["height"]
-            check("“更多”下拉不撑高导航", nav_h < 960, f"topbar height={nav_h}")
-        else:
-            print("    （当前布局没有收起项 —— 这是默认日常布局的正常情况）")
+        check("侧栏不再有“更多”按钮", more.count() == 0, f"count={more.count()}")
+        check("“更多”浮层不再存在", page.locator(".nav-more-pop").count() == 0)
+        all_nav = page.locator(".tabs > .tab-group > button")
+        nav_texts = all_nav.all_inner_texts()
+        check("18 个页签都直接显示在侧栏里（含原收起的 要你定的事 / 导出）",
+              all_nav.count() >= 18
+              and any("要你定的事" in t for t in nav_texts)
+              and any("导出" in t for t in nav_texts),
+              f"count={all_nav.count()} texts={nav_texts}")
+        check("侧栏靠滚动容纳全部页签（overflow-y auto）",
+              page.locator(".tabs").evaluate("el => getComputedStyle(el).overflowY") == "auto")
+        sb = page.locator(".tabs").evaluate(
+            "el => ({ sw: el.offsetWidth - el.clientWidth, sh: el.scrollHeight, ch: el.clientHeight })")
+        check("侧栏自定义滚动条有占位（.scroll-slim 生效）",
+              6 <= sb["sw"] <= 14 and sb["sh"] > sb["ch"], sb)
 
         # ---------------------------------------------------------------- 4 设置面板
         print("\n[4] 导航布局设置面板")
@@ -158,26 +161,15 @@ def main():
 
             check("设置页有“导航布局”标题",
                   page.locator("h4", has_text="导航布局").count() >= 1)
-            check("有预设按钮（日常/写书/改稿）",
-                  page.locator(".nl-preset").count() >= 3,
-                  f"count={page.locator('.nl-preset').count()}")
             check("有三栏画布", page.locator(".nl-canvas .nl-group").count() >= 3,
                   f"count={page.locator('.nl-canvas .nl-group').count()}")
-            check("每项有收起/放回按钮", page.locator(".nl-toggle").count() >= 10,
-                  f"count={page.locator('.nl-toggle').count()}")
-
-            # 点一个预设 → 导航应立刻变（不重启）
-            presets = page.locator(".nl-preset")
-            if presets.count():
-                for i in range(presets.count()):
-                    label = presets.nth(i).inner_text().replace("\n", " ")
-                    if "写书" in label:
-                        presets.nth(i).click()
-                        page.wait_for_timeout(900)
-                        shot(page, "5_preset_writing")
-                        check("点“写书”预设后布局切换了",
-                              re_has_nav(page), "导航未刷新")
-                        break
+            check("不再有预设/收起/放回按钮（设置页只留组内排序）",
+                  page.locator(".nl-preset").count() == 0
+                  and page.locator(".nl-toggle").count() == 0,
+                  f"preset={page.locator('.nl-preset').count()} toggle={page.locator('.nl-toggle').count()}")
+            check("画布里 18 个页签都在（全部可直接拖排序）",
+                  page.locator(".nl-canvas .nl-item").count() >= 18,
+                  f"count={page.locator('.nl-canvas .nl-item').count()}")
 
         # ---------------------------------------------------------------- 5 窄屏
         print("\n[5] 窄屏（<900px）回退成顶部横排")
