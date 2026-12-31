@@ -1000,6 +1000,9 @@ async function onDisclaimerAck() {
   disclaimerAckedAt.value = ackedDisclaimerAt();
   disclaimerOpen.value = false;
   say("已确认许可协议，祝创作顺利");
+  // 2026-12-31：首屏那轮 /config/target_words 是 403，会缓存一条“读取失败”；
+  // 同意后必须重拉，否则红字与 5000/9000 兜底数一直挂着。
+  loadTargetWords();
   // 确认前首屏那一轮 /state 是 403（界面按空处理），这里补一次，
   // 免得用户看到"同意完了还是空的、得手动刷新"。
   refresh();
@@ -2435,6 +2438,7 @@ const archiveName = ref("");
 
 /* ---------- 初始化向导（C1） ---------- */
 const showInitWizard = ref(false);
+const initConfirm = ref({ open: false, agreed: false, busy: false });
 const initWizardStep = ref(1);
 const initBookName = ref("");
 const initBookType = ref("奇幻");
@@ -2454,6 +2458,7 @@ function initWizardDismissed() {
 }
 function closeInitWizard() {
   showInitWizard.value = false;
+  initConfirm.value = { open: false, agreed: false, busy: false };
   try { sessionStorage.setItem(INIT_DISMISS_KEY, "1"); } catch (e) { /* 忽略 */ }
   say("已跳过初始化：书名/题材/章数可在“项目”页的“本书信息”里改");
 }
@@ -2476,11 +2481,17 @@ async function checkInitWizard() {
   }
 }
 
-async function submitInitWizard() {
+/* 2026-12-31：二次确认改成应用内弹框 + 勾选护栏（S-12），不再用原生 window.confirm；
+   确认文里也不再把内部代号 dsh 摆在用户脸上。 */
+function submitInitWizard() {
   if (!initBookName.value.trim()) return say("请填写书名");
   if (!initChapters.value || initChapters.value < 1 || initChapters.value > 999) return say("章节数须在 1-999 之间");
-  if (!window.confirm(
-      `确认初始化项目？\n\n书名：${initBookName.value}\n类型：${initBookType.value}\n章节数：${initChapters.value}\n引擎：${initEngine.value || "dsh"}\n\n将保存为这个项目的设置。`)) return;
+  initConfirm.value = { open: true, agreed: false, busy: false };
+}
+async function confirmInitWizard() {
+  const d = initConfirm.value;
+  if (!d.agreed) return say("请先勾选确认项");
+  d.busy = true;
   const r = await api("/project/init", "POST", {
     name: initBookName.value,
     type: initBookType.value,
@@ -2488,10 +2499,13 @@ async function submitInitWizard() {
     style_notes: initStyleNotes.value,
     engine: initEngine.value || "dsh",
   });
+  d.busy = false;
   if (r.status === 200 && r.data.ok) {
+    initConfirm.value = { open: false, agreed: false, busy: false };
     showInitWizard.value = false;
     say("项目初始化完成");
-    refresh();
+    await refresh();
+    await loadSelftest();   // 2026-12-31：初始化后高级检查自动刷新（此前只拉过一次，停在旧结论）
   } else {
     say("初始化失败: " + (r.data.error || r.data.message || r.status));
   }
@@ -3590,12 +3604,17 @@ const allDone = computed(() => {
 const currentStageText = computed(() => {
   if (!state.value) return "—";
   const stages = state.value.stages || [];
-  const running = stages.find((s) => s.status === "running");
-  if (running) return "阶段 " + running.stage + "·" + (STAGE_NAMES[running.stage] || "") + "（运行中）";
-  const pending = stages.find((s) => s.status === "pending");
-  if (pending) return "阶段 " + pending.stage + "·" + (STAGE_NAMES[pending.stage] || "") + "（待运行）";
+  const running = stages.find((s) => s.status === "running" || s.status === "retrying");
+  if (running) {
+    const label = running.status === "retrying" ? "自动重试中" : "运行中";
+    return "阶段 " + running.stage + "·" + (STAGE_NAMES[running.stage] || "") + "（" + label + "）";
+  }
+  // 2026-12-31：失败/被打回的阶段必须比“还有没跑的”优先 ——
+  // 否则阶段 1 失败时会显示“阶段 2 待运行”，和下面的“下一步：运行阶段 1…上次运行失败”打架。
   const failed = stages.find((s) => s.status === "failed" || s.status === "rejected");
   if (failed) return "阶段 " + failed.stage + "·" + (STAGE_NAMES[failed.stage] || "") + "（需处理）";
+  const pending = stages.find((s) => s.status === "pending");
+  if (pending) return "阶段 " + pending.stage + "·" + (STAGE_NAMES[pending.stage] || "") + "（待运行）";
   if (stages.every((s) => s.status === "done")) return "全部完成";
   return "—";
 });
@@ -4742,8 +4761,9 @@ function agentPermWhy(path) {
  * 不自己写一份判据（否则两边必然漂移）。 */
 const targetWords = ref({
   loading: true, busy: false, ok: true, msg: "",
+  available: false,   // 2026-12-31：读不到之前不摆假数（旧兜底 5000/9000 会冒充真实篇幅标准）
   bounds: {}, preset: [],
-  form: { low: 5000, high: 9000 },
+  form: { low: "", high: "" },
 });
 /* 全书目标字数（2026-11-05，试跑第 24 条）：book.target_words 此前在界面上没有入口。
    它与章数、单章区间三者是**推算关系**，所以这里把三个数一起摆出来，
@@ -4807,22 +4827,35 @@ async function loadTargetWords() {
       targetWords.value.bounds = r.data.bounds || {};
       targetWords.value.preset = r.data.preset || [];
       const cur = Array.isArray(r.data.current) && r.data.current.length === 2
-        ? r.data.current : (r.data.preset || [5000, 9000]);
-      targetWords.value.form = { low: Number(cur[0]), high: Number(cur[1]) };
-      targetWords.value.msg = "";
-      targetWords.value.ok = true;
+        ? r.data.current : null;
+      if (cur) {
+        targetWords.value.form = { low: Number(cur[0]), high: Number(cur[1]) };
+        targetWords.value.msg = "";
+        targetWords.value.ok = true;
+        targetWords.value.available = true;
+      } else {
+        targetWords.value.form = { low: "", high: "" };
+        targetWords.value.msg = "读不到当前字数区间，请点“重试”";
+        targetWords.value.ok = false;
+        targetWords.value.available = false;
+      }
     } else {
-      targetWords.value.msg = '读取失败: ' + (r.data.error || r.status);
+      targetWords.value.form = { low: "", high: "" };
+      targetWords.value.msg = humanError(r, '读取字数区间');
       targetWords.value.ok = false;
+      targetWords.value.available = false;
     }
   } catch (e) {
-    targetWords.value.msg = '读取失败: ' + (e.message || e);
+    targetWords.value.form = { low: "", high: "" };
+    targetWords.value.msg = '读取字数区间失败：' + (e.message || e);
     targetWords.value.ok = false;
+    targetWords.value.available = false;
   } finally {
     targetWords.value.loading = false;
   }
 }
 async function saveTargetWords() {
+  if (!targetWords.value.available) return say("字数区间还没读出来，先点“重试”");
   // 输入框给的是字符串，先转整数再送 —— 后端只收 int，传 "5000" 会被判非整数
   const low = parseInt(targetWords.value.form.low, 10);
   const high = parseInt(targetWords.value.form.high, 10);
@@ -5561,22 +5594,21 @@ async function saveDiscussCfg() {
   }
 }
 
-async function toggleAgentMode() {
-  const newState = !agentMode.value;
-  // 二次确认：开启 Agent 模式前明确提示
-  if (newState) {
-    if (!window.confirm('确认开启外部协作？\n\n推荐用途是 DSH 专用协作（把墨坊当执行引擎）。其他 agent 平台走早期 MCP 通道，能用，但后续不保证维护。\n\n注意：审批/打回/归档/恢复/项目创建等操作仍只允许在 GUI 内手动执行。')) {
-      return;
-    }
-  } else {
-    if (!window.confirm('确认关闭外部协作？\n\nDSH 与其他 agent 平台都将无法再调用本机。')) {
-      return;
-    }
-  }
-  const r = await api('/config/agent_mode', 'POST', { agent_mode: newState });
+/* 2026-12-31：外部协作开关的二次确认改成应用内弹框 + 勾选护栏（S-12），不再用 window.confirm。 */
+const agentSwitchDlg = ref({ open: false, target: false, agreed: false, busy: false });
+function toggleAgentMode() {
+  agentSwitchDlg.value = { open: true, target: !agentMode.value, agreed: false, busy: false };
+}
+async function confirmAgentMode() {
+  const d = agentSwitchDlg.value;
+  if (!d.agreed) return say("请先勾选确认项");
+  d.busy = true;
+  const r = await api('/config/agent_mode', 'POST', { agent_mode: d.target });
+  d.busy = false;
   if (r.status === 200 && r.data.ok) {
-    agentMode.value = newState;
-    say(r.data.message || (newState ? '外部协作已开启' : '外部协作已关闭'));
+    agentMode.value = d.target;
+    agentSwitchDlg.value = { open: false, target: false, agreed: false, busy: false };
+    say(r.data.message || (d.target ? '外部协作已开启' : '外部协作已关闭'));
   } else {
     say('切换失败: ' + (r.data.error || r.status));
   }
@@ -5675,7 +5707,7 @@ const agentRunLocked = computed(() => !!agentMode.value);
 const nextRunLocked = computed(() =>
   !!agentMode.value && (nextAction.value?.kind === "run" || nextAction.value?.kind === "publish"));
 const AGENT_LOCK_HINT =
-  "外部协作已开启：运行由外部驱动；如需手动运行请先在流水线页关闭协作";
+  "外部协作已开启：运行由外部驱动；如需手动运行，请到“设置 → 外部协作”关闭它";
 function agentRunGuard() {
   if (!agentMode.value) return false;
   say(AGENT_LOCK_HINT);
@@ -7358,22 +7390,31 @@ onUnmounted(() => {
         <UiButton @click="openSettingEdit" title="暂停流水线并编辑设定集（不影响已完成章节）">✏️ 中途改设定</UiButton>
       </div>
 
+      <!-- 2026-12-31：外部协作开启时运行按钮被锁，把“为什么锁 + 去哪关”摆到明面上，
+           不再只靠 hover title / 侧栏徽标（0130 新装首启实走）。 -->
+      <div v-if="agentRunLocked" class="budget-banner" role="status">
+        <span>外部协作已开启：运行由外部驱动，下面的运行按钮暂时锁着。</span>
+        <button class="mini primary" @click="openAgentConnect">去“设置 → 外部协作”关闭</button>
+      </div>
+
       <!-- 单章字数（2026-11-03，作者第 10 条）：最高频的流水线界面必须有入口。
            以前只有“设置 → 预算与止烧 → 单章字数”，作者原话“最高频最重要的流水线
            界面根本找不到入口，难道藏在什么奇怪的角落吗？”——他要一章不少于 8000 字。 -->
       <div class="flow-words">
         <span class="meta">每章字数</span>
         <input class="words-num" type="number" min="500" max="20000" step="100"
-               v-model.number="targetWords.form.low" :disabled="targetWords.busy"
+               v-model.number="targetWords.form.low" :disabled="targetWords.busy || !targetWords.available"
                title="单章字数下限：写完不到这个数会被判不合格并自动打回扩写" />
         <span class="meta">–</span>
         <input class="words-num" type="number" min="500" max="30000" step="100"
-               v-model.number="targetWords.form.high" :disabled="targetWords.busy"
+               v-model.number="targetWords.form.high" :disabled="targetWords.busy || !targetWords.available"
                title="单章字数上限：超过会被压回来" />
         <span class="meta">个汉字</span>
-        <UiButton  :disabled="targetWords.busy || targetWords.loading"
+        <UiButton  :disabled="targetWords.busy || targetWords.loading || !targetWords.available"
                 @click="saveTargetWords"
                 title="保存后，下一次写作与校验立即按新标准（总量仍由章数控制）">保存</UiButton>
+        <UiButton v-if="!targetWords.available && !targetWords.loading" @click="loadTargetWords"
+                title="重新读取单章字数区间">重试</UiButton>
         <span v-if="targetWords.msg" class="meta words-msg"
               :class="{ bad: !targetWords.ok }">{{ targetWords.msg }}</span>
         <span class="spacer"></span>
@@ -7626,7 +7667,7 @@ onUnmounted(() => {
         <span v-if="selftest.pre && selftest.pre.can_run" class="pill st-done">可以跑</span>
         <span v-else-if="selftestBlocks" class="pill st-rej">{{ selftestBlocks }} 项阻塞</span>
         <span v-else-if="selftestWarns" class="pill st-gate">{{ selftestWarns }} 项提醒</span>
-        <span class="ac-note">试跑仅用于测试流水线可用性，会产生真实调用，若运行正常无需启动。</span>
+        <span class="ac-note">阶段 1–3 跑完后，可在这里用 1 次真实调用试写一章，验证这条路能不能出正文；正常跑全书不需要这一步。</span>
       </summary>
       <div class="ac-body">
         <div class="ac-tools">
@@ -8828,6 +8869,10 @@ onUnmounted(() => {
         越界值会被拒绝。改动对<b>下一次运行</b>生效。
       </div>
       <div v-if="targetWords.loading" class="meta">读取中…</div>
+      <div v-else-if="!targetWords.available" class="meta" style="line-height: 1.8;">
+        <span style="color: var(--bad);">{{ targetWords.msg || '读不到当前字数区间' }}</span>
+        <UiButton  @click="loadTargetWords">重试</UiButton>
+      </div>
       <template v-else>
         <div class="tw-grid">
           <label class="tw-field">
@@ -8924,7 +8969,7 @@ onUnmounted(() => {
       </div>
       <!-- 联动提示（2026-10-26）：弱模型整章单发就是写不长，这是个"看不见的开关"。
            当篇幅口径已经要求 5000+ 而加强模式还关着时，必须在这里说破。 -->
-      <div v-if="enhancedRecommend" class="meta"
+      <div v-if="enhancedRecommend && targetWords.available" class="meta"
            style="margin-bottom: 8px; padding: 8px 10px; line-height: 1.8;
                   border-left: 2px solid var(--warn, #b8860b);
                   background: rgba(184, 134, 11, 0.08);">
@@ -10341,7 +10386,7 @@ onUnmounted(() => {
             <div class="stat-val">{{ fmtTok(estDialog.data.totals.tokens_out) }}</div>
             <div class="stat-sub">预计生成量</div>
           </div>
-          <div class="cost-stat">
+          <div class="cost-stat" v-if="!subscriptionEngine">
             <div class="stat-label">预计费用</div>
             <div class="stat-val" :class="{ 'bad-val': estDialog.data.budget.exceeds }">
               {{ fmtYuan(estDialog.data.totals.cost_yuan) }}
@@ -10354,14 +10399,18 @@ onUnmounted(() => {
           </div>
         </div>
 
-        <div class="est-bar">
+        <div v-if="subscriptionEngine" class="meta" style="margin-bottom: 8px; line-height: 1.8;">
+          当前走订阅引擎：模型调用用你的订阅，金额恒为 0；真正的上限看 token 上限（设置 → 预算与止烧）。
+        </div>
+
+        <div class="est-bar" v-if="!subscriptionEngine">
           <div class="est-bar-in" :style="{ width: Math.min(100, estDialog.data.budget.projected_pct) + '%' }"
                :class="{ over: estDialog.data.budget.exceeds }"></div>
         </div>
 
         <table class="cost-table" style="margin-top: 12px;">
           <thead>
-            <tr><th>阶段</th><th>调用</th><th>输入</th><th>输出</th><th>费用</th><th>依据</th></tr>
+            <tr><th>阶段</th><th>调用</th><th>输入</th><th>输出</th><th v-if="!subscriptionEngine">费用</th><th>依据</th></tr>
           </thead>
           <tbody>
             <tr v-for="s in estDialog.data.stages" :key="s.stage">
@@ -10369,20 +10418,23 @@ onUnmounted(() => {
               <td>{{ s.calls }}</td>
               <td>{{ fmtTok(s.tokens_in) }}</td>
               <td>{{ fmtTok(s.tokens_out) }}</td>
-              <td>{{ fmtYuan(s.cost_yuan) }}<span v-if="!s.rate_known" title="单价未知"> *</span></td>
+              <td v-if="!subscriptionEngine">{{ fmtYuan(s.cost_yuan) }}<span v-if="!s.rate_known" title="单价未知"> *</span></td>
               <td class="est-basis">{{ (s.basis || [])[0] || "-" }}</td>
             </tr>
           </tbody>
         </table>
 
-        <div v-if="estDialog.data.unknown_rate_models.length" class="est-warn">
+        <div v-if="!subscriptionEngine && estDialog.data.unknown_rate_models.length" class="est-warn">
           ⚠ 以下模型还没登记价格（带 *），费用暂按同一档位的参考价估算，偏差可能很大：
           {{ estDialog.data.unknown_rate_models.join("、") }}。
           可到“设置 → 引擎与模型”的价目表里补上单价，再重新估算。
         </div>
 
-        <div class="meta" style="margin-top: 8px;">
+        <div v-if="!subscriptionEngine" class="meta" style="margin-top: 8px;">
           {{ estDialog.data.disclaimer }}
+        </div>
+        <div v-else class="meta" style="margin-top: 8px; line-height: 1.8;">
+          以上为 token 估算（仅供参考，非账单）；真实用量以“成本”页本轮累计为准。
         </div>
 
         <label class="est-skip">
@@ -10864,6 +10916,56 @@ onUnmounted(() => {
         <span class="meta">关掉也可在“项目”页的“本书信息”里改</span>
         <span class="spacer"></span>
         <UiButton variant="primary"  @click="submitInitWizard">确认初始化</UiButton>
+      </div>
+    </div>
+  </div>
+
+  <!-- 初始化确认（应用内弹框 + 勾选护栏；2026-12-31 替换原生 window.confirm，S-12） -->
+  <div v-if="initConfirm.open" class="drawer-mask" @click.self="initConfirm.open = false">
+    <div class="dialog" style="width: min(480px, 92vw);" role="dialog" aria-modal="true"
+         aria-labelledby="init-confirm-title">
+      <h3 id="init-confirm-title">确认初始化项目？</h3>
+      <div class="meta" style="line-height: 1.8; margin-bottom: 10px;">
+        书名：{{ initBookName }}<br>
+        类型：{{ initBookType }}<br>
+        章节数：{{ initChapters }}<br>
+        将保存为这个项目的设置，随时可在“项目”页修改。
+      </div>
+      <label style="display: flex; gap: 8px; align-items: flex-start; margin-bottom: 10px;">
+        <input type="checkbox" v-model="initConfirm.agreed" />
+        <span>我确认用这组信息初始化项目</span>
+      </label>
+      <div class="dialog-actions">
+        <UiButton  @click="initConfirm.open = false">取消</UiButton>
+        <UiButton variant="primary"  :disabled="!initConfirm.agreed || initConfirm.busy"
+                  @click="confirmInitWizard">{{ initConfirm.busy ? '初始化中…' : '确认初始化' }}</UiButton>
+      </div>
+    </div>
+  </div>
+
+  <!-- 外部协作开关确认（应用内弹框 + 勾选护栏；2026-12-31 替换原生 window.confirm，S-12） -->
+  <div v-if="agentSwitchDlg.open" class="drawer-mask" @click.self="agentSwitchDlg.open = false">
+    <div class="dialog" style="width: min(560px, 92vw);" role="dialog" aria-modal="true"
+         aria-labelledby="agent-switch-title">
+      <h3 id="agent-switch-title">确认{{ agentSwitchDlg.target ? '开启' : '关闭' }}外部协作？</h3>
+      <div class="meta" style="line-height: 1.8; margin-bottom: 10px;">
+        <template v-if="agentSwitchDlg.target">
+          开启后，外部程序（推荐用 DSH）可以通过本机接口驱动墨坊跑流水线。
+          为避免两边同时跑，界面上的运行按钮会暂时锁着。<br>
+          审批 / 打回 / 归档 / 恢复 / 项目创建仍只允许在这个界面里手动做。
+        </template>
+        <template v-else>
+          关闭后，DSH 与其他外部程序都无法再调用本机；界面上的运行按钮恢复可点。
+        </template>
+      </div>
+      <label style="display: flex; gap: 8px; align-items: flex-start; margin-bottom: 10px;">
+        <input type="checkbox" v-model="agentSwitchDlg.agreed" />
+        <span>我确认{{ agentSwitchDlg.target ? '开启' : '关闭' }}外部协作</span>
+      </label>
+      <div class="dialog-actions">
+        <UiButton  @click="agentSwitchDlg.open = false">取消</UiButton>
+        <UiButton variant="primary"  :disabled="!agentSwitchDlg.agreed || agentSwitchDlg.busy"
+                  @click="confirmAgentMode">{{ agentSwitchDlg.busy ? '处理中…' : (agentSwitchDlg.target ? '确认开启' : '确认关闭') }}</UiButton>
       </div>
     </div>
   </div>

@@ -418,6 +418,11 @@ function getWorkspaceSource() {
 //     canonical_doc / action_receipt / structure_warning / reader_stop / docx_punct 严格字体
 //   · scripts：stage4 注入声纹与改稿回读、structure_warning 章前闸；stage7/post_misc 导出严格闸门 + 回执
 //   · console/src：PreWritePanel 回归锚、RewriteAuditPanel 句级账、派生回执/结构预警文案与内置手册同步
+// 2026-12-31（0.13.1）→ 111：首启收尾（卡 0131-新装首启收尾0130-实走-6）。payload 本身无实质变更
+//   （改的是 console/src 首启交互 + 内置手册；随版本抬种子，让已装工作区做一次例行刷新并标记版本）：
+//   · console/src/App.vue：许可后重拉字数区间 / 读不到不冒充 / 外部协作锁提示 /
+//     向导与外部协作改应用内确认框 / 初始化后高级检查刷新 / 试写文案 / 订阅引擎预估不显示 ¥
+//   · console/src/help/01-start.md、05-engine.md 与界面同源
 // 2026-12-30（0.12.1）→ 109：payload 实质变更（发布卫生修复）：
 //   · scripts/nfctl.py：打包核验新增 payload_config_leaks —— gitignored 的本机配置
 //     （*.local.yaml / project.yaml / license_ack.json / history/）混进安装包一律 FAIL
@@ -428,7 +433,7 @@ function getWorkspaceSource() {
 //   · scripts/utils/app_probe.py（新）：按环境根动态探测 DSH 落点
 //   · scripts/utils/dsh_client.py：resolve_dsh_bin 不再只查 LOCALAPPDATA
 //   · scripts/nf_api_domains/dsh_diag.py：_dsh_asar_candidates 走 app_probe
-const SEED_VERSION = 110;
+const SEED_VERSION = 111;
 // 历史：0.11.0 → 106（设定库绑定 + 从库同步，2026-12-06）：payload 实质变更 ——
                            //   · scripts/obsidian_integrate.py：merge_vault_into_setting（多库源 / 绝对路径备份 /
                            //     不写空 setting.json）+ merge_setting_from_vault(vault_data=)

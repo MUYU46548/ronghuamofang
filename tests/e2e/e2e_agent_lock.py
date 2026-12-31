@@ -221,8 +221,10 @@ def main():
         ctx, page, errs, _bad = ux.new_page(browser, api, "lock")
         try:
             ctx.grant_permissions(["clipboard-read", "clipboard-write"], origin=site)
-            # toggle 的二次确认走 window.confirm（浏览器上下文里真弹）→ 全部接受
-            page.on("dialog", lambda d: d.accept())
+            # 2026-12-31：开关确认已改成应用内确认框 + 勾选护栏；原生 dialog 只记录不替它点，
+            # 这样万一有人把 window.confirm 加回来，下面“无原生 confirm”会红而不是假绿。
+            native_dialogs = []
+            page.on("dialog", lambda d: (native_dialogs.append(d.message), d.dismiss()))
 
             # ---------- agent 栏状态 ----------
             page.wait_for_timeout(800)
@@ -335,6 +337,12 @@ def main():
             check("设置里有“外部协作”分类", click_btn("外部协作") == "clicked")
             page.wait_for_timeout(700)
             check("外部协作页有开关", click_btn("已开启") == "clicked")
+            page.wait_for_timeout(600)
+            sw = page.locator(".dialog:has-text('确认关闭外部协作')")
+            check("关闭外部协作走应用内确认框（不是原生 confirm）", sw.count() == 1, sw.count())
+            if sw.count():
+                sw.locator("input[type=checkbox]").check()
+                sw.locator("button:has-text('确认关闭')").click()
             page.wait_for_timeout(1200)
             # 关完要回流水线再验“解锁”，否则下面的选择器还在设置页上
             check("能回流水线", click_btn("流水线") == "clicked")
@@ -344,6 +352,7 @@ def main():
                   not page.locator(".flow-next button:text-is('全自动')").is_disabled())
             check("解锁后\u300c执行下一步\u300d恢复可用",
                   not page.locator(".flow-next button:text-is('⏎ 执行下一步')").is_disabled())
+            check("外部协作开关没有弹原生 window.confirm", not native_dialogs, native_dialogs[:3])
             ux.shot(page, "LOCK4_unlocked")
 
             real_errs = [e for e in errs if e.startswith("error:")]
